@@ -6,9 +6,16 @@
 .DESCRIPTION
   Windows only. Requires chef-app.exe, pdfium.dll, and core/.venv.
   Uses CHEF_E2E=1 with isolated TEMP/CHEF_USER_DATA_DIR and drives UI via the authenticated debug pipe.
+  Optional capture example: -CaptureDirectory D:\ChefPDF-visual-refs\m3-job-panel-20261129 -Theme dark
+  This saves client-normalized window and jobs-panel crops for empty, 40%-running, and failed states.
 #>
 [CmdletBinding()]
-param([string]$Exe)
+param(
+    [string]$Exe,
+    [string]$CaptureDirectory,
+    [ValidateSet('light', 'dark')]
+    [string]$Theme = 'light'
+)
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -28,6 +35,16 @@ $passed = $false
 $script:pipe = $null
 $script:token = $null
 $script:fails = 0
+
+if ($CaptureDirectory) {
+    $CaptureDirectory = [IO.Path]::GetFullPath($CaptureDirectory)
+    $repoRoot = [IO.Path]::GetFullPath($repo).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    if ($CaptureDirectory.Equals($repoRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        $CaptureDirectory.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "CaptureDirectory must be outside the repository: $CaptureDirectory"
+    }
+    New-Item -ItemType Directory -Force -Path $CaptureDirectory | Out-Null
+}
 
 function Restore-Env([string]$Name, [AllowNull()][string]$Value) {
     if ($null -eq $Value) { Remove-Item "Env:$Name" -ErrorAction SilentlyContinue }
@@ -108,6 +125,77 @@ function Find-Job($StateObj, [string]$JobId) {
     return ($StateObj.jobs.items | Where-Object { $_.id -eq $JobId } | Select-Object -First 1)
 }
 
+if (-not ('NativeJobPanelCrop' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NativeJobPanelCrop {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  public static int[] ClientBox(long value) {
+    IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+    if (previous == IntPtr.Zero) throw new InvalidOperationException("Cannot set per-monitor DPI context.");
+    try {
+      IntPtr hwnd = new IntPtr(value); RECT frame, client; POINT origin = new POINT { X = 0, Y = 0 };
+      if (DwmGetWindowAttribute(hwnd, 9, out frame, Marshal.SizeOf(typeof(RECT))) != 0 ||
+          !GetClientRect(hwnd, out client) || !ClientToScreen(hwnd, ref origin))
+        throw new InvalidOperationException("Could not resolve native client rectangle.");
+      return new int[] { origin.X - frame.L, origin.Y - frame.T, client.R, client.B };
+    } finally { SetThreadDpiAwarenessContext(previous); }
+  }
+}
+'@
+}
+
+function Capture-JobPanel([string]$Name) {
+    if (-not $CaptureDirectory) { return }
+    Start-Sleep -Milliseconds 350
+    $snapshot = State
+    $panel = $snapshot.controls.controls | Where-Object { $_.id -eq 'jobs-panel' } | Select-Object -First 1
+    if ($null -eq $panel -or $null -eq $panel.bounds) { throw 'jobs-panel bounds are missing from debug state' }
+
+    $rawPath = Join-Path $work "$Name-raw.bmp"
+    $capture = Send "screenshot $rawPath" | ConvertFrom-Json
+    if (-not $capture.ok -or -not (Test-Path -LiteralPath $rawPath)) { throw "Window capture failed: $($capture | ConvertTo-Json -Compress)" }
+    Add-Type -AssemblyName System.Drawing
+    $source = [Drawing.Bitmap]::FromFile($rawPath)
+    try {
+        $clientBox = [NativeJobPanelCrop]::ClientBox([long]$snapshot.hwnd)
+        $scale = [double]$snapshot.scale
+        $bounds = @($panel.bounds)
+        $x = $clientBox[0] + [int][math]::Round([double]$bounds[0] * $scale)
+        $y = $clientBox[1] + [int][math]::Round([double]$bounds[1] * $scale)
+        $width = [int][math]::Round([double]$bounds[2] * $scale)
+        $height = [int][math]::Round([double]$bounds[3] * $scale)
+        if ($x -lt 0 -or $y -lt 0 -or $width -le 0 -or $height -le 0 -or
+            $x + $width -gt $source.Width -or $y + $height -gt $source.Height) {
+            throw "jobs-panel crop ${x},${y} ${width}x${height} is outside frame $($source.Width)x$($source.Height)"
+        }
+
+        $panelImage = $source.Clone([Drawing.Rectangle]::new($x, $y, $width, $height), [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        try {
+            $panelPath = Join-Path $CaptureDirectory "native_jobPanel_${Theme}_${Name}_panel.png"
+            $panelImage.Save($panelPath, [Drawing.Imaging.ImageFormat]::Png)
+            $client = $source.Clone([Drawing.Rectangle]::new($clientBox[0], $clientBox[1], $clientBox[2], $clientBox[3]), [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $normalized = [Drawing.Bitmap]::new(1280, 800)
+            $graphics = [Drawing.Graphics]::FromImage($normalized)
+            try {
+                $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $graphics.DrawImage($client, 0, 0, 1280, 800)
+                $fullPath = Join-Path $CaptureDirectory "native_jobPanel_${Theme}_${Name}_window-1280x800.png"
+                $normalized.Save($fullPath, [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $graphics.Dispose(); $normalized.Dispose(); $client.Dispose() }
+        } finally { $panelImage.Dispose() }
+
+        Write-Output "CAPTURED theme=$Theme state=$Name dpr=$scale client=$($clientBox[2])x$($clientBox[3]) panel=${width}x${height} frame=$($source.Width)x$($source.Height)"
+    } finally { $source.Dispose() }
+    Remove-Item -LiteralPath $rawPath -Force
+}
+
 try {
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     $fixture = @'
@@ -122,6 +210,12 @@ p.save(sys.argv[1])
         if ($LASTEXITCODE -ne 0) { throw 'fixture generation failed' }
     } finally {
         Pop-Location
+    }
+
+    if ($CaptureDirectory) {
+        $settings = @{ version = 1; language = 'vi'; theme = $Theme; defaultSaveDir = $work; recentFiles = @() }
+        New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dataDir 'settings.json'), ($settings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
     }
 
     $env:CHEF_E2E = '1'
@@ -144,6 +238,11 @@ p.save(sys.argv[1])
         try { return $null -ne (State).view } catch { return $false }
     } 'viewer ready' 60
 
+    if ($CaptureDirectory) {
+        Send 'resize 1280 800' | Out-Null
+        Start-Sleep -Milliseconds 500
+    }
+
     # 1. Real core operation tracks and completes via RPC event fan-out (Viewer focused)
     Send 'action rotatepage' | Out-Null
     WaitFor {
@@ -162,6 +261,12 @@ p.save(sys.argv[1])
     } 'jobs panel opens'
     Expect 'jobs-toggle opens jobs-panel' ((State).jobs.open -eq $true) 'jobs.open was false'
 
+    if ($CaptureDirectory) {
+        Click-Control 'jobs-clear-finished'
+        WaitFor { (State).jobs.items.Count -eq 0 } 'empty jobs panel'
+        Capture-JobPanel 'empty'
+    }
+
     # 3. Live progress updates and cancellation via job-cancel-<id>
     Send 'jobtrack test-job-run page.duplicate Nhân đôi trang' | Out-Null
     WaitFor {
@@ -178,6 +283,7 @@ p.save(sys.argv[1])
     } 'job.progress updates done/total/message'
     $progJob = Find-Job (State) 'test-job-run'
     Expect 'job.progress updates progress fraction' ([math]::Abs([double]$progJob.progress - 0.4) -lt 0.01) ("got progress=$($progJob.progress)")
+    Capture-JobPanel 'running-40pct'
 
     Click-Control 'job-cancel-test-job-run'
     WaitFor {
@@ -198,6 +304,7 @@ p.save(sys.argv[1])
     Start-Sleep -Milliseconds 400
     $retained = Find-Job (State) 'test-job-fail'
     Expect 'failed job retains error until dismissed' ($null -ne $retained -and $retained.error -eq 'Lỗi đọc tệp nguồn') 'error was not retained'
+    Capture-JobPanel 'failed'
 
     Click-Control 'job-dismiss-test-job-fail'
     WaitFor { $null -eq (Find-Job (State) 'test-job-fail') } 'job-dismiss removes failed job'

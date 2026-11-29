@@ -24,6 +24,79 @@ pub struct GridLayout {
 }
 
 impl GridLayout {
+    /// Layout matching PageOrganizer: flexible tracks, 148px thumbnails, and card spacing.
+    pub fn organizer(
+        page_sizes_pt: &[(f32, f32)],
+        available_width: f32,
+        available_height: f32,
+    ) -> Self {
+        const H_PADDING: f32 = 32.0;
+        const V_PADDING_TOP: f32 = 24.0;
+        const V_PADDING_BOTTOM: f32 = 40.0;
+        const THUMB_WIDTH: f32 = 148.0;
+        const MIN_TRACK: f32 = THUMB_WIDTH + 24.0;
+        const COL_GAP: f32 = 12.0;
+        const ROW_GAP: f32 = 16.0;
+        const CARD_EXTRA_HEIGHT: f32 = 40.0;
+
+        let inner = (available_width - H_PADDING * 2.0).max(MIN_TRACK);
+        let columns = Self::columns_for_width(inner, MIN_TRACK, COL_GAP);
+        let track_width = ((inner - COL_GAP * (columns.saturating_sub(1) as f32)) / columns as f32)
+            .max(MIN_TRACK);
+        let mut cells = Vec::with_capacity(page_sizes_pt.len());
+        let mut row_tops = Vec::new();
+        let rows: Vec<Vec<f32>> = page_sizes_pt
+            .chunks(columns)
+            .map(|row| {
+                row.iter()
+                    .map(|&(w, h)| (THUMB_WIDTH * valid_ratio(w, h)).round() + CARD_EXTRA_HEIGHT)
+                    .collect()
+            })
+            .collect();
+        let natural_height = if rows.is_empty() {
+            0.0
+        } else {
+            V_PADDING_TOP
+                + rows
+                    .iter()
+                    .map(|row| row.iter().copied().fold(1.0_f32, f32::max))
+                    .sum::<f32>()
+                + ROW_GAP * rows.len().saturating_sub(1) as f32
+                + V_PADDING_BOTTOM
+        };
+        let row_stretch = if rows.is_empty() {
+            0.0
+        } else {
+            ((available_height - natural_height).max(0.0) / rows.len() as f32).max(0.0)
+        };
+        let mut row_top = V_PADDING_TOP;
+        for (row_start, heights) in rows.iter().enumerate() {
+            let row_height = heights.iter().copied().fold(1.0_f32, f32::max) + row_stretch;
+            row_tops.push(row_top);
+            for (col, &height) in heights.iter().enumerate() {
+                cells.push(GridCell {
+                    page_index: row_start * columns + col,
+                    left: H_PADDING + col as f32 * (track_width + COL_GAP),
+                    top: row_top + row_height - height,
+                    width: track_width,
+                    height,
+                });
+            }
+            row_top += row_height + ROW_GAP;
+        }
+        let total_height = if page_sizes_pt.is_empty() {
+            0.0
+        } else {
+            (row_top - ROW_GAP + V_PADDING_BOTTOM).max(available_height)
+        };
+        Self {
+            cells,
+            columns,
+            row_tops,
+            total_height,
+        }
+    }
+
     /// Xây lưới `columns` cột. `cell_width` là chiều rộng khung ô, `gap` là khoảng cách giữa các
     /// ô và giữa các hàng. Chiều cao ô theo tỷ lệ trang; cả hàng cao bằng ô cao nhất trong hàng.
     pub fn new(page_sizes_pt: &[(f32, f32)], columns: usize, cell_width: f32, gap: f32) -> Self {
@@ -162,16 +235,15 @@ impl GridLayout {
 }
 
 fn cell_height(page_width: f32, page_height: f32, cell_width: f32) -> f32 {
-    let ratio = if page_width.is_finite()
-        && page_height.is_finite()
-        && page_width > 0.0
-        && page_height > 0.0
-    {
+    (cell_width * valid_ratio(page_width, page_height)).clamp(1.0, 100_000.0)
+}
+
+fn valid_ratio(page_width: f32, page_height: f32) -> f32 {
+    if page_width.is_finite() && page_height.is_finite() && page_width > 0.0 && page_height > 0.0 {
         page_height / page_width
     } else {
         1.0
-    };
-    (cell_width * ratio).clamp(1.0, 100_000.0)
+    }
 }
 
 #[cfg(test)]
@@ -209,6 +281,28 @@ mod tests {
         assert_eq!(GridLayout::columns_for_width(120.0, 120.0, 8.0), 1);
         assert_eq!(GridLayout::columns_for_width(10.0, 120.0, 8.0), 1);
         assert_eq!(GridLayout::columns_for_width(f32::NAN, 120.0, 8.0), 1);
+    }
+
+    #[test]
+    fn organizer_matches_responsive_tracks_and_stretches_short_document_rows() {
+        let letter_pages = vec![(612.0, 792.0); 8];
+        let widths = [
+            (800.0, 4usize, 175.0),
+            (1184.0, 6, 176.66667),
+            (1484.0, 7, 192.57143),
+        ];
+        for (width, columns, first_track) in widths {
+            let layout = GridLayout::organizer(&letter_pages, width, 671.0);
+            assert_eq!(layout.columns(), columns);
+            assert!((layout.cell(0).unwrap().width - first_track).abs() < 0.01);
+            assert_eq!(layout.cell(0).unwrap().left, 32.0);
+            assert_eq!(layout.cell(0).unwrap().height, 232.0);
+        }
+
+        let short = GridLayout::organizer(&letter_pages[..1], 800.0, 671.0);
+        let card = short.cell(0).unwrap();
+        assert_eq!(card.top + card.height, 631.0);
+        assert_eq!(short.total_height(), 671.0);
     }
 
     #[test]

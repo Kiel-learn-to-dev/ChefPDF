@@ -253,7 +253,10 @@ const THUMBNAIL_GAP: f32 = 10.0;
 const THUMBNAIL_RASTER_WIDTH: u32 = 150;
 const GRID_CELL_WIDTH: f32 = 82.0;
 const GRID_GAP: f32 = 8.0;
-const GRID_RASTER_WIDTH: u32 = 76;
+/// Chiều cao menu trang đầy đủ (18 mục, 5 vạch), dùng để giữ menu trong cửa sổ.
+const PAGE_MENU_HEIGHT: f32 = 630.0;
+const ORGANIZER_THUMB_WIDTH: f32 = 148.0;
+const ORGANIZER_CARD_WIDTH: f32 = 166.0;
 
 pub struct Viewer {
     handle: RenderHandle,
@@ -409,6 +412,9 @@ pub struct Viewer {
     slideshow_restore_fullscreen: Option<bool>,
     sidebar_layout: Option<SidebarLayout>,
     page_grid: Option<GridLayout>,
+    organizer_layout_size: Option<(u32, u32)>,
+    /// Trang cần hiện sau khi layout viewer vừa chiều rộng mới (đóng organizer).
+    goto_after_layout: Option<usize>,
     /// Vừa chiều rộng khi true (mặc định). Ctrl+=, Ctrl+− tắt chế độ này; Ctrl+0 bật lại.
     fit_width: bool,
     fit_page: bool,
@@ -869,7 +875,7 @@ impl Viewer {
             window.viewport_size().height.as_f32(),
         ));
         let menu_x = (x - origin_x).clamp(0.0, (width - 248.0).max(0.0));
-        let menu_y = (y - origin_y).clamp(0.0, (height - 560.0).max(0.0));
+        let menu_y = (y - origin_y).clamp(0.0, (height - PAGE_MENU_HEIGHT).max(0.0));
         self.page_context_at = Some((menu_x, menu_y));
         let focus = self.page_context_focus[0].clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
@@ -1004,7 +1010,7 @@ impl Viewer {
                 focus[2].clone(),
                 i18n::t("pageMenu.selectAll"),
             )
-            .shortcut("Mod+A")
+            .shortcut("Ctrl+A")
             .icon("☷")
             .disabled(all_selected),
             MenuEntry::new(
@@ -1046,7 +1052,7 @@ impl Viewer {
                 focus[8].clone(),
                 i18n::t("pages.duplicate"),
             )
-            .shortcut("Mod+D")
+            .shortcut("Ctrl+D")
             .icon("▣")
             .disabled(blocked),
             MenuEntry::separator("page-menu-separator-2", focus[20].clone()),
@@ -1117,14 +1123,14 @@ impl Viewer {
                     i18n::t("pages.delete")
                 },
             )
-            .shortcut("Delete")
+            .shortcut("Del")
             .icon("×")
             .danger(true)
             .disabled(blocked || count >= self.page_sizes.len()),
         ];
         Menu::new("page-context-menu", i18n::t("pages.gridLabel"), entries)
             .at(x, y)
-            .width(240.0)
+            .width(274.0)
             .dark(dark)
             .on_select_id(move |id, window, cx| {
                 dispatch.update(cx, |this, cx| {
@@ -1133,7 +1139,13 @@ impl Viewer {
                         "page-menu-create-pdf" => this.begin_extract_pages(cx),
                         "page-menu-open" => {
                             if let Some(page) = this.page_selection.focus() {
-                                this.go_to_page(page);
+                                if this.sidebar_grid {
+                                    this.sidebar_grid = false;
+                                    this.clear_thumbnail_state();
+                                    this.goto_after_layout = Some(page);
+                                } else {
+                                    this.go_to_page(page);
+                                }
                             }
                         }
                         "page-menu-select-all" => {
@@ -4431,6 +4443,7 @@ impl Viewer {
                         GRID_CELL_WIDTH,
                         GRID_GAP,
                     ));
+                    self.organizer_layout_size = None;
                     if self.selection.is_some_and(|selection| {
                         selection.anchor.0 >= sizes.len() || selection.focus.0 >= sizes.len()
                     }) {
@@ -4938,6 +4951,8 @@ impl Viewer {
             slideshow_restore_fullscreen: None,
             sidebar_layout: None,
             page_grid: None,
+            organizer_layout_size: None,
+            goto_after_layout: None,
             fit_width: true,
             fit_page: false,
             scroll_y: 0.0,
@@ -5072,6 +5087,7 @@ impl Viewer {
             GRID_CELL_WIDTH,
             GRID_GAP,
         ));
+        self.organizer_layout_size = None;
         self.spread = Some(SpreadLayout::new(
             display_sizes.clone(),
             self.page_mode,
@@ -5345,6 +5361,7 @@ impl Viewer {
             GRID_CELL_WIDTH,
             GRID_GAP,
         ));
+        self.organizer_layout_size = None;
         self.spread = Some(SpreadLayout::new(
             display_sizes.clone(),
             self.page_mode,
@@ -6951,6 +6968,7 @@ impl Viewer {
         ));
         self.sidebar_layout = Some(SidebarLayout::new(&sizes, THUMBNAIL_WIDTH, THUMBNAIL_GAP));
         self.page_grid = Some(GridLayout::new(&sizes, 2, GRID_CELL_WIDTH, GRID_GAP));
+        self.organizer_layout_size = None;
         self.pending.clear();
         self.thumbnail_pending.clear();
         for (_, image) in self.thumbnail_cache.drain() {
@@ -7267,6 +7285,12 @@ impl Viewer {
         self.scroll_by(-step);
     }
 
+    /// Cuộn organizer/sidebar theo số màn hình, dùng bởi kênh debug E2E.
+    pub fn scroll_sidebar_screens(&mut self, screens: f32) {
+        let height = (self.content_height() - SIDEBAR_HEADER_H).max(1.0);
+        self.sidebar_scroll_y = (self.sidebar_scroll_y + screens * height).max(0.0);
+    }
+
     /// Phản ứng với ô tìm: đổi cụm tìm, Enter và Shift+Enter đi tới, Esc xóa.
     fn on_search_event(&mut self, event: TextInputEvent, cx: &mut Context<Self>) {
         match event {
@@ -7520,6 +7544,11 @@ impl Render for Viewer {
         let dark = theme::is_dark(self.settings.read(cx).mode());
         crate::debug::set_theme_dark(dark);
         let palette = theme::palette(dark);
+        let organizer_hover = if dark {
+            chef_ui::button::pack(chef_theme::dark::C_HOVER)
+        } else {
+            chef_ui::button::pack(chef_theme::light::C_HOVER)
+        };
         crate::debug::set_message(self.message.as_deref());
         let entity = cx.entity();
         if self.viewer_focus_pending {
@@ -10743,6 +10772,14 @@ impl Render for Viewer {
             }
         }
         let vh = (vh - TOOLBAR_H - FOOTER_H).max(0.0);
+        if let Some(page) = self.goto_after_layout.take() {
+            let top = self
+                .spread
+                .as_ref()
+                .and_then(|s| s.page_scroll(page))
+                .unwrap_or_else(|| layout.page_top(page));
+            self.scroll_y = top;
+        }
         self.scroll_y = if self.page_mode == PageMode::Slideshow {
             self.scroll_y
         } else {
@@ -10891,8 +10928,18 @@ impl Render for Viewer {
             .as_ref()
             .expect("sidebar layout follows document layout");
         let sidebar_height = (vh - SIDEBAR_HEADER_H).max(0.0);
-        for screens in crate::debug::take_sidebar_scrolls() {
-            self.sidebar_scroll_y += screens * sidebar_height;
+        let organizer_height = (vh - SIDEBAR_HEADER_H).max(0.0);
+        let organizer_size = (
+            self.viewport.0.max(1.0).round() as u32,
+            organizer_height.max(0.0).round() as u32,
+        );
+        if self.sidebar_grid && self.organizer_layout_size != Some(organizer_size) {
+            self.page_grid = Some(GridLayout::organizer(
+                &self.page_sizes,
+                organizer_size.0 as f32,
+                organizer_height,
+            ));
+            self.organizer_layout_size = Some(organizer_size);
         }
         let visible_thumbnail_rows = if self.sidebar_outline || self.sidebar_grid {
             self.sidebar_scroll_y = self.sidebar_scroll_y.clamp(
@@ -10903,8 +10950,12 @@ impl Render for Viewer {
                     self.page_grid
                         .as_ref()
                         .map_or(0.0, GridLayout::total_height)
-                } - sidebar_height)
-                    .max(0.0),
+                } - if self.sidebar_grid {
+                    organizer_height
+                } else {
+                    sidebar_height
+                })
+                .max(0.0),
             );
             Vec::new()
         } else {
@@ -10921,7 +10972,7 @@ impl Render for Viewer {
                     .as_ref()
                     .map(|layout| {
                         layout
-                            .visible_cells(self.sidebar_scroll_y, sidebar_height)
+                            .visible_cells(self.sidebar_scroll_y, organizer_height)
                             .into_iter()
                             .map(|cell| {
                                 (
@@ -10969,7 +11020,7 @@ impl Render for Viewer {
             let Some(doc) = self.doc else { break };
             let cell_width = *width;
             let raster_width = if self.sidebar_grid {
-                GRID_RASTER_WIDTH
+                ORGANIZER_THUMB_WIDTH as u32
             } else {
                 THUMBNAIL_RASTER_WIDTH
             };
@@ -11666,10 +11717,10 @@ impl Render for Viewer {
         let grid_toggle = cx.listener(|this, _: &MouseDownEvent, _window, cx| {
             if !this.sidebar_grid {
                 this.clear_thumbnail_state();
+                this.sidebar_scroll_y = 0.0;
             }
             this.sidebar_outline = false;
             this.sidebar_grid = true;
-            this.sidebar_scroll_y = 0.0;
             cx.notify();
         });
         let outline_toggle = cx.listener(|this, _: &MouseDownEvent, _window, cx| {
@@ -11785,6 +11836,18 @@ impl Render for Viewer {
         let drop_page = cx.listener(|this, drag: &PageDrag, _window, cx| {
             this.finish_page_drag(drag, cx);
         });
+        let organizer_drag_move =
+            cx.listener(|this, event: &gpui::DragMoveEvent<PageDrag>, _window, cx| {
+                let x = event.event.position.x.as_f32() - event.bounds.origin.x.as_f32();
+                let y = event.event.position.y.as_f32() - event.bounds.origin.y.as_f32()
+                    + this.sidebar_scroll_y;
+                let target = this.page_grid.as_ref().and_then(|grid| grid.page_at(x, y));
+                if this.drag_target != target {
+                    this.drag_target = target;
+                    crate::debug::set_sidebar_drag_target(target);
+                    cx.notify();
+                }
+            });
         let mut sidebar_rows = Vec::new();
         // Các hàng nằm trong khung "sidebar-scroll", vốn đã ở dưới tiêu đề sidebar: tọa độ tính từ 0.
         if self.sidebar_outline {
@@ -11836,9 +11899,14 @@ impl Render for Viewer {
             for &(page_index, left, cell_top, cell_width, cell_height) in &visible_thumbnail_cells {
                 let top = cell_top - self.sidebar_scroll_y;
                 let tile_width = if self.sidebar_grid {
-                    cell_width
+                    ORGANIZER_CARD_WIDTH
                 } else {
                     SIDEBAR_WIDTH
+                };
+                let tile_left = if self.sidebar_grid {
+                    left + (cell_width - tile_width).max(0.0) / 2.0
+                } else {
+                    left
                 };
                 let is_selected = self.page_selection.contains(page_index);
                 let frame_border = if is_selected {
@@ -11846,11 +11914,23 @@ impl Render for Viewer {
                 } else {
                     rgb(palette.border)
                 };
+                let organizer_thumb_height = (cell_height - 40.0).max(1.0);
                 let child = match self.thumbnail_cache.get(&page_index).cloned() {
                     Some(image) => {
-                        let el = img(image).w(px(cell_width)).h(px(cell_height));
+                        let (image_width, image_height) = if self.sidebar_grid {
+                            (ORGANIZER_THUMB_WIDTH, organizer_thumb_height)
+                        } else {
+                            (cell_width, cell_height)
+                        };
+                        let el = img(image)
+                            .w(px(image_width))
+                            .h(px(image_height))
+                            .flex_none()
+                            .rounded(px(2.0));
                         if is_selected {
                             el.border_2().border_color(frame_border)
+                        } else if self.sidebar_grid {
+                            el.border_1().border_color(rgba(0x00000000))
                         } else {
                             el.border_1().border_color(frame_border)
                         }
@@ -11859,15 +11939,37 @@ impl Render for Viewer {
                     None => {
                         let el = div()
                             .relative()
-                            .w(px(cell_width))
-                            .h(px(cell_height))
+                            .w(px(if self.sidebar_grid {
+                                ORGANIZER_THUMB_WIDTH
+                            } else {
+                                cell_width
+                            }))
+                            .h(px(if self.sidebar_grid {
+                                organizer_thumb_height
+                            } else {
+                                cell_height
+                            }))
+                            .flex_none()
+                            .rounded(px(2.0))
                             .overflow_hidden()
-                            .border_color(frame_border)
+                            .border_color(if self.sidebar_grid && !is_selected {
+                                rgba(0x00000000)
+                            } else {
+                                frame_border
+                            })
                             .child(
                                 ThumbnailShimmer::new(
                                     format!("thumbnail-shimmer-{page_index}"),
-                                    cell_width,
-                                    cell_height,
+                                    if self.sidebar_grid {
+                                        ORGANIZER_THUMB_WIDTH
+                                    } else {
+                                        cell_width
+                                    },
+                                    if self.sidebar_grid {
+                                        organizer_thumb_height
+                                    } else {
+                                        cell_height
+                                    },
                                 )
                                 .reduced_motion(chef_ui::motion::reduced()),
                             );
@@ -11887,7 +11989,13 @@ impl Render for Viewer {
                     };
                     this.page_selection = this.page_selection.click_select(page_index, mods);
                     if !mods.shift && !mods.toggle {
-                        this.go_to_page(page_index);
+                        if this.sidebar_grid && ev.click_count() >= 2 {
+                            this.sidebar_grid = false;
+                            this.clear_thumbnail_state();
+                            this.goto_after_layout = Some(page_index);
+                        } else {
+                            this.go_to_page(page_index);
+                        }
                     }
                     cx.notify();
                 });
@@ -11915,16 +12023,46 @@ impl Render for Viewer {
                 let mut tile = div()
                     .id(control_id.clone())
                     .absolute()
-                    .left(px(left))
+                    .left(px(tile_left))
                     .top(px(top))
                     .w(px(tile_width))
                     .h(px(cell_height))
                     .flex()
+                    .flex_col()
+                    .items_center()
                     .justify_center()
                     .cursor_pointer()
                     .child(child)
                     .on_click(select_or_go)
                     .on_mouse_down(MouseButton::Right, context_click);
+                if self.sidebar_grid {
+                    tile = tile
+                        .gap(px(6.0))
+                        .pt(px(8.0))
+                        .pb(px(6.0))
+                        .border_1()
+                        .border_color(if is_selected {
+                            frame_border
+                        } else {
+                            rgba(0x00000000)
+                        })
+                        .child(
+                            div()
+                                .h(px(18.0))
+                                .flex()
+                                .items_center()
+                                .text_size(px(chef_theme::shared::TEXT_SM))
+                                .text_color(rgb(if is_selected {
+                                    palette.accent
+                                } else {
+                                    palette.text_2
+                                }))
+                                .child((page_index + 1).to_string()),
+                        );
+                    if !is_selected {
+                        tile = tile.hover(|style| style.bg(rgba(organizer_hover)));
+                    }
+                }
                 if self.sidebar_grid
                     && !self.document_signed
                     && !self.edit_blocked
@@ -11941,24 +12079,6 @@ impl Render for Viewer {
                         .on_drag(PageDrag { pages: drag_pages }, |_, _, _, cx| {
                             cx.new(|_| gpui::Empty)
                         })
-                        .on_drag_move(cx.listener(
-                            move |this, event: &gpui::DragMoveEvent<PageDrag>, _window, cx| {
-                                let x = event.event.position.x.as_f32()
-                                    - event.bounds.origin.x.as_f32()
-                                    + left;
-                                let y = event.event.position.y.as_f32()
-                                    - event.bounds.origin.y.as_f32()
-                                    + top
-                                    + this.sidebar_scroll_y;
-                                let target =
-                                    this.page_grid.as_ref().and_then(|grid| grid.page_at(x, y));
-                                if this.drag_target != target {
-                                    this.drag_target = target;
-                                    crate::debug::set_sidebar_drag_target(target);
-                                    cx.notify();
-                                }
-                            },
-                        ))
                 }
                 if self.drag_target == Some(page_index) {
                     tile = tile.border_2().border_color(rgb(palette.accent));
@@ -11968,7 +12088,7 @@ impl Render for Viewer {
                 }
                 sidebar_rows.push(
                     div()
-                        .flex_none()
+                        .when(!self.sidebar_grid, |el| el.flex_none())
                         .child(tile)
                         .on_children_prepainted(move |bounds, _, _| {
                             if let Some(bounds) = bounds.first() {
@@ -11992,37 +12112,80 @@ impl Render for Viewer {
                     .into_any_element(),
             );
         }
-        let sidebar = div()
-            .id("document-sidebar")
-            .w(px(SIDEBAR_WIDTH))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(rgb(palette.canvas))
-            .border_r_1()
-            .border_color(rgb(palette.border))
-            .child(sidebar_header)
-            .child(
-                div()
-                    .id("sidebar-scroll")
-                    .relative()
-                    .flex_1()
-                    .overflow_hidden()
-                    .on_scroll_wheel(sidebar_scroll)
-                    .on_mouse_up_out(MouseButton::Left, cancel_drag)
-                    .on_drop(drop_page)
-                    .children(sidebar_rows),
-            );
-        let body = div()
-            .w_full()
-            .flex_1()
-            .flex()
-            .flex_row()
-            .overflow_hidden()
-            .child(sidebar)
-            .child(content);
+        let body = if self.sidebar_grid {
+            a11y::register(Registered {
+                id: "page-organizer-grid".into(),
+                role: "group",
+                name: i18n::t("sidebar.grid"),
+                disabled: false,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: None,
+                bounds: None,
+            });
+            let organizer = div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_hidden()
+                .bg(rgb(palette.canvas))
+                .on_scroll_wheel(sidebar_scroll)
+                .on_mouse_up_out(MouseButton::Left, cancel_drag)
+                .on_drag_move(organizer_drag_move)
+                .on_drop(drop_page)
+                .child(canvas(|_, _, _| {}, |_, _, _, _| {}).absolute().size_full())
+                .children(sidebar_rows)
+                .on_children_prepainted(|bounds, _, _| {
+                    if let Some(bounds) = bounds.first() {
+                        a11y::set_bounds("page-organizer-grid", *bounds);
+                    }
+                })
+                .id("page-organizer-grid");
+            div()
+                .w_full()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .child(sidebar_header)
+                .child(organizer)
+                .into_any_element()
+        } else {
+            let sidebar = div()
+                .id("document-sidebar")
+                .w(px(SIDEBAR_WIDTH))
+                .h_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .bg(rgb(palette.canvas))
+                .border_r_1()
+                .border_color(rgb(palette.border))
+                .child(sidebar_header)
+                .child(
+                    div()
+                        .id("sidebar-scroll")
+                        .relative()
+                        .flex_1()
+                        .overflow_hidden()
+                        .on_scroll_wheel(sidebar_scroll)
+                        .on_mouse_up_out(MouseButton::Left, cancel_drag)
+                        .on_drop(drop_page)
+                        .children(sidebar_rows),
+                );
+            div()
+                .w_full()
+                .flex_1()
+                .flex()
+                .flex_row()
+                .overflow_hidden()
+                .child(sidebar)
+                .child(content)
+                .into_any_element()
+        };
         // Thanh dưới: số trang và lớp chữ của tài liệu.
         let footer = div()
             .w_full()
@@ -12084,7 +12247,10 @@ impl Render for Viewer {
             .children(layers_dialog)
             .children(image_adjust_dialog)
             .children(forms_dialog)
-            .children(page_context)
+            .children(page_context.map(|menu| {
+                // Menu bọc phần tử trong luồng; neo vào góc root để `at(x, y)` tính từ root.
+                div().absolute().top(px(0.0)).left(px(0.0)).child(menu)
+            }))
             .children(toolbar_more)
     }
 }

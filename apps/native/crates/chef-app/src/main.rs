@@ -657,6 +657,16 @@ fn main() {
                             let _ = fit_client_size(hwnd, scale, (w, h));
                             let _ = window.update(cx, |_, window, _| window.refresh());
                         }
+                        for screens in debug::take_sidebar_scrolls() {
+                            if window
+                                .update(cx, |host, _window, cx| {
+                                    host.scroll_active_sidebar(screens, cx);
+                                })
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
                         for screens in debug::take_scroll_screens() {
                             let total = screens.abs().ceil() as u32;
                             let direction = screens.signum();

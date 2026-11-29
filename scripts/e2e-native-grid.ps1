@@ -92,6 +92,22 @@ try {
         Send "mouse down $x $y" | Out-Null
         Send "mouse up $x $y" | Out-Null
     }
+    function RightClick-Control([string]$id) {
+        $script:control = $null
+        WaitFor {
+            $script:snap = State
+            $script:control = $script:snap.controls.controls | Where-Object id -eq $id | Select-Object -First 1
+            $script:control -and $script:control.bounds
+        } "bounds for control $id"
+        $snap = $script:snap
+        $control = $script:control
+        $scale = [double]$snap.controls.scale
+        $x = [int](($control.bounds[0] + $control.bounds[2] / 2) * $scale)
+        $y = [int](($control.bounds[1] + $control.bounds[3] / 2) * $scale)
+        Send "mouse move $x $y" | Out-Null
+        Send "mouse rdown $x $y" | Out-Null
+        Send "mouse rup $x $y" | Out-Null
+    }
 
     WaitFor { $s = State; $s.view.visiblePages.Count -gt 0 } '1000-page document open'
     Click-Control 'sidebar-grid'
@@ -102,7 +118,6 @@ try {
     }
     Write-Output "PASS grid thumbnail cap: cached=$($snapshot.sidebarThumbnails), pending=$($snapshot.sidebarThumbnailPending)"
     Send 'scrollsidebar 10000' | Out-Null
-    Click-Control 'sidebar-grid' # The click requests a render frame that consumes the queued debug scroll.
     WaitFor { (State).sidebarScrollY -gt 0 } 'debug scroll advances the grid'
     WaitFor {
         $s = State
@@ -115,7 +130,13 @@ try {
     Write-Output "PASS grid scroll cap at page 1000: cached=$($snapshot.sidebarThumbnails), pending=$($snapshot.sidebarThumbnailPending)"
     Click-Control 'thumbnail-1000'
     WaitFor { $s = State; $s.view.visiblePages -contains 999 } 'clicking grid page 1000 navigates viewer'
-    Write-Output 'PASS grid click navigates to page 1000'
+    WaitFor { (State).sidebarGrid } 'plain click keeps organizer open for selection'
+    Write-Output 'PASS grid click navigates to page 1000 while keeping organizer open'
+    RightClick-Control 'thumbnail-1000'
+    WaitFor { $s = State; $s.controls.controls | Where-Object id -eq 'page-menu-open' } 'page context Open action appears'
+    Click-Control 'page-menu-open'
+    WaitFor { -not (State).sidebarGrid -and ((State).view.visiblePages -contains 999) } 'Open in viewer closes organizer on page 1000'
+    Write-Output 'PASS context Open displays page 1000 in viewer'
     Click-Control 'sidebar-pages'
     WaitFor { -not (State).sidebarGrid } 'switching back to page list clears grid mode'
     Write-Output 'PASS switching back to page list clears grid mode'

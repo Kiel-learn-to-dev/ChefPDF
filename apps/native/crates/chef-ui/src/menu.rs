@@ -579,8 +579,8 @@ impl RenderOnce for Menu {
                 let row_key = a11y::element_id_text(&entry_id);
                 let row = div()
                     .id(entry.id.clone())
-                    .h(px(9.))
-                    .my(px(3.))
+                    .h(px(1.))
+                    .my(px(shared::SPACE_2))
                     .mx(px(shared::SPACE_2))
                     .border_t_1()
                     .border_color(rgba(c.border));

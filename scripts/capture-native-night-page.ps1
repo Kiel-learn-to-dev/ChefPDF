@@ -1,13 +1,14 @@
 <#
 Export the native page-1 raster in day and night mode for R2.28 (page bitmap, not a window crop).
 Uses the debug command `exportpage` (BMP, BGRA -> written as BMP) and the `togglenight` action.
-Output goes outside the repository and %TEMP%; BMP files are converted to PNG by core (Pillow).
+Output goes outside the repository and %TEMP%. PNG files preserve the exported pixels without resampling.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)] [string]$Pdf,
     [Parameter(Mandatory = $true)] [string]$OutputDirectory,
     [string]$Exe,
+    [switch]$MatchElectronPixels,
     [int]$TimeoutSeconds = 60
 )
 
@@ -39,6 +40,23 @@ function Send([string]$Command) {
         if (-not $line) { throw "No response to '$Command'." }
         return $line | ConvertFrom-Json
     } finally { $client.Dispose() }
+}
+
+function WaitFor([scriptblock]$Condition, [string]$Description, [int]$Seconds = 30) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        $script:state = Send 'state'
+        if (& $Condition $script:state) { return $script:state }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Timed out waiting for $Description. Last state: $($script:state | ConvertTo-Json -Compress -Depth 8)"
+}
+
+function Convert-BmpToPng([string]$BmpPath, [string]$PngPath) {
+    Add-Type -AssemblyName System.Drawing
+    $image = [Drawing.Image]::FromFile($BmpPath)
+    try { $image.Save($PngPath, [Drawing.Imaging.ImageFormat]::Png) }
+    finally { $image.Dispose() }
 }
 
 $work = Join-Path $env:TEMP ("chef-native-night-page-" + [guid]::NewGuid().ToString('N'))
@@ -77,27 +95,56 @@ try {
     } while ([DateTime]::UtcNow -lt $deadline)
     if (-not $ready) { throw "Viewer did not render within ${TimeoutSeconds}s: $log" }
 
+    if ($MatchElectronPixels) {
+        $state = Send 'state'
+        if ([double]$state.scale -le 0) { throw "Invalid native display scale: $($state.scale)" }
+        $targetZoom = 2.0 / [double]$state.scale
+        $zoomPercent = $targetZoom * 100.0
+        $zoomText = $zoomPercent.ToString('0.####', [Globalization.CultureInfo]::InvariantCulture)
+        Send 'action focuszoom' | Out-Null
+        Start-Sleep -Milliseconds 200
+        Send 'action selectall' | Out-Null
+        Start-Sleep -Milliseconds 200
+        Send ("char {0}%" -f $zoomText) | Out-Null
+        Start-Sleep -Milliseconds 200
+        Send 'action submit' | Out-Null
+        WaitFor {
+            param($current)
+            [Math]::Abs([double]$current.view.zoom - $targetZoom) -lt 0.0001 -and
+                -not [bool]$current.view.fitPage -and
+                [int]$current.pending -eq 0 -and
+                [int]$current.cached -gt 0
+        } 'explicit R2.28 comparison zoom and completed raster' | Out-Null
+    }
+
     $dayBmp = Join-Path $OutputDirectory 'native_r228_day.bmp'
     $nightBmp = Join-Path $OutputDirectory 'native_r228_night.bmp'
     $day = Send "exportpage 0 $dayBmp"
     if (-not $day.ok) { throw "exportpage (day) failed: $($day.error)" }
     if ($day.night -ne $false) { throw "day export reports night=$($day.night)" }
+    if ($MatchElectronPixels -and ($day.width -ne 1224 -or $day.height -ne 1584)) {
+        throw "day raster size $($day.width)x$($day.height); expected 1224x1584 at two physical pixels per PDF point"
+    }
 
     Send 'action togglenight' | Out-Null
-    $deadline = [DateTime]::UtcNow.AddSeconds(15)
-    do {
-        Start-Sleep -Milliseconds 200
-        $state = Send 'state'
-    } while (-not $state.view.night -and [DateTime]::UtcNow -lt $deadline)
-    if (-not $state.view.night) { throw 'night mode did not turn on' }
+    Start-Sleep -Milliseconds 200
+    WaitFor {
+        param($current)
+        [bool]$current.view.night -and [int]$current.pending -eq 0 -and [int]$current.cached -gt 0
+    } 'night raster after the zoom change' 15 | Out-Null
 
     $night = Send "exportpage 0 $nightBmp"
     if (-not $night.ok) { throw "exportpage (night) failed: $($night.error)" }
     if ($night.night -ne $true) { throw "night export reports night=$($night.night)" }
-    Write-Output "EXPORTED day=$($day.width)x$($day.height) night=$($night.width)x$($night.height) zoom=$($night.zoom)"
-
-    Send 'quit' | Out-Null
+    if ($night.width -ne $day.width -or $night.height -ne $day.height) {
+        throw "night raster size $($night.width)x$($night.height) differs from day raster $($day.width)x$($day.height)"
+    }
+    $null = Send 'quit'
     $proc.WaitForExit(10000) | Out-Null
+    $pixelSize = '{0}x{1}' -f $day.width, $day.height
+    Convert-BmpToPng $dayBmp (Join-Path $OutputDirectory "native_r228_day_${pixelSize}.png")
+    Convert-BmpToPng $nightBmp (Join-Path $OutputDirectory "native_r228_night_${pixelSize}.png")
+    Write-Output "EXPORTED day=$($day.width)x$($day.height) night=$($night.width)x$($night.height) zoom=$($night.zoom) dpr=$($state.scale)"
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

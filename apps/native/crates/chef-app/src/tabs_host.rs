@@ -380,6 +380,17 @@ impl DocumentHost {
         }
     }
 
+    pub fn scroll_active_sidebar(&mut self, screens: f32, cx: &mut App) {
+        if let Some(id) = self.tabs.active_id()
+            && let Some(viewer) = self.viewers.get(&id)
+        {
+            viewer.update(cx, |viewer, cx| {
+                viewer.scroll_sidebar_screens(screens);
+                cx.notify();
+            });
+        }
+    }
+
     pub fn scroll_split(&mut self, screens: f32, cx: &mut App) {
         if let Some(pane) = self.compare_pane.as_ref() {
             pane.update(cx, |pane, cx| {

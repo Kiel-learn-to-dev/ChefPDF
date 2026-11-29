@@ -13,6 +13,10 @@ fn main() {
     // Tài nguyên được nhúng trên mọi hệ điều hành: `assets.rs` cần có cả khi chỉ kiểm biên dịch trên Linux.
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     embed_assets(&native.join("assets"), &out_dir);
+    if target_os == "windows" && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Khung `Render` của viewer rất lớn ở bản debug; 1 MB mặc định của luồng chính không đủ.
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
     let library = match target_os.as_str() {
         "windows" => "pdfium.dll",
         "macos" => "libpdfium.dylib",
