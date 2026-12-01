@@ -45,6 +45,8 @@ pub enum CommandAction {
     Op(usize),
     /// Hộp thoại danh sách chọn, chỉ số trong `picker::PICKERS`.
     Picker(usize),
+    /// Hộp thoại viết tay, chỉ số trong `custom_dialogs::CUSTOM`.
+    Custom(usize),
     SelectAllPages,
     InvertPageSelection,
     SelectOddPages,
@@ -94,6 +96,7 @@ impl CommandAction {
             Self::SmartSplitFile => Box::new(v::OpenSmartSplit),
             Self::Op(_) => Box::new(v::OpenOpDialog),
             Self::Picker(_) => Box::new(v::OpenPickerDialog),
+            Self::Custom(_) => Box::new(v::OpenCustomDialog),
             Self::SelectAllPages => Box::new(v::SelectAllPages),
             Self::InvertPageSelection => Box::new(v::InvertPageSelection),
             Self::SelectOddPages => Box::new(v::SelectOddPages),
@@ -575,6 +578,20 @@ pub fn viewer_commands(t: impl Fn(&str) -> String) -> CommandRegistry {
                 t(&spec.title_key()),
                 t(&format!("palette.group.{}", spec.group)),
                 A::Op(index),
+            )
+            .keywords(spec.keywords.iter().copied()),
+        );
+    }
+    for (index, spec) in crate::custom_dialogs::CUSTOM.iter().enumerate() {
+        if !spec.command {
+            continue;
+        }
+        commands.register(
+            Command::new(
+                spec.id,
+                t(spec.title_key),
+                t(&format!("palette.group.{}", spec.group)),
+                A::Custom(index),
             )
             .keywords(spec.keywords.iter().copied()),
         );

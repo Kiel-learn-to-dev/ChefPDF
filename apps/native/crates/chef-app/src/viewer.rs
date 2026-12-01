@@ -94,6 +94,7 @@ actions!(
         OpenSmartSplit,
         OpenOpDialog,
         OpenPickerDialog,
+        OpenCustomDialog,
         SelectAllPages,
         InvertPageSelection,
         SelectOddPages,
@@ -512,6 +513,11 @@ pub struct PendingPicker(pub usize);
 
 impl gpui::Global for PendingPicker {}
 
+/// Như [`PendingOp`] cho hộp thoại viết tay, chỉ số trong `custom_dialogs::CUSTOM`.
+pub struct PendingCustom(pub usize);
+
+impl gpui::Global for PendingCustom {}
+
 /// Hộp thoại xử lý M5 đang mở: view để vẽ và đăng ký nghe sự kiện của nó.
 struct ProcessHost {
     view: gpui::AnyView,
@@ -531,6 +537,8 @@ enum ProcessKind {
     Op(usize),
     /// Hộp thoại danh sách chọn, chỉ số trong `picker::PICKERS`.
     Picker(usize),
+    /// Hộp thoại viết tay, chỉ số trong `custom_dialogs::CUSTOM`.
+    Custom(usize),
 }
 
 enum OperationResult {
@@ -1524,17 +1532,24 @@ impl Viewer {
             ProcessKind::Op(index) => crate::op_dialog::OPS.get(index),
             _ => None,
         };
+        let custom_spec = match kind {
+            ProcessKind::Custom(index) => crate::custom_dialogs::CUSTOM.get(index),
+            _ => None,
+        };
         let needs_document = match (kind, op_spec) {
             (ProcessKind::Merge, _) => false,
             (ProcessKind::Op(_), Some(spec)) => spec.needs_document(),
+            (ProcessKind::Custom(_), _) => custom_spec.is_some_and(|spec| spec.needs_document),
             _ => true,
         };
         let picker_edits = matches!(kind, ProcessKind::Picker(_));
         if needs_document && self.page_sizes.is_empty() {
             return;
         }
-        let edits_pages =
-            edits_pages || picker_edits || op_spec.is_some_and(|spec| spec.edits_document());
+        let edits_pages = edits_pages
+            || picker_edits
+            || op_spec.is_some_and(|spec| spec.edits_document())
+            || custom_spec.is_some_and(|spec| spec.edits_document);
         if edits_pages && self.document_signed {
             self.message = Some(i18n::t("pageTools.signedBlocked"));
             cx.notify();
@@ -1589,9 +1604,28 @@ impl Viewer {
                 let Some(spec) = op_spec else {
                     return;
                 };
-                let entity = cx.new(|cx| crate::op_dialog::OpDialog::new(spec, ctx, return_to, cx));
-                let sub = cx.subscribe_in(&entity, window, Self::on_process_event);
-                (entity.into(), sub)
+                if let Some(custom) = crate::custom_dialogs::override_for(spec.id)
+                    && let Some(opened) =
+                        (custom.open)(custom.kind, ctx.clone(), return_to.clone(), window, cx)
+                {
+                    opened
+                } else {
+                    let entity =
+                        cx.new(|cx| crate::op_dialog::OpDialog::new(spec, ctx, return_to, cx));
+                    let sub = cx.subscribe_in(&entity, window, Self::on_process_event);
+                    (entity.into(), sub)
+                }
+            }
+            ProcessKind::Custom(_) => {
+                let Some(spec) = custom_spec else {
+                    return;
+                };
+                let Some(opened) = (spec.open)(spec.kind, ctx, return_to, window, cx) else {
+                    self.message = Some(i18n::t("palette.group.soon"));
+                    cx.notify();
+                    return;
+                };
+                opened
             }
             ProcessKind::Picker(index) => {
                 let Some(spec) = crate::picker::PICKERS.get(index) else {
@@ -1618,7 +1652,7 @@ impl Viewer {
 
     /// Việc của viewer khi hộp thoại xử lý yêu cầu: đóng, mở file kết quả, hoặc chạy thao tác đổi
     /// revision qua `begin_edit` (vẽ lại trang, hoàn tác, đối soát revision như mọi thao tác trang).
-    fn on_process_event<T: 'static>(
+    pub(crate) fn on_process_event<T: 'static>(
         &mut self,
         _entity: &Entity<T>,
         event: &crate::process::ProcessEvent,
@@ -10643,6 +10677,12 @@ impl Render for Viewer {
                     let index = cx.try_global::<PendingPicker>().map(|p| p.0);
                     if let Some(index) = index {
                         this.open_process(ProcessKind::Picker(index), window, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &OpenCustomDialog, window, cx| {
+                    let index = cx.try_global::<PendingCustom>().map(|p| p.0);
+                    if let Some(index) = index {
+                        this.open_process(ProcessKind::Custom(index), window, cx);
                     }
                 }))
                 .on_action(cx.listener(|this, _: &OpenSmartSplit, window, cx| {

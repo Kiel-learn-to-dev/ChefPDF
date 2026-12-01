@@ -317,6 +317,7 @@ impl DocumentHost {
         match command.action {
             commands::CommandAction::Op(index) => cx.set_global(viewer::PendingOp(index)),
             commands::CommandAction::Picker(index) => cx.set_global(viewer::PendingPicker(index)),
+            commands::CommandAction::Custom(index) => cx.set_global(viewer::PendingCustom(index)),
             _ => {}
         }
         self.palette_open = false;
