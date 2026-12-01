@@ -1,4 +1,10 @@
 {
+  "clipboardImage": {
+    "none": "Clipboard không có ảnh.",
+    "invalid": "Ảnh trên clipboard không đọc được hoặc quá lớn (tối đa 50 MB).",
+    "writeFailed": "Không lưu được ảnh từ clipboard.",
+    "paste": "Dán ảnh"
+  },
   "draw": { "erase": "Tẩy vùng", 
     "tool": "Vẽ",
     "off": "Tắt",
@@ -4541,7 +4547,7 @@
       "toggle": "Chọn & sửa đối tượng"
     },
     "hint": "Bấm chọn · Shift thêm/bớt · Ctrl chọn khoảng · Alt chọn đối tượng bên dưới · Kéo để di chuyển",
-    "selectedHint": "Đã chọn {{count}} đối tượng · Delete xóa · Ctrl+D nhân bản · Mũi tên nhích 1 pt (Shift: 10 pt)",
+    "selectedHint": "Đã chọn {{count}} đối tượng · Delete xóa · Ctrl+Shift+Delete xóa mọi đối tượng giống · Ctrl+D nhân bản · Mũi tên nhích 1 pt (Shift: 10 pt)",
     "rotatedHint": "Đặt xoay trang về 0° để sửa đối tượng",
     "listing": "Đang đọc đối tượng…",
     "kind": {

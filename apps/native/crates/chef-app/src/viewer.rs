@@ -117,7 +117,8 @@ actions!(
         ObjectNudgeUp,
         ObjectNudgeDown,
         ObjectToFront,
-        ObjectToBack
+        ObjectToBack,
+        ObjectRemoveSimilar
     ]
 );
 
@@ -155,6 +156,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", ObjectNudgeDown, Some("ObjectSelected")),
         KeyBinding::new("ctrl-]", ObjectToFront, Some("ObjectSelected")),
         KeyBinding::new("ctrl-[", ObjectToBack, Some("ObjectSelected")),
+        KeyBinding::new(
+            "ctrl-shift-delete",
+            ObjectRemoveSimilar,
+            Some("ObjectSelected"),
+        ),
     ]);
 }
 
@@ -6116,6 +6122,21 @@ impl Viewer {
         );
     }
 
+    /// Ctrl+Shift+Delete: gỡ đối tượng đã chọn và mọi đối tượng giống nó trên các trang (R5.41).
+    fn object_remove_similar(&mut self, cx: &mut Context<Self>) {
+        let Some(sel) = self.object_sel.take() else {
+            return;
+        };
+        self.object_rehit = None;
+        self.begin_edit(
+            EditOperation::DrawShape {
+                op_id: "content.removeSimilar",
+                params: crate::objects::remove_similar_params(sel.page_index, &sel.id),
+            },
+            cx,
+        );
+    }
+
     fn object_nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
         let Some(sel) = self.object_sel.clone() else {
             return;
@@ -10578,6 +10599,9 @@ impl Render for Viewer {
                 }))
                 .on_action(cx.listener(|this, _: &ObjectToFront, _window, cx| {
                     this.object_reorder(crate::objects::Order::Front, cx)
+                }))
+                .on_action(cx.listener(|this, _: &ObjectRemoveSimilar, _window, cx| {
+                    this.object_remove_similar(cx)
                 }))
                 .on_action(cx.listener(|this, _: &ObjectToBack, _window, cx| {
                     this.object_reorder(crate::objects::Order::Back, cx)

@@ -526,6 +526,42 @@ pub struct DebugPointer {
     pub platform: bool,
 }
 
+/// Cuộn bánh xe tại điểm (pixel vật lý) một đoạn `dy` pixel vật lý (âm: nội dung chạy lên).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebugScroll {
+    pub x: i32,
+    pub y: i32,
+    pub dy: i32,
+}
+
+static SCROLLS: std::sync::Mutex<std::collections::VecDeque<DebugScroll>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+pub fn take_scrolls() -> Vec<DebugScroll> {
+    match SCROLLS.lock() {
+        Ok(mut queue) => queue.drain(..).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn parse_scroll(arg: &str) -> Result<DebugScroll, String> {
+    let nums: Vec<i32> = arg
+        .split_whitespace()
+        .map(|v| {
+            v.parse::<i32>()
+                .map_err(|_| "scroll cần số nguyên".to_string())
+        })
+        .collect::<Result<_, _>>()?;
+    match nums.as_slice() {
+        [x, y, dy] => Ok(DebugScroll {
+            x: *x,
+            y: *y,
+            dy: *dy,
+        }),
+        _ => Err("scroll cần x y dy".into()),
+    }
+}
+
 static CLICKS: std::sync::Mutex<std::collections::VecDeque<DebugClick>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 static POINTERS: std::sync::Mutex<std::collections::VecDeque<DebugPointer>> =
@@ -1547,6 +1583,15 @@ fn dispatch(line: &str, token: &str, hwnd: isize) -> String {
                 _ => "{\"ok\":false,\"error\":\"mouse cần tọa độ x y\"}".into(),
             }
         }
+        "scroll" => match parse_scroll(arg) {
+            Ok(scroll) => {
+                if let Ok(mut queue) = SCROLLS.lock() {
+                    queue.push_back(scroll);
+                }
+                "{\"ok\":true}".into()
+            }
+            Err(error) => format!("{{\"ok\":false,\"error\":{}}}", json_str(&error)),
+        },
         "click" => match parse_click(arg) {
             Ok(click) => {
                 if let Ok(mut queue) = CLICKS.lock() {

@@ -98,6 +98,8 @@ def test_placeholders_expand_to_local_date_time_and_user() -> None:
     text = "ĐÃ NHẬN – {time} {date} – {user}"
     assert expand_placeholders(text, now, "Nguyễn A") == "ĐÃ NHẬN – 14:30 31/10/2026 – Nguyễn A"
     assert expand_placeholders("{datetime}", now, None) == "14:30 31/10/2026"
+    assert expand_placeholders("{date}", now, None, "yyyy-MM-dd") == "2026-10-31"
+    assert expand_placeholders("{datetime}", now, None, "dd/MM/yy") == "14:30 31/10/26"
     assert expand_placeholders("{user}|{date}", now, "A {B}") == "A {B}|31/10/2026"
     with pytest.raises(ChefError) as exc:
         expand_placeholders("{user}|{page}", now, None)

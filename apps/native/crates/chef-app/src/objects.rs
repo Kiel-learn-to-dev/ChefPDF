@@ -80,6 +80,17 @@ pub fn selection_from_reply(reply: &Value, page_index: usize) -> Result<Option<O
     }))
 }
 
+/// `content.removeSimilar`: gỡ đối tượng giống đối tượng đã chọn trên mọi trang (không chạy thử).
+pub fn remove_similar_params(page_index: usize, id: &str) -> Value {
+    json!({
+        "pageIndex": page_index,
+        "objectId": id,
+        "scope": "all",
+        "toleranceMm": 2.0,
+        "dryRun": false,
+    })
+}
+
 pub fn delete_params(id: &str) -> Value {
     json!({ "ids": [id] })
 }
@@ -105,6 +116,15 @@ pub fn reorder_params(id: &str, order: Order) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remove_similar_params_apply_to_all_pages() {
+        let v = super::remove_similar_params(2, "o7");
+        assert_eq!(v["pageIndex"], 2);
+        assert_eq!(v["objectId"], "o7");
+        assert_eq!(v["scope"], "all");
+        assert_eq!(v["dryRun"], false);
+    }
+
     use super::*;
 
     #[test]

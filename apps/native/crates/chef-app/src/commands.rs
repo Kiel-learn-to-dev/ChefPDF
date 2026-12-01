@@ -221,6 +221,13 @@ fn score(query: &str, command: &Command) -> Option<u32> {
     {
         return Some(800_u32.saturating_sub((title.len() as u32).min(49)));
     }
+    // Gõ đúng nguyên cụm từ khóa ("anh sang pdf") thì lệnh đó hơn lệnh chỉ trùng từng từ ("pdf sang anh").
+    if keywords
+        .iter()
+        .any(|keyword| keyword == query || keyword.starts_with(query))
+    {
+        return Some(780_u32.saturating_sub((title.len() as u32).min(49)));
+    }
     if tokens.iter().all(|token| {
         words.iter().any(|word| word.starts_with(token))
             || keywords.iter().any(|keyword| {
@@ -626,6 +633,25 @@ mod tests {
         let registry = commands();
         assert_eq!(registry.search("ky so")[0].id, "sign");
         assert_eq!(registry.search("nghi dinh")[0].id, "decree30");
+    }
+
+    #[test]
+    fn exact_keyword_phrase_beats_word_by_word_matches() {
+        let mut registry = CommandRegistry::new();
+        registry.register(
+            Command::new("p2i", "PDF → ảnh", "file", CommandAction::Unavailable)
+                .keywords(["pdf to image", "pdf sang anh"]),
+        );
+        registry.register(
+            Command::new("i2p", "Ảnh → PDF", "file", CommandAction::Unavailable)
+                .keywords(["image to pdf", "anh sang pdf"]),
+        );
+        for query in ["image to pdf", "anh sang pdf"] {
+            assert_eq!(registry.search(query)[0].id, "i2p", "{query}");
+        }
+        for query in ["pdf to image", "pdf sang anh"] {
+            assert_eq!(registry.search(query)[0].id, "p2i", "{query}");
+        }
     }
 
     #[test]

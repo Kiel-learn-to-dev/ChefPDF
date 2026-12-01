@@ -53,10 +53,13 @@ def _now() -> dt.datetime:
     return dt.datetime.now()
 
 
-def expand_placeholders(text: str, now: dt.datetime, user: str | None) -> str:
+def expand_placeholders(
+    text: str, now: dt.datetime, user: str | None, date_format: str = STAMP_DATE_FORMAT
+) -> str:
     """Fill the dynamic lines of a stamp (F5).
 
-    ``{date}`` and ``{time}`` are rendered by ``overlay/variables.py`` (dd/MM/yyyy, HH:mm).
+    ``{date}`` and ``{time}`` are rendered by ``overlay/variables.py`` (``date_format``, default
+    dd/MM/yyyy; time HH:mm).
     ``{datetime}`` is "{time} {date}". ``{user}`` is the given name, with braces escaped so it is
     inserted as typed. Any other variable (``{page}``, ``{filename}``...) is refused: a stamp is
     the same on every page, so page variables would be wrong.
@@ -75,7 +78,7 @@ def expand_placeholders(text: str, now: dt.datetime, user: str | None) -> str:
         author="",
         page_count=1,
         start_number=1,
-        date_format=STAMP_DATE_FORMAT,
+        date_format=date_format,
         now=now,
     )
     return values.render(text, 0)
@@ -137,6 +140,12 @@ class TextStampParams(PageSelection, Placed):
     padding: float = Field(default=6.0, ge=0, le=100, description="Points inside the border.")
     line_height: float = Field(default=1.2, gt=0, le=3)
     user: str | None = Field(default=None, max_length=120, description="Value of {user}.")
+    date_format: str = Field(
+        default=STAMP_DATE_FORMAT,
+        min_length=1,
+        max_length=40,
+        description="Format of {date} and {datetime}: yyyy yy MM dd (default dd/MM/yyyy).",
+    )
     blend_multiply: bool = Field(default=False, description="Multiply: the ink darkens the text.")
 
 
@@ -163,7 +172,7 @@ def text_stamp(ctx: OpContext, p: TextStampParams) -> OpOutput:
 
 def _text_stamp_piece(writer: OverlayWriter, p: TextStampParams, now: dt.datetime) -> Piece:
     text = writer.text(
-        expand_placeholders(p.text, now, p.user),
+        expand_placeholders(p.text, now, p.user, p.date_format),
         TextStyle(
             font_family=p.font_name,
             font_size=p.font_size,

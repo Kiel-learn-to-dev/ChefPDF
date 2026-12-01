@@ -125,13 +125,25 @@ fn initial_dir_wide(dir: Option<&Path>) -> Option<Vec<u16>> {
         .map(|d| wide(&d.to_string_lossy()))
 }
 
-/// Chạy hộp thoại mở nhiều PDF. Trả về các tệp đã chọn; rỗng khi hủy.
+/// Chọn một ảnh. Trả về None khi hủy.
 pub fn open_image(initial_dir: Option<&Path>) -> Option<PathBuf> {
+    pick_images(initial_dir, false).into_iter().next()
+}
+
+/// Chọn nhiều ảnh một lần (R5.13).
+pub fn open_images(initial_dir: Option<&Path>) -> Vec<PathBuf> {
+    pick_images(initial_dir, true)
+}
+
+fn pick_images(initial_dir: Option<&Path>, multi: bool) -> Vec<PathBuf> {
     let mut filter = image_filter();
-    let mut file = vec![0u16; 4096];
+    let mut file = vec![0u16; if multi { FILE_BUFFER } else { 4096 }];
     let title = wide("Chọn ảnh");
     let dir = initial_dir_wide(initial_dir);
-    let flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    let mut flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if multi {
+        flags |= OFN_ALLOWMULTISELECT;
+    }
     record_dialog_request(
         "open_image",
         dir.as_deref(),
@@ -148,16 +160,19 @@ pub fn open_image(initial_dir: Option<&Path>) -> Option<PathBuf> {
         std::ptr::null(),
         flags,
     );
+    if let Some(paths) = e2e_open_images_override() {
+        return paths;
+    }
     spawn_e2e_closer();
     // SAFETY: buffers stay valid and live across GetOpenFileNameW.
     let ok = unsafe { GetOpenFileNameW(&mut ofn) };
     if ok == 0 {
-        None
+        Vec::new()
     } else {
-        parse_selection(&file).into_iter().next()
+        parse_selection(&file)
     }
 }
-
+/// Chạy hộp thoại mở nhiều PDF. Trả về các tệp đã chọn; rỗng khi hủy.
 pub fn open_pdfs(initial_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut filter = pdf_filter();
     let mut file = vec![0u16; FILE_BUFFER];
@@ -205,7 +220,12 @@ pub fn save_pdf(initial_dir: Option<&Path>, suggested: &str) -> Option<PathBuf> 
         save_flags(),
     );
     if let Some(path) = e2e_save_pdf_override() {
-        return Some(path);
+        // Trỏ vào một thư mục thì ghi ra đó với tên gợi ý (cho E2E chạy nhiều thao tác một lần).
+        return Some(if path.is_dir() {
+            path.join(suggested)
+        } else {
+            path
+        });
     }
     let mut ofn = new_ofn(
         filter.as_mut_ptr(),
@@ -328,6 +348,16 @@ fn e2e_open_pdfs_override() -> Option<Vec<PathBuf>> {
         return None;
     }
     let raw = std::env::var("CHEF_E2E_OPEN_PDFS").ok()?;
+    let paths = parse_e2e_open_pdfs(&raw);
+    (!paths.is_empty()).then_some(paths)
+}
+
+/// Chỉ E2E: `CHEF_E2E_OPEN_IMAGES` thay cho hộp chọn ảnh (cùng cách ghi với `CHEF_E2E_OPEN_PDFS`).
+fn e2e_open_images_override() -> Option<Vec<PathBuf>> {
+    if !is_e2e_enabled() {
+        return None;
+    }
+    let raw = std::env::var("CHEF_E2E_OPEN_IMAGES").ok()?;
     let paths = parse_e2e_open_pdfs(&raw);
     (!paths.is_empty()).then_some(paths)
 }

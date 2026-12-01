@@ -21,7 +21,7 @@ use gpui::{
 };
 use serde_json::{Map, Number, Value};
 
-use crate::button::pack;
+use crate::button::{Button, Size, Variant, pack};
 use crate::choice::{RadioGroup, RadioItem};
 use crate::form::{Switch, TextField};
 use crate::i18n;
@@ -383,13 +383,20 @@ impl FormSchema {
             .unwrap_or_else(|| humanize(field.title.as_deref().unwrap_or(&field.name)))
     }
 
-    /// Mô tả ngắn dưới nhãn; thiếu bản dịch thì dùng `description` của schema.
+    /// Mô tả ngắn dưới nhãn. Thiếu bản dịch thì dùng `description` của schema, nhưng chỉ khi giao
+    /// diện đang là tiếng Anh (mô tả của lõi viết bằng tiếng Anh, hiện dưới giao diện tiếng Việt là lẫn ngôn ngữ).
     pub fn hint(&self, field: &FieldSpec) -> Option<String> {
         let keys = [
             format!("schemaForm.hints.{}.{}", self.params_name, field.name),
             format!("schemaForm.hints.{}", field.name),
         ];
-        catalog_text(&keys).or_else(|| field.description.clone())
+        catalog_text(&keys).or_else(|| {
+            if i18n::language() == i18n::Lang::En {
+                field.description.clone()
+            } else {
+                None
+            }
+        })
     }
 
     /// Nhãn một lựa chọn của trường `Choice`.
@@ -409,6 +416,11 @@ impl FormSchema {
 fn catalog_text(keys: &[String]) -> Option<String> {
     let catalog = i18n::catalog(i18n::language());
     keys.iter().find_map(|k| catalog.get(k).cloned())
+}
+
+/// Trường mật khẩu (`password`, `userPassword`, `ownerPassword`...) phải che ký tự khi gõ.
+fn is_secret_field(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("password")
 }
 
 fn value_text(value: &Value) -> String {
@@ -653,6 +665,10 @@ pub struct SchemaForm {
     inputs: BTreeMap<String, FieldInput>,
     texts: BTreeMap<String, Entity<TextInput>>,
     focus: BTreeMap<String, Vec<FocusHandle>>,
+    /// 3 tiêu điểm (lên, xuống, bỏ) cho mỗi file của trường `FileList`.
+    file_focus: BTreeMap<String, Vec<FocusHandle>>,
+    /// Chiều rộng cố định của cột form (pixel logic). Để trống thì theo khung chứa.
+    width: Option<f32>,
     errors: BTreeMap<String, FieldErrorKind>,
     show_errors: bool,
     _subscriptions: Vec<Subscription>,
@@ -704,6 +720,7 @@ impl SchemaForm {
                     };
                     let entity = cx.new(|cx| {
                         let mut input = TextInput::new(cx, placeholder);
+                        input.set_secure(is_secret_field(&field.name), cx);
                         input.set_text(&initial, cx);
                         input
                     });
@@ -741,12 +758,22 @@ impl SchemaForm {
             focus,
             errors: BTreeMap::new(),
             show_errors: false,
+            file_focus: BTreeMap::new(),
+            width: None,
             _subscriptions: subscriptions,
         })
     }
 
     pub fn schema(&self) -> &FormSchema {
         &self.schema
+    }
+
+    /// Đặt chiều rộng cột form khi khung chứa co theo nội dung (hộp thoại sinh từ schema).
+    pub fn set_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
+        if self.width != width {
+            self.width = width;
+            cx.notify();
+        }
     }
 
     pub fn set_dark(&mut self, dark: bool, cx: &mut Context<Self>) {
@@ -756,14 +783,50 @@ impl SchemaForm {
         }
     }
 
-    /// Danh sách file cho trường `FileList` (phần viết tay thêm, bớt, sắp thứ tự).
+    /// Danh sách file cho trường `FileList` (phần viết tay thêm; form tự lo sắp thứ tự và bỏ từng file).
     pub fn set_files(&mut self, field: &str, files: Vec<String>, cx: &mut Context<Self>) {
+        let handles = (0..files.len() * 3).map(|_| cx.focus_handle()).collect();
+        self.file_focus.insert(field.to_string(), handles);
         self.inputs
             .insert(field.to_string(), FieldInput::Files(files));
         self.errors.clear();
         self.show_errors = false;
         cx.emit(SchemaFormEvent::Changed);
         cx.notify();
+    }
+
+    /// Danh sách file hiện có của trường `FileList`.
+    pub fn files(&self, field: &str) -> Vec<String> {
+        match self.inputs.get(field) {
+            Some(FieldInput::Files(f)) => f.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Đổi chỗ file `index` với file kế (`delta` ±1). Trả `true` nếu có đổi.
+    pub fn move_file(
+        &mut self,
+        field: &str,
+        index: usize,
+        delta: i32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut files = self.files(field);
+        if !swap_files(&mut files, index, delta) {
+            return false;
+        }
+        self.set_files(field, files, cx);
+        true
+    }
+
+    /// Bỏ file `index` khỏi danh sách.
+    pub fn remove_file(&mut self, field: &str, index: usize, cx: &mut Context<Self>) -> bool {
+        let mut files = self.files(field);
+        if !drop_file(&mut files, index) {
+            return false;
+        }
+        self.set_files(field, files, cx);
+        true
     }
 
     /// Đặt chữ cho trường nhập dòng (ví dụ đường dẫn ra do hộp thoại lưu trả về).
@@ -867,7 +930,7 @@ impl SchemaForm {
                     Some(FieldInput::Files(f)) => f.clone(),
                     _ => Vec::new(),
                 };
-                self.render_files(&label, &files)
+                self.render_files(&field.name, &label, &files, cx)
             }
             FieldKind::Unsupported(_) => return None,
         };
@@ -890,6 +953,7 @@ impl SchemaForm {
             div()
                 .flex()
                 .flex_col()
+                .w_full()
                 .gap(px(shared::SPACE_2))
                 .child(control)
                 .when_some(hint, |d, hint| {
@@ -998,7 +1062,13 @@ impl SchemaForm {
         )
     }
 
-    fn render_files(&self, label: &str, files: &[String]) -> gpui::AnyElement {
+    fn render_files(
+        &self,
+        field: &str,
+        label: &str,
+        files: &[String],
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let t = Colors::of(self.dark);
         let mut list = div().flex().flex_col().gap(px(shared::SPACE_1));
         if files.is_empty() {
@@ -1009,13 +1079,62 @@ impl SchemaForm {
                     .child(i18n::t("schemaForm.noFiles")),
             );
         }
+        let total = files.len();
+        let handles = self.file_focus.get(field);
         for (i, path) in files.iter().enumerate() {
-            list = list.child(
+            let mut row = div().flex().items_center().gap(px(shared::SPACE_2)).child(
                 div()
+                    .flex_1()
+                    .overflow_hidden()
                     .text_size(px(shared::TEXT_MD))
                     .text_color(rgba(pack(t.text)))
                     .child(format!("{}. {}", i + 1, display_basename(path))),
             );
+            if let Some(h) = handles.filter(|h| h.len() >= (i + 1) * 3) {
+                let entity = cx.entity();
+                let name: SharedString = field.to_string().into();
+                let dark = self.dark;
+                let buttons: [(&'static str, &'static str, &'static str, bool); 3] = [
+                    ("icons/arrow-up.svg", "common.moveUp", "up", i == 0),
+                    (
+                        "icons/arrow-down.svg",
+                        "common.moveDown",
+                        "down",
+                        i + 1 >= total,
+                    ),
+                    ("icons/x.svg", "common.remove", "remove", false),
+                ];
+                for (k, (icon, aria, kind, disabled)) in buttons.into_iter().enumerate() {
+                    let entity = entity.clone();
+                    let name = name.clone();
+                    row = row.child(
+                        Button::new(
+                            SharedString::from(format!("schema-file-{kind}-{field}-{i}")),
+                            h[i * 3 + k].clone(),
+                        )
+                        .icon(icon)
+                        .aria_label(i18n::t(aria))
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .disabled(disabled)
+                        .on_click(move |_, _, cx| {
+                            entity.update(cx, |me, cx| match kind {
+                                "up" => {
+                                    me.move_file(&name, i, -1, cx);
+                                }
+                                "down" => {
+                                    me.move_file(&name, i, 1, cx);
+                                }
+                                _ => {
+                                    me.remove_file(&name, i, cx);
+                                }
+                            });
+                        }),
+                    );
+                }
+            }
+            list = list.child(row);
         }
         div()
             .flex()
@@ -1031,6 +1150,24 @@ impl SchemaForm {
             .child(list)
             .into_any_element()
     }
+}
+
+/// Đổi chỗ phần tử `index` với phần tử kế (`delta` ±1); `false` nếu ra ngoài danh sách.
+fn swap_files(files: &mut [String], index: usize, delta: i32) -> bool {
+    let target = index as i64 + delta as i64;
+    if index >= files.len() || !(0..files.len() as i64).contains(&target) {
+        return false;
+    }
+    files.swap(index, target as usize);
+    true
+}
+
+fn drop_file(files: &mut Vec<String>, index: usize) -> bool {
+    if index >= files.len() {
+        return false;
+    }
+    files.remove(index);
+    true
 }
 
 struct Colors {
@@ -1063,7 +1200,11 @@ impl Colors {
 impl Render for SchemaForm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fields = self.schema.fields.clone();
-        let mut column = div().flex().flex_col().gap(px(shared::SPACE_6)).w_full();
+        let mut column = div().flex().flex_col().gap(px(shared::SPACE_6));
+        column = match self.width {
+            Some(w) => column.w(px(w)),
+            None => column.w_full(),
+        };
         for field in &fields {
             if let Some(element) = self.render_field(field, cx) {
                 column = column.child(element);
@@ -1075,6 +1216,28 @@ impl Render for SchemaForm {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn password_fields_are_masked() {
+        assert!(super::is_secret_field("password"));
+        assert!(super::is_secret_field("ownerPassword"));
+        assert!(super::is_secret_field("userPassword"));
+        assert!(!super::is_secret_field("outputPath"));
+    }
+
+    #[test]
+    fn file_list_reorder_and_remove() {
+        let mut v: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        assert!(super::swap_files(&mut v, 0, 1));
+        assert_eq!(v, ["b", "a", "c"]);
+        assert!(!super::swap_files(&mut v, 0, -1));
+        assert!(!super::swap_files(&mut v, 2, 1));
+        assert!(!super::swap_files(&mut v, 9, 1));
+        assert!(super::drop_file(&mut v, 1));
+        assert_eq!(v, ["b", "c"]);
+        assert!(!super::drop_file(&mut v, 5));
+        assert_eq!(v.len(), 2);
+    }
+
     use serde_json::json;
 
     use super::*;

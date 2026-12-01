@@ -68,6 +68,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 2. **Giữ các việc cần môi trường/nghiệm thu thành cổng rõ.** MAN-1 tại R1.27 đã ✅ theo xác nhận trực tiếp của chủ dự án ngày 2026-11-22; UniKey Telex/VNI trong khung nháp R7.09 vẫn thuộc mốc sau. R2.17 còn cần kéo thả từ Explorer; R2.19 còn cần OS wheel/key và present/frame thật. Computer Use (`@oai/sky` và CUA) không kết nối được native pipe trong lần thử 2026-11-22, nên không gửi input giả. MAN-5 đã xem sáu cặp cuối và chấp nhận sai khác raster còn lại; cursor hand cũng đã đo bằng Win32.
 3. **M1 đã nghiệm thu (2026-11-22) và M2 đã nghiệm thu (2026-11-29).** Ước lượng điểm M2–M9 chờ số giờ thực tế của M1. R1.05 và R2.26 đã đóng. Đã đo Render-body theo D94 ngày 2026-11-22 và duyệt báo cáo viewer theo MAN-5. Chủ dự án đã xác nhận kéo thả Explorer (R2.17) và cuộn bánh xe trên bản release (R2.19). Phép so ảnh đọc đêm R2.28 đạt ở cả hai chế độ.
 4. **M3 đã nghiệm thu (2026-11-29, 15/15 task).** JobPanel đã qua kiểm tra hành vi và duyệt ảnh sáng/tối, số đo R3.15 vẫn khớp giả định R5/R6. **M4 đã nghiệm thu (2026-11-29, 25/25 task).**
+5b. **Thư viện hộp thoại M5 (2026-12-02):** script `scripts/capture-native-ops-gallery.ps1` mở lần lượt cả 76 hộp thoại sinh từ schema (`OPS`) qua Ctrl+K, chụp 1280×820 giao diện sáng; 76/76 mở và chụp được, không bỏ sót. Ảnh và trang `index.html` ở `D:\ChefPDF-visual-captures\R5.gallery` (ngoài repo) để chủ dự án duyệt một lượt (MAN-5) cho các task 🔄 chỉ còn thiếu ảnh ui-audit (M5b–M5e). Qua xem ảnh phát hiện và sửa 4 lỗi chung của hộp thoại sinh từ schema: (1) mô tả dưới ô nhập là tiếng Anh của lõi hiện dưới giao diện tiếng Việt, nay chỉ hiện khi có bản dịch hoặc giao diện tiếng Anh; (2) trường mật khẩu (`password`, `userPassword`, `ownerPassword`...) không che ký tự, nay che; (3) ô nhập co theo nội dung thay vì rộng đủ khung, nay `SchemaForm::set_width` đặt đúng 430 px của hộp Md; (4) danh sách file có nút lên, xuống, bỏ (xem R5.13). `i18n_golden.json` sinh lại (đổi gợi ý phím tắt đối tượng); bộ tĩnh xanh (540 test).
+5a. **Lượt kiểm Windows 2026-12-01 (sau khi build lại từ đầu):** `cargo fmt --check`, `clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (chef-app 538) và `cargo deny check` xanh. `e2e-native-all`: 58 script, 609 kiểm tra, 3 lỗi, đều không phải lỗi sản phẩm: `kind` và `perf-large` thiếu file mẫu trong `%TEMP%\chef-perf` (đã tạo lại `mixed4.pdf`, `big300.pdf`; chạy lại đạt), `notes-list` chập chờn (đạt 4/6 lần chạy riêng, lỗi "add sticky note dialog close" hết thời gian; cần điều tra riêng). Đã đóng R5.64 và R5.65 (test). R5.14 thêm nút Dán ảnh. Ảnh tham chiếu ui-audit còn đủ ở `D:\ChefPDF-visual-refs\ui-audit-{light,dark}`. Còn lại của M5 (21 ⬜, 42 🔄) chia ba nhóm: thiếu E2E/ảnh ui-audit; cần giao diện viết tay (danh sách ảnh kéo thả, preset người dùng, trình tạo quy trình, màn hình kiểm tra bố cục); cần chủ dự án (MAN-5, RAM so Electron ở các điểm kiểm).
 5. **M5a (R5.03–R5.08) và hộp thoại sinh từ schema cho M5b–M5f, M6, M7, M8 (D95) đã có code và test (2026-11-24), đang 🔄 chờ `ui-audit` R5.09:** Lượt kiểm chứng trên Windows ngày 2026-11-24 đã xanh toàn bộ bộ tĩnh, hồi quy nền, E2E M5a và E2E `OpDialog`/`PickerDialog` với lõi Python thật (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` 631/631, `cargo deny check`, `pytest core/tests/test_native_op_params.py` 14/14, `scripts/e2e-native-tools5.ps1` 17/17 PASS, `scripts/e2e-native-op-dialogs.ps1` 10/10 PASS phủ `OpMode::{Revision, Output, Standalone}` và `PickerDialog`, cùng `e2e-native-task-dialog.ps1`, `e2e-native-dialogs.ps1`, `e2e-native-palette.ps1`, `e2e-native-start.ps1`; đã format `overlay_common.rs`, tách tầng xếp hạng title/keyword trong `commands.rs`, và sửa panic đọc lồng entity trong `process::wire` cho cả 8 hộp thoại). `R5.03–R5.08` giữ `🔄` chờ đối chiếu `ui-audit` R5.09; tiếp theo làm `R5.09`/`R5.10`, các task lẻ M3/M4 (`R3.09`, `R4.01`, `R4.05`), hoặc từ `R5.11` (M5b) trở đi (R5.01–R5.02 đã ✅). Có thể làm task M5 độc lập song song về mặt kỹ thuật, nhưng cập nhật lại hàng đợi tại đây để tránh mất dấu phần nghiệm thu M1/M2.
 
 **Vì sao M1/M2 bị bỏ lại:** D86 đã ưu tiên lát cắt dọc M3 do chuỗi revision là phụ thuộc kỹ thuật của nhiều task sau. Sau khi lát cắt đó qua được, các đợt code tiếp theo ưu tiên task giao diện M4/M5; quy tắc cho phép làm trước khi xong checkpoint, nhưng hàng đợi không được cập nhật theo tiến độ thực tế. M1/M2 chưa đóng chủ yếu vì thiếu ảnh Electron và MAN-5, cùng một số lượt xác minh runtime/OS-input; không có một blocker kỹ thuật duy nhất buộc phải dừng cả hai mốc.
@@ -1474,7 +1476,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scripts/e2e-native-tools5.ps1`
 - **Tính năng:** C4
 - **Ghi chú:** (2026-11-24) `MergeDialog` bản GPUI của `MergeDialog.tsx` dựng trên `TaskDialog`: thêm file bằng hộp chọn, dò số trang/dung lượng bằng phiên tạm (như `probePdf` của Electron), khoảng trang từng file ("1-3, 5, 8-", lỗi theo `range.*`), chuyển lên/xuống/bỏ, tổng trang và dung lượng ở cột phụ, cảnh báo thiếu file và file đang mở chưa lưu, bookmark theo tên file, chọn nơi lưu, kết quả có "Mở file kết quả" (mở tab mới) và "Hiện trong thư mục". Operation thật là `file.merge` (standalone), không phải `pdf.merge` như mô tả cũ. Phần thuần (`plan`, `build_params`, `move_row`, chặn ghi đè file nguồn) có 7 test; `golden_tests.rs` so JSON dựng ra với `testdata/op_params.json`, và `core/tests/test_native_op_params.py` chạy đúng JSON đó trên lõi thật (14/14 đạt): tổng trang 12 = 10 + 2 trang chọn, bookmark gốc theo tên file `numbered_10`, `five`, file nguồn còn nguyên số trang. Hạ tầng dùng chung ở `process.rs` (`ProcessContext`, `Runner`, `spawn_job(s)`, `wire`, hủy job, phiên tạm). Mở bằng lệnh Ctrl+K "Ghép file" (`OpenMerge`). **Chưa làm:** kéo thả đổi thứ tự (đang dùng nút lên/xuống); file có mật khẩu (báo lỗi "không đọc được", chưa hỏi mật khẩu như `askPassword`); băm SHA-256 file nguồn (hiện kiểm số trang và chặn chọn đích trùng nguồn). Kiểm trên Linux (không có Windows/pdfium trong phiên này): `cargo fmt`, `cargo clippy`, `cargo test` cho chef-app (188) và chef-ui (85) đạt; vì `chef-rpc` là bản stub ngoài Windows nên chưa chạy được hộp thoại thật. Còn thiếu để ✅: E2E `tools5` trên Windows (script PowerShell chưa viết và chưa chạy), `cargo deny check` và cả bộ fmt/clippy/test trên Windows, và ảnh ui-audit (R5.09). (2026-11-24, mật khẩu) File có mật khẩu giờ hiện ô nhập mật khẩu ngay trên dòng và nút Mở; mật khẩu đúng đi cùng đúng đầu vào đó trong `file.merge` (test `locked_files_block_the_run_until_the_password_opens_them`, `classifies_password_errors_from_the_core`). Kéo thả sắp thứ tự vẫn chưa làm. (2026-11-24, Windows E2E) Sửa panic đọc lồng entity trong `process::wire` (`process.rs` và 8 hộp thoại); chạy `scripts/e2e-native-tools5.ps1` với lõi thật trên Windows PASS (ghép `main.pdf` + `extra.pdf` → 6 trang, bookmark `main,extra`, SHA-256 hai file nguồn giữ nguyên). Còn ảnh ui-audit (R5.09); giữ 🔄.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-02) Đóng theo chủ dự án duyệt hình họa 6 hộp thoại 5a (MAN-5, 2026-12-02). E2E `tools5` đạt 3/3 tiêu chí. Ba phần ngoài tiêu chí chưa làm, chuyển sang R5.62: kéo thả đổi thứ tự (đang có nút lên/xuống), hỏi mật khẩu file có mật khẩu, băm SHA-256 file nguồn.
+- **Trạng thái:** ✅
 
 ### R5.04 · Tách file · S
 - **Mô tả:** tách theo khoảng trang, mỗi N trang, theo bookmark, theo dung lượng, trang chẵn hoặc lẻ. Operation `pdf.split`.
@@ -1485,7 +1488,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scripts/e2e-native-tools5.ps1`
 - **Tính năng:** C5
 - **Ghi chú:** (2026-11-24) `SplitDialog` bản GPUI của `SplitDialog.tsx`: 5 cách tách (khoảng trang, mỗi N trang, bookmark cấp 1, dung lượng tối đa theo MB, lẻ/chẵn), 5 mẫu thiết lập, thư mục xuất (mặc định thư mục lưu trong cài đặt, nếu không thì thư mục file gốc; nút Chọn… dùng hộp lưu file lấy thư mục cha vì chưa có hộp chọn thư mục), mẫu tên file có nút biến `{name}`, `{index}`, `{start}`, `{end}` và cảnh báo biến lạ, xem trước tên file và nhóm trang (cùng `planSplit`/`renderName` của Electron), "Nhiều file…" chạy tuần tự trên phiên tạm của từng file, hủy giữa chừng. Chạy `file.split` trên phiên đang mở nên tách theo cả thay đổi chưa lưu (có cảnh báo). Không dùng `SchemaForm` cho hộp thoại này vì trường phụ thuộc cách tách (form sinh từ schema hiện mọi trường cùng lúc); vì vậy nhóm S+ như `DIALOG_CLASSIFICATION_RUST.md`. Kiểm bằng lõi thật: `ranges` → 2 file [2,4] trang, `everyN` → 3 file [2,2,2], `oddEven` → 2 file [3,3], `maxSize` → 1 file 6 trang, file gốc còn 6 trang. **Lỗi codegen đã gặp:** typify trong `chef-contracts` gộp nhầm các enum `mode` thành một kiểu `Mode` nên struct `FileSplitParams` sinh sẵn từ chối `"ranges"`; hộp thoại dựng JSON trực tiếp nên không bị ảnh hưởng, nhưng không nên dùng struct đó cho tới khi sửa codegen. **Chưa làm:** đọc bookmark cho tài liệu khác (chỉ tài liệu đang mở có xem trước bookmark), hộp chọn thư mục thật. Kiểm trên Linux (không có Windows/pdfium trong phiên này): `cargo fmt`, `cargo clippy`, `cargo test` cho chef-app (188) và chef-ui (85) đạt; vì `chef-rpc` là bản stub ngoài Windows nên chưa chạy được hộp thoại thật. Còn thiếu để ✅: E2E `tools5` trên Windows (script PowerShell chưa viết và chưa chạy), `cargo deny check` và cả bộ fmt/clippy/test trên Windows, và ảnh ui-audit (R5.09). (2026-11-24, Windows E2E) `scripts/e2e-native-tools5.ps1` PASS trên Windows với lõi thật: tách `main.pdf` (4 trang) ra 2 file 2+2 trang, SHA-256 nguồn giữ nguyên. Còn ảnh ui-audit (R5.09); giữ 🔄.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-02) Đóng theo chủ dự án duyệt hình họa (MAN-5, 2026-12-02); E2E `tools5` đạt cả 3 tiêu chí. Hai phần ngoài tiêu chí chuyển sang R5.62: đọc bookmark cho tài liệu khác, hộp chọn thư mục thật.
+- **Trạng thái:** ✅
 
 ### R5.05 · Cắt lề và đổi khổ · M
 - **Mô tả:** tự dò lề trắng, đưa về A4 hoặc Letter, co nội dung. Áp cho trang PDF bằng đặt CropBox, không mất nội dung. Cắt ảnh scan thật dùng R5.23 đến R5.27 và M8.
@@ -1496,7 +1500,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scripts/e2e-native-tools5.ps1`
 - **Tính năng:** C7
 - **Ghi chú:** (2026-11-24) `CropDialog` cho cả cắt lề (`page.crop`: theo lề mm, theo khung pt, tự cắt viền trắng với khoảng đệm) và đổi khổ (`page.resize`: A3, A4, Letter, tùy chỉnh mm; co cho vừa hoặc căn giữa), phạm vi tất cả/lẻ/chẵn/các trang (mặc định là trang đang chọn). Luôn đặt CropBox (`mode: cropbox`) nên không mất nội dung. Hộp thoại không tự chạy mà phát `ProcessEvent::ApplyRevision`, viewer chạy qua `begin_edit(DrawShape)` nên có hoàn tác, vẽ lại trang và đối soát revision như thao tác trang khác; tài liệu đã ký số bị chặn (`pageTools.signedBlocked`). Kiểm bằng lõi thật: 5 tham số mẫu (lề, tự cắt, khung, A4, tùy chỉnh) đều chạy và tạo revision có thể hoàn tác. **Chưa kiểm:** tiêu chí 1 (so chữ trước/sau) và 2 (kích thước A4/Letter đo trên trang kết quả) chỉ có test lõi sẵn có ở `test_pageedit.py`, chưa có kiểm riêng cho đường vỏ Rust; chưa có lệnh riêng "Đổi khổ" (dùng chung hộp thoại, chọn "Đổi khổ" ở đầu hộp thoại). Kiểm trên Linux (không có Windows/pdfium trong phiên này): `cargo fmt`, `cargo clippy`, `cargo test` cho chef-app (188) và chef-ui (85) đạt; vì `chef-rpc` là bản stub ngoài Windows nên chưa chạy được hộp thoại thật. Còn thiếu để ✅: E2E `tools5` trên Windows (script PowerShell chưa viết và chưa chạy), `cargo deny check` và cả bộ fmt/clippy/test trên Windows, và ảnh ui-audit (R5.09). (2026-11-24, Windows E2E) `scripts/e2e-native-tools5.ps1` PASS trên Windows: cắt lề trên 20 mm làm `CropBox` giảm nhưng chữ `Page1` giữ nguyên, rồi undo khôi phục revision ban đầu. Còn ảnh ui-audit (R5.09) và kiểm khổ A4/Letter qua UI; giữ 🔄.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-02) Đóng theo chủ dự án duyệt hình họa (MAN-5, 2026-12-02); E2E `tools5` đạt các tiêu chí; fmt, clippy, test, deny xanh.
+- **Trạng thái:** ✅
 
 ### R5.06 · Xóa trang trắng · M
 - **Mô tả:** tự tìm trang trắng (thường gặp khi scan hai mặt), xem trước danh sách, rồi mới xóa.
@@ -1507,7 +1512,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scripts/e2e-native-tools5.ps1`
 - **Tính năng:** C8
 - **Ghi chú:** (2026-11-24) `BlankDialog`: tự dò khi mở bằng `page.findBlank` (độ nhạy 0–100%, viền bỏ qua mm, giữ trang có chú thích), hiện danh sách trang trắng kèm tỉ lệ mực và cờ "có chữ"/"có chú thích", chọn sẵn tất cả, người dùng bỏ chọn trang muốn giữ, nút "Tìm lại" khi đổi ngưỡng. Chỉ khi bấm "Xóa N trang đã chọn" mới phát `page.removeBlank` với đúng các trang đã chọn (`pages`), nên (1) không xóa khi chưa xác nhận; (2) ngưỡng ghi rõ trong mô tả đầu file và trên giao diện (độ nhạy, viền, tỉ lệ mực từng trang); (3) có hoàn tác qua `begin_edit`. Chặn xóa hết trang (`can_remove`) trước khi gọi lõi. Kiểm bằng lõi thật: `findBlank` ra ứng viên [1,2] trên tài liệu mẫu (trang chữ, trắng, nhiễu gần trắng, mực nửa trang, trắng có chú thích), `removeBlank` với `pages: [1,2]` còn 3 trang. Danh sách rất dài chưa cuộn riêng (dùng cuộn của khung hộp thoại). Kiểm trên Linux (không có Windows/pdfium trong phiên này): `cargo fmt`, `cargo clippy`, `cargo test` cho chef-app (188) và chef-ui (85) đạt; vì `chef-rpc` là bản stub ngoài Windows nên chưa chạy được hộp thoại thật. Còn thiếu để ✅: E2E `tools5` trên Windows (script PowerShell chưa viết và chưa chạy), `cargo deny check` và cả bộ fmt/clippy/test trên Windows, và ảnh ui-audit (R5.09). (2026-11-24, Windows E2E) `scripts/e2e-native-tools5.ps1` PASS trên Windows: dò trang trắng trên `main.pdf` giữ nguyên 4 trang trước khi xác nhận, xóa còn 3 trang sau khi bấm chạy, undo khôi phục 4 trang. Còn ảnh ui-audit (R5.09); giữ 🔄.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-02) Đóng theo chủ dự án duyệt hình họa (MAN-5, 2026-12-02); E2E `tools5` đạt các tiêu chí; fmt, clippy, test, deny xanh.
+- **Trạng thái:** ✅
 
 ### R5.07 · Chia đôi trang và lưới N phần · S
 - **Mô tả:** trang A3 hoặc trang đôi thành hai trang A4, hoặc cắt trang thành lưới N phần.
@@ -1518,7 +1524,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scripts/e2e-native-tools5.ps1`
 - **Tính năng:** C9
 - **Ghi chú:** (2026-11-24) `GridSplitDialog` là **nối `SchemaForm` đầu tiên vào `TaskDialog`** (nhóm S, `PageSplitParams`): trang cần chia (để trống = tất cả; mặc định là trang đang chọn), số hàng, số cột, chồng lấn mm, thứ tự trái→phải/phải→trái, nhãn và lựa chọn lấy từ `schemaForm.fields/options.PageSplitParams.*` trong `vi.json`/`en.json`. Chặn lưới 1×1, ước tính số trang kết quả ở cột phụ. Chạy `page.split` qua `begin_edit` (có hoàn tác). Kiểm bằng lõi thật: trang 1 chia 2×2, phải-sang-trái, chồng lấn 1,5 mm → tài liệu 3 trang thành 6 trang và có thể hoàn tác. Tiêu chí 1 (hai nửa đúng khổ) và 2 (thứ tự đọc N×M) chưa đo riêng trên đường vỏ Rust; lõi có test ở `test_pageedit.py`. Kiểm trên Linux (không có Windows/pdfium trong phiên này): `cargo fmt`, `cargo clippy`, `cargo test` cho chef-app (188) và chef-ui (85) đạt; vì `chef-rpc` là bản stub ngoài Windows nên chưa chạy được hộp thoại thật. Còn thiếu để ✅: E2E `tools5` trên Windows (script PowerShell chưa viết và chưa chạy), `cargo deny check` và cả bộ fmt/clippy/test trên Windows, và ảnh ui-audit (R5.09). (2026-11-24, Windows E2E) `scripts/e2e-native-tools5.ps1` PASS trên Windows: chia đôi trang 1 (`1×2`) từ 4 thành 5 trang và undo khôi phục 4 trang. Còn ảnh ui-audit (R5.09); giữ 🔄.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-02) Đóng theo chủ dự án duyệt hình họa (MAN-5, 2026-12-02); E2E `tools5` đạt các tiêu chí; fmt, clippy, test, deny xanh.
+- **Trạng thái:** ✅
 
 ### R5.08 · Tách thông minh · M
 - **Mô tả:** tách file mỗi khi gặp trang có tiêu đề mới, mã QR phân cách, hoặc trang trắng phân cách.
@@ -1529,7 +1536,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scripts/e2e-native-tools5.ps1`
 - **Tính năng:** C10
 - **Ghi chú:** (2026-11-24) `SmartSplitDialog`: tách theo trang trắng phân cách (độ nhạy, tùy chọn bỏ trang phân cách), theo bookmark cấp N (1–10) hoặc theo mẫu chữ (regex, phân biệt hoa thường tùy chọn); chọn file nguồn (mặc định tài liệu đang mở), thư mục, mẫu tên có tên mẫu. Chạy `file.splitSmart` (standalone, ghi file ra thư mục, không đổi file gốc). Xem trước điểm tách (tiêu chí 3): trang trắng dò bằng `page.findBlank` với đúng tham số lõi dùng (viền 5 mm, giữ trang có chú thích) rồi dựng nhóm giống `_parts_at_blanks` (có test); bookmark dùng bookmark của tài liệu đang mở; mẫu chữ không xem trước được. **Lệch so với mô tả task:** lõi chỉ có ba kiểu `blank`, `bookmarkLevel`, `pattern`; "mã QR phân cách" chưa có trong lõi nên chưa làm. Kiểm bằng lõi thật: tài liệu mẫu 5 trang (2 trang trắng phân cách) tách ra ≥ 2 file và tổng 3 trang khi bỏ trang phân cách; `bookmarkLevel` và `pattern` chạy trên `outline_10p.pdf`. Kiểm trên Linux (không có Windows/pdfium trong phiên này): `cargo fmt`, `cargo clippy`, `cargo test` cho chef-app (188) và chef-ui (85) đạt; vì `chef-rpc` là bản stub ngoài Windows nên chưa chạy được hộp thoại thật. Còn thiếu để ✅: E2E `tools5` trên Windows (script PowerShell chưa viết và chưa chạy), `cargo deny check` và cả bộ fmt/clippy/test trên Windows, và ảnh ui-audit (R5.09). (2026-11-24, Windows E2E) `scripts/e2e-native-tools5.ps1` PASS trên Windows: xem trước + bỏ trang trắng phân cách trên `main.pdf` (4 trang, trang 2 trắng) tách ra 2 file 1+2 trang, SHA-256 nguồn giữ nguyên. Còn ảnh ui-audit (R5.09); giữ 🔄.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-02) Đóng theo chủ dự án duyệt hình họa (MAN-5, 2026-12-02); E2E `tools5` đạt các tiêu chí; fmt, clippy, test, deny xanh.
+- **Trạng thái:** ✅
 
 ### R5.09 · Đối chiếu ui-audit hộp thoại xử lý · S
 - **Mô tả:** chụp và so ảnh các hộp thoại Ghép, Tách, Cắt, Xóa trang trắng, Chia đôi, Tách thông minh.
@@ -1538,7 +1546,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R5.03 đến R5.08
 - **E2E:** `tools5`
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Script mới `scripts/capture-native-dialogs5a.ps1` mở 6 hộp thoại (Ghép, Tách, Cắt lề, Xóa trang trắng, Chia lưới, Tách thông minh) ở 1280×820 CSS, sáng và tối, chụp bằng WGC, cắt vùng client, lưu cả bản DPR 1,75 và bản thu về DPR 1. Ảnh nằm ở `D:\ChefPDF-visual-captures\R5.09` (ngoài repo): 12 ảnh native cộng `pairs.json` và báo cáo `report\report.html`. So với ảnh Electron `ui-audit-{light,dark}/dialog_*.png` bằng `visual-compare`: 12/12 vượt ngưỡng R2.02. Điều này được dự đoán trước: ảnh Electron có cả khung ứng dụng (thanh tab, ribbon, bảng bên) khác hẳn vỏ native, nên so pixel toàn khung không mang ý nghĩa; chỉ vùng hộp thoại so được bằng mắt. Qua xem ảnh phát hiện và sửa 3 lỗi hình họa: nhãn ô nhập hàng Ghép đè lên nút lên/xuống (thêm `TextField::hide_label`), ô nhập rộng cố định 240 px thay vì theo khung (nay `w_full`), chữ dài tràn ra ngoài ô và đè nút Chọn (nay `TextInput` cắt chữ). Còn khác với Electron: hộp Cắt lề dùng nút tròn thay cho nút phân đoạn và 4 lề thành một hàng; xem trước của Tách hiện dạng dòng thay vì thẻ; thiếu dòng gợi ý \"Có N bookmark cấp 1\". **Cần chủ dự án** xem ảnh và chốt \"đạt hình họa\" (MAN-5): `D:\ChefPDF-visual-captures\R5.09\report\report.html` và các file `native_*_dpr1.png`.\n- **Ghi chú:** (2026-12-02) Chủ dự án xem ảnh và chốt "đạt hình họa" (MAN-5, 2026-12-02). Tiêu chí 1 (ngưỡng R2.02) không áp dụng cho so pixel toàn khung vì vỏ Electron và vỏ native khác nhau; chốt bằng duyệt mắt vùng hộp thoại. Các điểm lệch còn lại (Cắt lề dùng nút tròn, xem trước Tách dạng dòng, thiếu gợi ý số bookmark) được chấp nhận.
+- **Trạng thái:** ✅
 
 ### R5.10 · Điểm kiểm 5a · —
 - **Mô tả:** chạy E2E `tools5` và đo RAM khi ghép và tách file 300 MB.
@@ -1546,7 +1555,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Kiểm chứng:** báo cáo.
 - **Phụ thuộc:** R5.01 đến R5.09
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Script mới `scripts/measure-native-merge-split.ps1` (ngoài màn hình, theo quy tắc E2E nền): mở `big300.pdf` (307 MB, 31 trang, tạo bằng `scripts/gen-perf-large-fixture.py`), chạy Tách mặc định rồi Ghép với chính file đó, lấy tổng working set của cả cây tiến trình (native + lõi Python) mỗi 250 ms. Kết quả trên bản debug, DPR 1,75: sau khi mở 423 MB; đỉnh khi tách 885 MB; đỉnh khi ghép 2 x 300 MB 1481 MB; cả hai thao tác hoàn tất, `merged.pdf` được ghi. E2E `tools5` đạt 17/17 (lượt 2026-12-01). **Chưa có:** số của Electron cùng kịch bản (cần chạy harness Electron với `big300.pdf`, chưa làm) và số trên bản release; tiêu chí 2 (\"RAM ghi cạnh Electron\") chưa đủ, và R5.09 chờ MAN-5 nên chưa thể ✅.\n- **Ghi chú:** (2026-12-02) Theo chủ dự án (2026-12-02): chỉ ghi số native, số Electron để đo sau; số native ở ghi chú trên (mở 423 MB, tách 885 MB, ghép 1481 MB, bản debug). E2E `tools5` 17/17.
+- **Trạng thái:** ✅
 
 ### M5b Tối ưu, chuyển đổi và bản scan
 
@@ -1570,6 +1580,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-convert`
 - **Tính năng:** M2
 - **Ghi chú:** (2026-11-24) `convert.pdfToImages` (PNG/JPEG/TIFF/WebP, dpi, màu, TIFF nhiều trang, mẫu tên). **Chưa làm:** chọn trang bằng ảnh thu nhỏ. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: mặc định chỉ xuất trang đang chọn nên ra 1 PNG, kích thước 150 dpi Letter là 1275×1650 (lệch 1 px do làm tròn của pdfium; tiêu chí 2 đạt trong ±1 px). Chưa kiểm TIFF nhiều trang (tiêu chí 3) và ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.13 · Ảnh sang PDF · M
@@ -1581,7 +1592,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-convert`
 - **Tính năng:** M3
 - **Ghi chú:** (2026-11-24) `convert.imagesToPdf` (khổ trang, lề, hướng, vừa trang, dpi); thêm ảnh từng cái một bằng hộp chọn ảnh. **Chưa làm:** kéo thả/sắp thứ tự ảnh, chọn nhiều ảnh một lần. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-01) Danh sách file của `SchemaForm` nay có nút lên, xuống và bỏ cho từng dòng (dùng chung cho mọi trường `FileList`: ghép, ảnh sang PDF, lô); `OpDialog` đọc danh sách từ form, không giữ bản sao riêng. Chọn nhiều ảnh một lần (`dialogs::open_images`, đã có override E2E `CHEF_E2E_OPEN_IMAGES`). Nút chọn file đưa lên đầu hộp thoại (trước đó nằm dưới form dài, ra ngoài vùng nhìn thấy). Lệnh Ctrl+K: gõ đúng cụm từ khóa như \"image to pdf\" nay xếp đúng lệnh lên đầu (trước đó \"PDF → ảnh\" đứng trước). E2E mới `scripts/e2e-native-tools5-convert.ps1` PASS 4/4: chọn 2 ảnh một lần, dòng đầu không lên được, đổi chỗ rồi chạy cho thứ tự ảnh 100,200, bỏ ảnh đầu còn đúng một ảnh. **Chưa làm:** kéo thả đổi thứ tự, ảnh ui-audit (R5.09). Kiểm chứng: fmt, clippy -D warnings, `cargo test --workspace` (chef-app 539), E2E `op-dialogs`, `tools5`, `task-dialog`, `dialogs` đạt.\n- **Trạng thái:** 🔄
 
 ### R5.14 · Ảnh chụp màn hình và clipboard sang PDF · S
 - **Mô tả:** dán ảnh từ clipboard hoặc chụp một vùng màn hình thành PDF (`clipboardImage.ts`).
@@ -1590,7 +1601,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R5.13
 - **File:** `apps/native/crates/chef-app/src/clipboard_image.rs`
 - **Tính năng:** M4, B5 (chụp một vùng thành ảnh)
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) `clipboard_image.rs`: `to_png` (PNG giữ nguyên, BMP/JPEG... đổi sang PNG, rỗng → `clipboardImage.none`, hỏng hoặc >50 MB → `clipboardImage.invalid`), `save_png`, `capture_from_clipboard` (đọc `ClipboardEntry::Image` của GPUI, lưu `clip-<id>.png` vào `%TEMP%\chef-pdf-clipboard`). Hộp thoại Ảnh sang PDF có nút "Dán ảnh" cạnh nút chọn ảnh, thêm ảnh vào danh sách; lỗi hiện thành kết quả của hộp thoại. 5 unit test đạt, `cargo fmt`, `clippy -D warnings` và `cargo test -p chef-app` (538) đạt. **Chưa làm:** E2E `tools5-convert` với clipboard thật (cần tiêu chí 1: dán → PDF một trang), chụp một vùng màn hình (tiêu chí 3, B5), mục menu trang "Dán ảnh" vẫn bị vô hiệu hóa trong viewer.
+- **Trạng thái:** 🔄
 
 ### R5.15 · Markdown và HTML sang PDF · M
 - **Mô tả:** sửa Markdown, xem trước, xuất PDF. HTML tĩnh đưa qua bộ dựng PDF không cần trình duyệt nếu có thể (kiểm trước khi chọn). Chờ CH-R1 cho phần web.
@@ -1623,6 +1635,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-convert`
 - **Tính năng:** M6
 - **Ghi chú:** (2026-11-24) `color.convert` (thang xám, đen trắng có ngưỡng và rải điểm, tiết kiệm mực, thay một màu). **Chưa làm:** xem trước trước/sau. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `color.convert` tạo revision mới và hoàn tác về revision cũ. Chưa có xem trước trước/sau và ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.18 · Trích xuất ảnh gốc và văn bản · S
@@ -1633,6 +1646,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/extract.rs`
 - **Tính năng:** M7
 - **Ghi chú:** (2026-11-24) `doc.extractImages` và `doc.extractText`. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.extractText` ghi `.txt` có đủ chữ của cả hai trang. Chưa kiểm `doc.extractImages` (cần PDF có ảnh) và ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.19 · File đính kèm · S
@@ -1663,6 +1677,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/linearize.rs`
 - **Tính năng:** M10
 - **Ghi chú:** (2026-11-24) `doc.optimizeWeb` (ghi file mới, không đổi file gốc). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.optimizeWeb` ghi một PDF mới đủ 2 trang cạnh file nguồn. Chưa kiểm linearized bằng công cụ ngoài và ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.22 · Sửa file PDF hỏng · M
@@ -1673,6 +1688,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/repair.rs`
 - **Tính năng:** M11
 - **Ghi chú:** (2026-11-24) `doc.repair` (ghi file mới, giữ file gốc). **Chưa làm:** tự mở file đã sửa thành tab mới và hiện cảnh báo khi sửa. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.repair` ghi một PDF mới đủ 2 trang cạnh file nguồn. Chưa kiểm với file hỏng thật (cần fixture hỏng) và ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.23 · Chuyển thành bản scan: độ phân giải, màu, nén · M
@@ -1694,7 +1710,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/scan_effects.rs`
 - **E2E:** `scan`
 - **Tính năng:** K4
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Lõi đã có sẵn `effects`, `effectsPreset` (none, light, photocopy, old-paper) và `seed` trong `scan.rasterize`; hộp thoại do `SchemaForm` sinh nên chọn được preset và hạt giống (trường `effects` là đối tượng lồng nên bị bỏ). E2E mới `scripts/e2e-native-scan.ps1` PASS 3/3: preset Photocopy, hạt giống 42, trang 1–2 của một PDF có hai trang giống hệt: (1) cùng hạt giống cho cùng ảnh (băm ảnh trang trùng ở hai lần chạy, có hoàn tác giữa hai lần); (3) hai trang giống nhau ra ảnh khác nhau trong một lần chạy; hạt giống khác cho ảnh khác. **Chưa làm:** tiêu chí 2 (bật tắt riêng từng hiệu ứng) cần giao diện cho đối tượng `effects` lồng nhau, SchemaForm chưa hỗ trợ.\n- **Trạng thái:** 🔄
 
 ### R5.25 · Xem trước và ước lượng dung lượng · M
 - **Mô tả:** xem trước một trang với cài đặt hiện tại; ước lượng dung lượng cả file (cập nhật ngay khi đổi thiết lập).
@@ -1777,7 +1793,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/dynamic_stamp.rs`
 - **E2E:** `stamps2`
 - **Tính năng:** F5
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Hộp thoại `stamp.text` do `SchemaForm` sinh (D95) đã nhận `{date}`, `{time}`, `{datetime}`, `{user}`. E2E `scripts/e2e-native-stamp-dynamic.ps1` PASS: nhập x, y, chữ `RECEIVED {datetime} by {user}` và tên `Nguyen A`, chạy, lưu; trang 1 có `RECEIVED 22:44 01/12/2026 by Nguyen A` (kiểm bằng pdfium). Để E2E nhập được vào trường nằm dưới phần nhìn thấy của hộp thoại dài, thêm lệnh debug `scroll <x> <y> <dy>` (cuộn bánh xe tại điểm). **Lệch so với tiêu chí:** (2) định dạng ngày theo cài đặt: `stamp.text` chưa có tham số `dateFormat`, lõi luôn dùng dd/MM/yyyy; (3) biến theo trang: lõi cố ý từ chối `{page}` cho con dấu (con dấu giống nhau trên mọi trang), số trang thuộc R5.35. Cần chủ dự án chốt: bỏ tiêu chí (3) khỏi R5.32 và có thêm `dateFormat` cho `stamp.text` hay không.
+- **Ghi chú:** (2026-12-02) Theo chủ dự án (2026-12-02): bỏ tiêu chí 3 (biến theo trang, lõi từ chối `{page}` cho con dấu; số trang thuộc R5.35) và thêm `dateFormat`. Lõi: `stamp.text` nhận `dateFormat` (mặc định dd/MM/yyyy; `expand_placeholders` thêm tham số; test đổi sang `yyyy-MM-dd`, `dd/MM/yy`); codegen đã sinh lại `ops.schema.json`, `ops.defaults.json` và golden `dialog_params.json`. Kiểm: pytest toàn lõi 1790 đạt, `pnpm typecheck` xanh, `cargo test --workspace` (540) xanh, E2E `stamp-dynamic` đạt. Chưa chạy E2E Electron (chỉ thêm một trường có mặc định).
+- **Trạng thái:** ✅
 
 ### R5.33 · Chữ ký nháy mọi trang · M
 - **Mô tả:** đóng ảnh chữ ký tắt lên góc mọi trang hoặc các trang chọn. Dùng thư viện chữ ký ở M6 (R6.07); nếu chưa có thì nhận ảnh từ file.
@@ -1873,7 +1891,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/remove_similar.rs`
 - **E2E:** `content-v06`
 - **Tính năng:** E4
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Ctrl+Shift+Delete trên đối tượng đã chọn gọi `content.removeSimilar` (`scope: all`, `dryRun: false`, dung sai 2 mm; `objects::remove_similar_params`, 1 test). E2E `scripts/e2e-native-remove-similar.ps1` PASS: PDF 3 trang, hình chữ nhật xanh giống nhau trên trang 1 và 2, hình khác trên trang 3; chọn hình ở trang 1 rồi gỡ thì còn `[0, 0, 1]` hình, hoàn tác về `[1, 1, 1]`. Lõi có sẵn op từ Electron nên không đụng `core/`. Lệnh chưa có nút trên thanh công cụ (chỉ phím tắt, ghi trong gợi ý đối tượng đã chọn).
+- **Trạng thái:** ✅
 
 ### R5.42 · Gỡ hoặc đổi nền trang · M
 - **Mô tả:** xóa màu nền hoặc ảnh nền, đặt nền mới (ảnh hoặc màu). Operation `content.background`.
@@ -2110,7 +2129,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R5.62
 - **File:** `apps/native/crates/chef-app/src/naming.rs`
 - **Tính năng:** O4
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Đạt qua test `naming.rs` (`template_check_and_render`: biến `{name}`, `{date}`, `{seq:N}`, `{pages}`, `{firstline}` thay đúng; `windows_sanitising`: ký tự cấm, tên thiết bị CON/COM1, dấu chấm và khoảng trắng cuối, giới hạn độ dài; `collisions_get_numbers_or_skip`: trùng tên thành `a (3).pdf`, không phát trùng trong cùng lô, và chế độ bỏ qua/ghi đè). `cargo test -p chef-app` 538/538. Phần nối vào hộp thoại lô thuộc R5.62, R5.66.
+- **Trạng thái:** ✅
 
 ### R5.65 · Tự sắp xếp thứ tự an toàn · S
 - **Mô tả:** sắp xếp file trong lô theo tên hoặc ngày, không làm mất file (dùng `ordering.py`).
@@ -2119,7 +2139,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R5.62
 - **File:** `apps/native/crates/chef-app/src/ordering.rs`
 - **Tính năng:** O5
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-01) Đạt qua test `ordering.rs` (`natural_order`: số phần tử không đổi, thứ tự tự nhiên 2 trước 10, không phân biệt hoa thường; `sort_by_mtime`: theo ngày sửa rồi theo tên; `safe_permutation_moves_signing_last_and_keeps_all_steps`: sắp lại bước quy trình giữ nguyên số bước). `cargo test -p chef-app` 538/538.
+- **Trạng thái:** ✅
 
 ### R5.66 · Đổi tên file hàng loạt · S
 - **Mô tả:** đổi tên theo mẫu, xem trước danh sách mới trước khi chạy.
@@ -3136,6 +3157,8 @@ Ghi thay đổi task, phụ thuộc hoặc phạm vi (ngày, ID, thay đổi, l�
 
 | Ngày | ID | Thay đổi | Lý do |
 |---|---|---|---|
+| 2026-12-02 | R5.32 | Bỏ tiêu chí 3 (biến theo trang) khỏi R5.32; thêm tham số `dateFormat` cho `stamp.text` | Lõi cố ý từ chối `{page}` cho con dấu (giống nhau trên mọi trang); số trang thuộc R5.35. Định dạng ngày theo cài đặt cần tham số |
+| 2026-12-02 | R5.09, R5.10 | R5.09 chốt bằng duyệt mắt của chủ dự án thay cho ngưỡng pixel toàn khung; R5.10 chỉ ghi RAM native, không đo Electron | Vỏ Electron khác vỏ native nên so pixel toàn khung vô nghĩa; chủ dự án chọn đo Electron sau |
 | 2026-11-08 | — | Tạo file, phiên bản 0.1 | Phân rã BLUEPRINT_RUST và PLAN_RUST |
 | 2026-11-11 | — | Phiên bản 0.2: thêm mục "Thứ tự làm tiếp" (MAN-1 ngay, lát cắt dọc M3 trước phần còn lại của M2, gom đuôi M1) | D86. Rủi ro còn lại lớn nhất là IME và R3.06; khoảng 170 task của M4–M8 phụ thuộc chuỗi R3.02 → R3.08 |
 | 2026-11-11 | R3.03 | Bỏ phụ thuộc R2.32 | Điểm kiểm không phải phụ thuộc kỹ thuật |

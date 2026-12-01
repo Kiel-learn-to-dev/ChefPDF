@@ -864,6 +864,7 @@ impl RenderOnce for TaskDialog {
                 div()
                     .flex()
                     .flex_col()
+                    .w_full()
                     .gap(px(shared::SPACE_6))
                     .children(children),
             );
@@ -926,11 +927,12 @@ impl RenderOnce for TaskDialog {
         }
 
         let split_container = if metrics.stacked {
-            div().flex().flex_col().gap(px(shared::SPACE_6))
+            div().flex().flex_col().w_full().gap(px(shared::SPACE_6))
         } else {
             div()
                 .flex()
                 .flex_row()
+                .w_full()
                 .items_start()
                 .gap(px(shared::SPACE_8))
         };

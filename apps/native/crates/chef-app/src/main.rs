@@ -27,6 +27,7 @@ mod capture_model;
 mod cert_lists;
 mod cert_model;
 mod cleanup_model;
+mod clipboard_image;
 mod close;
 mod color_model;
 mod commands;
@@ -757,6 +758,30 @@ fn main() {
                                             position,
                                             modifiers,
                                             click_count: 1,
+                                        }),
+                                        cx,
+                                    );
+                                }
+                            });
+                        }
+                        let scrolls = debug::take_scrolls();
+                        if !scrolls.is_empty() {
+                            let any: gpui::AnyWindowHandle = window.into();
+                            let _ = any.update(cx, |_, window, cx| {
+                                let scale = window.scale_factor().max(0.1);
+                                for scroll in scrolls {
+                                    window.dispatch_event(
+                                        gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                                            position: gpui::point(
+                                                px(scroll.x as f32 / scale),
+                                                px(scroll.y as f32 / scale),
+                                            ),
+                                            delta: gpui::ScrollDelta::Pixels(gpui::point(
+                                                px(0.0),
+                                                px(scroll.dy as f32 / scale),
+                                            )),
+                                            modifiers: gpui::Modifiers::default(),
+                                            touch_phase: gpui::TouchPhase::Moved,
                                         }),
                                         cx,
                                     );

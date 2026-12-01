@@ -13,7 +13,6 @@
 //! nên lõi dùng giá trị mặc định; thao tác có trường bắt buộc kiểu đó không có trong bảng (cần hộp
 //! thoại viết tay, xem ghi chú ở từng task).
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use chef_ui::button::{Button, Size};
@@ -1154,9 +1153,9 @@ pub struct OpDialog {
     ctx: ProcessContext,
     form: Option<Entity<SchemaForm>>,
     /// Các danh sách file đã thêm cho trường `FileList`.
-    files: BTreeMap<&'static str, Vec<String>>,
     browse_focus: Vec<FocusHandle>,
     clear_focus: Vec<FocusHandle>,
+    paste_focus: Vec<FocusHandle>,
     reveal_focus: FocusHandle,
     return_to: FocusHandle,
     runner: Runner,
@@ -1197,6 +1196,11 @@ impl OpDialog {
                         .unwrap_or_else(|_| unreachable!("đã kiểm schema ở trên"))
                 })
             });
+        // Thân hộp thoại co theo nội dung nên ô nhập phải có chiều rộng rõ: Md trừ viền và lề 2 x SPACE_8.
+        if let Some(form) = &form {
+            let width = chef_ui::dialog::Width::Md.px() - 2.0 - 2.0 * chef_theme::shared::SPACE_8;
+            form.update(cx, |f, cx| f.set_width(Some(width), cx));
+        }
         let mut subs = Vec::new();
         if let Some(form) = &form {
             subs.push(cx.subscribe(form, |_, _, _: &SchemaFormEvent, cx| cx.notify()));
@@ -1219,13 +1223,14 @@ impl OpDialog {
         let n = spec.paths.len();
         let browse_focus = (0..n).map(|_| cx.focus_handle()).collect();
         let clear_focus = (0..n).map(|_| cx.focus_handle()).collect();
+        let paste_focus = (0..n).map(|_| cx.focus_handle()).collect();
         Self {
             spec,
             ctx,
             form,
-            files: BTreeMap::new(),
             browse_focus,
             clear_focus,
+            paste_focus,
             reveal_focus: cx.focus_handle(),
             return_to,
             runner: Runner::default(),
@@ -1259,8 +1264,8 @@ impl OpDialog {
                 }
             }
             PathKind::OpenImages => {
-                if let Some(path) = crate::dialogs::open_image(start.as_deref()) {
-                    self.push_file(form, field.name, path, cx);
+                for path in crate::dialogs::open_images(start.as_deref()) {
+                    self.push_file(form.clone(), field.name, path, cx);
                 }
             }
             PathKind::OpenPdfs => {
@@ -1305,17 +1310,39 @@ impl OpDialog {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let list = self.files.entry(name).or_default();
         let text = path.display().to_string();
-        if !list.contains(&text) {
-            list.push(text);
+        form.update(cx, |f, cx| {
+            let mut all = f.files(name);
+            if !all.contains(&text) {
+                all.push(text);
+            }
+            f.set_files(name, all, cx);
+        });
+    }
+
+    /// R5.14: dán ảnh từ clipboard vào danh sách ảnh (lưu PNG vào thư mục tạm của app).
+    fn paste_image(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(field) = self.spec.paths.get(index).copied() else {
+            return;
+        };
+        let Some(form) = self.form.clone() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join("chef-pdf-clipboard");
+        match crate::clipboard_image::capture_from_clipboard(cx, &dir) {
+            Ok(path) => {
+                self.runner.result = None;
+                self.push_file(form, field.name, path, cx);
+            }
+            Err(err) => {
+                self.runner.result =
+                    Some(TaskResult::error(t(&self.spec.title_key())).detail(t(err.key())));
+                cx.notify();
+            }
         }
-        let all = list.clone();
-        form.update(cx, |f, cx| f.set_files(name, all, cx));
     }
 
     fn clear_files(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        self.files.remove(name);
         if let Some(form) = self.form.clone() {
             form.update(cx, |f, cx| f.set_files(name, Vec::new(), cx));
         }
@@ -1406,9 +1433,10 @@ impl Render for OpDialog {
         let spec = self.spec;
         let running = self.runner.running;
 
-        let mut main = div().flex().flex_col().gap(px(12.));
+        let mut main = div().flex().flex_col().w_full().gap(px(12.));
+        let mut form_el = None;
         if let Some(form) = &self.form {
-            main = main.child(div().w_full().child(form.clone()));
+            form_el = Some(div().w_full().flex().flex_col().child(form.clone()));
         }
         // Nút chọn đường dẫn.
         for (index, field) in spec.paths.iter().enumerate() {
@@ -1428,6 +1456,19 @@ impl Render for OpDialog {
                     browse_e.update(cx, |me, cx| me.browse(index, cx));
                 }),
             );
+            if matches!(field.kind, PathKind::OpenImages) {
+                let paste_e = entity.clone();
+                row = row.child(
+                    Button::new(("op-paste", index as u32), self.paste_focus[index].clone())
+                        .label(t("clipboardImage.paste"))
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .disabled(running)
+                        .on_click(move |_, _, cx| {
+                            paste_e.update(cx, |me, cx| me.paste_image(index, cx));
+                        }),
+                );
+            }
             if matches!(field.kind, PathKind::OpenImages | PathKind::OpenPdfs) {
                 let clear_e = entity.clone();
                 let name = field.name;
@@ -1443,6 +1484,10 @@ impl Render for OpDialog {
                 );
             }
             main = main.child(row);
+        }
+        // Nút chọn file nằm trên cùng để luôn thấy được khi form dài; ô nhập tùy chọn ở dưới.
+        if let Some(el) = form_el {
+            main = main.child(el);
         }
         if let Some(first) = self.outputs.first().cloned() {
             main = main.child(
@@ -1463,6 +1508,7 @@ impl Render for OpDialog {
         }
 
         let mut order: Vec<FocusHandle> = self.browse_focus.clone();
+        order.extend(self.paste_focus.iter().cloned());
         order.extend(self.clear_focus.iter().cloned());
         let mut dialog = TaskDialog::new(format!("op-{}", spec.id), t(&spec.title_key()), dark)
             .icon(spec.icon)

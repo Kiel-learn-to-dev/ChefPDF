@@ -3873,6 +3873,11 @@ export interface StampTextParams {
   /** Value of {user}. */
   user?: string;
   /**
+   * Format of {date} and {datetime}: yyyy yy MM dd (default dd/MM/yyyy).
+   * @default "dd/MM/yyyy"
+   */
+  dateFormat?: string;
+  /**
    * Multiply: the ink darkens the text.
    * @default false
    */

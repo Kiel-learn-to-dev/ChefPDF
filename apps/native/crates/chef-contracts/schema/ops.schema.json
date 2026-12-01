@@ -12046,6 +12046,13 @@
           "description": "Value of {user}.",
           "title": "User"
         },
+        "dateFormat": {
+          "description": "Format of {date} and {datetime}: yyyy yy MM dd (default dd/MM/yyyy).",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Dateformat",
+          "type": "string"
+        },
         "blendMultiply": {
           "description": "Multiply: the ink darkens the text.",
           "title": "Blendmultiply",

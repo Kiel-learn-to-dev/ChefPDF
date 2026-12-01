@@ -79,7 +79,12 @@ function Type-Field([string]$ControlId, [string]$Text, [switch]$Replace) {
     WaitFor { (Control $ControlId).value -eq $Text } "type $ControlId"
 }
 function Save-Revision([string]$What) {
-    if (Control 'notes-close') { Click-Control 'notes-close' }
+    # Một lần bấm có thể trượt khi hộp thoại còn đang chạy hiệu ứng mở: bấm lại đến khi đóng.
+    for ($try = 0; $try -lt 6 -and (Control 'notes-close'); $try++) {
+        Click-Control 'notes-close'
+        $until = [DateTime]::UtcNow.AddSeconds(2)
+        while ([DateTime]::UtcNow -lt $until -and (Control 'notes-close')) { Start-Sleep -Milliseconds 100 }
+    }
     WaitFor { (Control 'notes-close') -eq $null } "$What dialog close"
     WaitFor { $save = Control 'viewer-save'; $null -ne $save -and -not $save.disabled } "$What save control"
     Click-Control 'viewer-save'

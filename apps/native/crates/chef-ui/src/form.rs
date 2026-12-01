@@ -102,6 +102,7 @@ pub struct TextField {
     label: SharedString,
     input: Entity<TextInput>,
     dark: bool,
+    hide_label: bool,
 }
 
 impl TextField {
@@ -115,11 +116,18 @@ impl TextField {
             label: label.into(),
             input,
             dark: false,
+            hide_label: false,
         }
     }
 
     pub fn dark(mut self, dark: bool) -> Self {
         self.dark = dark;
+        self
+    }
+
+    /// Không vẽ nhãn (vẫn là tên cho trợ năng) và ô rộng theo khung chứa; dùng trong hàng gọn.
+    pub fn hide_label(mut self, hide: bool) -> Self {
+        self.hide_label = hide;
         self
     }
 }
@@ -160,22 +168,24 @@ impl RenderOnce for TextField {
             })
             .child(self.input.clone());
 
+        let hide_label = self.hide_label;
+        let label = (!hide_label).then(|| {
+            div()
+                .text_size(px(shared::TEXT_SM))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(pack(t.text_2)))
+                .child(self.label)
+        });
         div()
             .flex()
             .flex_col()
             .gap(px(shared::SPACE_3))
-            .w(px(240.))
-            .child(
-                div()
-                    .text_size(px(shared::TEXT_SM))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgba(pack(t.text_2)))
-                    .child(self.label),
-            )
+            .w_full()
+            .children(label)
             .child(control)
             .on_children_prepainted(move |bounds, _, _| {
-                // Con thứ hai là khung `.input`, đúng vùng cần đo.
-                if let Some(b) = bounds.get(1) {
+                // Phần tử cuối là khung `.input`, đúng vùng cần đo.
+                if let Some(b) = bounds.last() {
                     a11y::set_bounds(&key, *b);
                 }
             })

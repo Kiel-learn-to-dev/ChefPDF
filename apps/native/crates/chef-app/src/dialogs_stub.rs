@@ -58,3 +58,8 @@ end run"#;
     let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
     (!path.is_empty()).then(|| PathBuf::from(path))
 }
+
+#[allow(dead_code)]
+pub fn open_images(initial_dir: Option<&Path>) -> Vec<PathBuf> {
+    open_image(initial_dir).into_iter().collect()
+}

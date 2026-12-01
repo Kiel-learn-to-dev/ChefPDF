@@ -92,6 +92,16 @@ pub struct DebugPointer {
     pub platform: bool,
 }
 
+pub struct DebugScroll {
+    pub x: i32,
+    pub y: i32,
+    pub dy: i32,
+}
+
+pub fn take_scrolls() -> Vec<DebugScroll> {
+    Vec::new()
+}
+
 pub fn take_clicks() -> Vec<DebugClick> {
     Vec::new()
 }

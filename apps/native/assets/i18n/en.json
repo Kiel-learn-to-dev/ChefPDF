@@ -1,4 +1,10 @@
 {
+  "clipboardImage": {
+    "none": "The clipboard has no image.",
+    "invalid": "The clipboard image can't be read or is too large (50 MB max).",
+    "writeFailed": "Couldn't save the clipboard image.",
+    "paste": "Paste image"
+  },
   "draw": { "erase": "Erase region", 
     "tool": "Draw",
     "off": "Off",
@@ -4561,7 +4567,7 @@
       "toggle": "Select & edit objects"
     },
     "hint": "Click to select · Shift adds/removes · Ctrl selects a range · Alt picks the object below · Drag to move",
-    "selectedHint": "{{count}} selected · Delete removes · Ctrl+D duplicates · Arrows nudge 1 pt (Shift: 10 pt)",
+    "selectedHint": "{{count}} selected · Delete removes · Ctrl+Shift+Delete removes all similar · Ctrl+D duplicates · Arrows nudge 1 pt (Shift: 10 pt)",
     "rotatedHint": "Set the page rotation to 0° to edit objects",
     "listing": "Reading objects…",
     "kind": {

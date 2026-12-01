@@ -615,6 +615,7 @@ impl MergeDialog {
                         ),
                         row.range.clone(),
                     )
+                    .hide_label(true)
                     .dark(dark),
                 )
             })
