@@ -1658,6 +1658,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/attachments.rs`
 - **Tính năng:** M8
 - **Ghi chú:** (2026-11-24) `doc.attachments.add` và `doc.attachments.extract`. **Chưa làm:** xem danh sách và xóa từng file đính kèm (`doc.attachments.list/remove` cần hộp thoại có danh sách). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Gỡ file đính kèm theo danh sách tích chọn (`doc.attachments.list` → `doc.attachments.remove`). Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
+- **Ghi chú:** (2026-12-05) E2E mới `scripts/e2e-native-attachments.ps1` PASS 3/3: mở 'Gỡ file đính kèm' từ Ctrl+K, danh sách có file nhúng, chọn tất cả và gỡ tạo revision mới, pikepdf xác nhận revision không còn file đính kèm, file gốc còn nguyên, hoàn tác được. **Chưa làm:** thêm file đính kèm bằng E2E, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.20 · Sửa metadata · S
