@@ -190,10 +190,13 @@ pdf.save(sys.argv[1])
     ClickControl 'scan-estimate'
     WaitFor { $c = Ctrl (State) 'scan-estimate'; return ($null -ne $c -and (-not $c.disabled)) } 'estimate finished' 90
     Expect 'R5.25 dialog open after estimate' ($null -ne (Ctrl (State) 'scan-dialog')) 'dialog closed'
+    $shot = Join-Path $env:TEMP 'chef-scan-dialog.bmp'
+    Send "screenshot $shot" | Out-Null
     # R5.27: dò thiết lập để file <= 5 MB (scan.fitSize); nút khóa trong lúc chạy rồi mở lại, hộp thoại còn mở.
     ClickControl 'scan-fit-run'
     WaitFor { $c = Ctrl (State) 'scan-fit-run'; return ($null -ne $c -and (-not $c.disabled)) } 'fit finished' 90
     Expect 'R5.27 dialog still open after fit' ($null -ne (Ctrl (State) 'scan-dialog')) 'dialog closed'
+    Send "screenshot $($shot -replace '\.bmp$','-fit.bmp')" | Out-Null
     # R5.26: lưu preset tự tạo vào settings.json
     ClickControl 'scan-preset-name'
     Send 'char MauThu' | Out-Null
