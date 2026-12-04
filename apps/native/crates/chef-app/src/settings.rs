@@ -286,6 +286,29 @@ impl Settings {
         Ok(())
     }
 
+    /// Preset scan của người dùng: `(tên, tham số)`, bỏ qua mục sai dạng.
+    pub fn scan_presets(&self) -> Vec<(String, Value)> {
+        let Some(Value::Array(items)) = self.raw.get("scanPresets") else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter_map(|item| {
+                let name = item.get("name")?.as_str()?.to_string();
+                let params = item.get("params")?.clone();
+                params.is_object().then_some((name, params))
+            })
+            .collect()
+    }
+
+    pub fn set_scan_presets(&mut self, presets: &[(String, Value)]) {
+        let items: Vec<Value> = presets
+            .iter()
+            .map(|(name, params)| serde_json::json!({ "name": name, "params": params }))
+            .collect();
+        self.put("scanPresets", Value::Array(items));
+    }
+
     /// Nội dung đã biết, để kiểm thử và để so khi cần.
     pub fn raw(&self) -> &Map<String, Value> {
         &self.raw
@@ -485,6 +508,25 @@ mod tests {
                     == recent_path_key(&recent_test_path("3.pdf")))
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn scan_presets_round_trip_and_keep_other_fields() {
+        let dir = TempDir::new("scan-presets");
+        fs::write(dir.0.join(FILE_NAME), electron_like()).unwrap();
+        let mut settings = Settings::load(&dir.0).unwrap();
+        let params = serde_json::json!({"dpi": 150, "color": "gray"});
+        settings.set_scan_presets(&[("Mẫu của tôi".to_string(), params.clone())]);
+        settings.save().unwrap();
+        let reread = Settings::load(&dir.0).unwrap();
+        assert_eq!(
+            reread.scan_presets(),
+            vec![("Mẫu của tôi".to_string(), params)]
+        );
+        assert_eq!(
+            reread.raw().get("futureKey").unwrap()["keep"],
+            serde_json::json!([1, 2, 3])
         );
     }
 

@@ -186,6 +186,17 @@ pdf.save(sys.argv[1])
     $rev0 = Get-CurrentRevisionIndex
     Open-Command 'ban scan' 'Chuyển thành bản scan' 'scan-dialog'
     Expect 'R5.26 hand-written scan dialog replaces schema dialog' ($null -eq (Ctrl (State) 'op-scan.rasterize')) 'schema dialog still present'
+    # R5.27: dò thiết lập để file <= 5 MB (scan.fitSize); nút khóa trong lúc chạy rồi mở lại, hộp thoại còn mở.
+    ClickControl 'scan-fit-run'
+    WaitFor { $c = Ctrl (State) 'scan-fit-run'; return ($null -ne $c -and (-not $c.disabled)) } 'fit finished' 90
+    Expect 'R5.27 dialog still open after fit' ($null -ne (Ctrl (State) 'scan-dialog')) 'dialog closed'
+    # R5.26: lưu preset tự tạo vào settings.json
+    ClickControl 'scan-preset-name'
+    Send 'char MauThu' | Out-Null
+    ClickControl 'scan-preset-save'
+    $settingsFile = Join-Path $dataDir 'settings.json'
+    WaitFor { return ((Get-Content -LiteralPath $settingsFile -Raw) -match 'MauThu') } 'preset saved to settings.json'
+    Expect 'R5.26 user preset stored with dpi' ((Get-Content -LiteralPath $settingsFile -Raw) -match '"dpi"') 'no params'
     ClickControl 'scan-dialog-run'
     WaitFor {
         $s = State

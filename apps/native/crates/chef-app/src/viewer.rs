@@ -1516,6 +1516,7 @@ impl Viewer {
             bookmarks,
             initial_dir: self.settings.read(cx).save_dir().map(PathBuf::from),
             dark: theme::is_dark(self.settings.read(cx).mode()),
+            settings: Some(self.settings.clone()),
         }
     }
 

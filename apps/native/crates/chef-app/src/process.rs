@@ -53,6 +53,8 @@ pub struct ProcessContext {
     pub bookmarks: Option<Vec<(usize, usize)>>,
     pub initial_dir: Option<PathBuf>,
     pub dark: bool,
+    /// Cài đặt của cửa sổ, nơi duy nhất ghi settings.json (preset, danh sách gần đây…).
+    pub settings: Option<Entity<crate::settings_dialog::SettingsPanel>>,
 }
 
 impl ProcessContext {
@@ -743,6 +745,7 @@ mod tests {
             bookmarks: Some(vec![(0, 1), (1, 2), (0, 5), (1, 6)]),
             initial_dir: None,
             dark: false,
+            settings: None,
         };
         assert_eq!(ctx.bookmark_starts(1), Some(vec![1, 5]));
         assert_eq!(ctx.bookmark_starts(2), Some(vec![2, 6]));

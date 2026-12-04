@@ -1731,7 +1731,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/scan_presets.rs`
 - **E2E:** `scan`
 - **Tính năng:** K7, K8
-- **Ghi chú:** (2026-12-04) Hộp thoại viết tay `scan_dialog.rs` (hộp thoại viết tay đầu tiên, dùng `custom_dialogs::mount`) thay hộp thoại schema của `scan.rasterize`: form `ScanRasterizeParams`, chọn 5 preset có sẵn của lõi (test khớp `scan_presets.py`), cảnh báo mất chữ, chạy qua `ApplyRevision` có hoàn tác. `SchemaForm::apply_values` mới. E2E `scripts/e2e-native-scan-dialog.ps1` PASS. Còn thiếu: preset tự tạo (lưu/xóa qua `SettingsPanel`), áp preset cho trang đã chọn, ảnh ui-audit; giữ ⬜→🔄.
+- **Ghi chú:** (2026-12-04) `scan_dialog.rs` (hộp thoại viết tay đầu tiên, qua `custom_dialogs::mount`) thay hộp thoại schema của `scan.rasterize`: form `ScanRasterizeParams`, 5 preset có sẵn (test khớp `scan_presets.py`), preset tự tạo lưu/xóa qua `SettingsPanel` (`ProcessContext.settings`, `Settings::scan_presets`, test vòng ghi-đọc giữ khóa lạ), cảnh báo mất chữ, chạy qua `ApplyRevision` có hoàn tác. `SchemaForm::apply_values` mới. E2E `scripts/e2e-native-scan-dialog.ps1` PASS: thay hộp thoại schema, lưu preset vào settings.json, chạy + hoàn tác. Còn thiếu: tải lại preset sau khi mở lại (chưa E2E), 'áp cho trang đã chọn' (đã điền sẵn trang, chưa E2E), ảnh ui-audit so `dialog_scan.png`.
 - **Trạng thái:** 🔄
 
 ### R5.27 · Cảnh báo và giới hạn dung lượng · M
@@ -1742,7 +1742,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/scan_limits.rs`
 - **E2E:** `scan`, `demo-v08`
 - **Tính năng:** K9, K10
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-04) Cảnh báo mất chữ hiện trước khi chạy; ô 'Nén sao cho file ≤ MB' + nút 'Tìm thiết lập' chạy `scan.fitSize` qua `spawn_job`, áp dpi/chất lượng dò được vào form và hiện câu 'đã chọn…' hoặc 'không đạt…'. E2E chỉ kiểm nút chạy xong và hộp thoại còn mở. Còn thiếu: kiểm ≤ 5 MB với fixture `demo-v08`, kiểm câu báo không đạt, ảnh ui-audit. Cảnh báo chỉ có 'mất chữ' (chưa có cảnh báo liên kết/bookmark/form/chữ ký từ `scan.preview`).
+- **Trạng thái:** 🔄
 
 ### R5.28 · Điểm kiểm 5b · —
 - **Mô tả:** E2E `tools5-convert`, `scan`, `scan-save-reopen`, `web2pdf`; đo RAM khi chuyển file 305 MB sang ảnh.

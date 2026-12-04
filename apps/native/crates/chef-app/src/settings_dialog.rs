@@ -111,6 +111,27 @@ impl SettingsPanel {
         self.open
     }
 
+    pub fn scan_presets(&self) -> Vec<(String, serde_json::Value)> {
+        self.settings
+            .as_ref()
+            .map(Settings::scan_presets)
+            .unwrap_or_default()
+    }
+
+    /// Thay danh sách preset scan và ghi settings.json.
+    pub fn set_scan_presets(
+        &mut self,
+        presets: &[(String, serde_json::Value)],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(settings) = self.settings.as_mut() else {
+            return Err(self.read_error.clone().unwrap_or_default());
+        };
+        settings.set_scan_presets(presets);
+        cx.notify();
+        settings.save().map_err(|error| error.to_string())
+    }
+
     pub fn recent_files(&self) -> Vec<RecentFile> {
         self.settings
             .as_ref()
