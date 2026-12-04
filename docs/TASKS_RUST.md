@@ -1936,6 +1936,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** J2
 - **Ghi chú:** (2026-11-24) `security.decrypt` (gỡ khi đã biết mật khẩu; ghi nhận "gỡ" để áp khi lưu). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-04) Nút 'Gỡ bảo vệ' có trong hộp thoại viết tay `security_dialogs.rs` (gửi `security.decrypt`, dùng mật khẩu gõ vào hoặc mật khẩu đã mở file); chưa có E2E riêng (đúng/sai mật khẩu, mở lại không cần mật khẩu) và chưa kiểm hiển thị lỗi sai mật khẩu ngay trong hộp thoại như Electron.
+- **Ghi chú:** (2026-12-05) `scripts/e2e-native-security-dialog.ps1` mở rộng: sau khi đặt mật khẩu và lưu, mở lại hộp thoại, gõ mật khẩu hiện tại vào ô gỡ, bấm 'Gỡ bảo vệ', lưu: file mở được không cần mật khẩu (pikepdf). PASS. Lưu ý: tab vừa đặt mật khẩu chưa có mật khẩu trong phiên nên phải gõ vào ô gỡ. **Chưa làm:** sai mật khẩu hiện lỗi ngay trong hộp thoại, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.46 · Gỡ dữ liệu ẩn · S

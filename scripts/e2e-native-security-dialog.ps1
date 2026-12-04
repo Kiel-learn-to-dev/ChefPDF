@@ -208,6 +208,31 @@ with pikepdf.open(sys.argv[1], password="Abc12345") as p: print("pages", len(p.p
     $o = Run-Py $probe @($samplePdf)
     Expect 'R5.44 file opens with the password' ($o -match 'pages 2') "got $o"
     Expect 'R5.44 password not in log' (-not ((Get-Content -LiteralPath $log -Raw) -match 'Abc12345')) 'password found in log'
+
+    # -----------------------------------------------------------------------
+    # Gỡ mật khẩu (R5.45): mở lại hộp thoại, gỡ bảo vệ, lưu, file mở được không cần mật khẩu
+    # -----------------------------------------------------------------------
+    Open-Command 'dat mat khau' 'Đặt mật khẩu' 'security-dialog'
+    # Ô gỡ nằm dưới form dài: cuộn thân hộp thoại cho tới khi nút gỡ nằm trong hộp.
+    for ($i = 0; $i -lt 12; $i++) {
+        $s = State
+        $dlg = Ctrl $s 'security-dialog'
+        $btn = Ctrl $s 'sec-remove-run'
+        if ($btn.bounds[1] + $btn.bounds[3] -le $dlg.bounds[1] + $dlg.bounds[3] - 70) { break }
+        $scale = [double]$s.controls.scale
+        $mx = [int](($dlg.bounds[0] + $dlg.bounds[2] / 2.0) * $scale)
+        $my = [int](($dlg.bounds[1] + $dlg.bounds[3] / 2.0) * $scale)
+        Send "scroll $mx $my -300" | Out-Null
+        Start-Sleep -Milliseconds 200
+    }
+    ClickControl 'sec-remove'
+    Send 'char Abc12345' | Out-Null
+    ClickControl 'sec-remove-run'
+    WaitFor { return ($null -eq (Ctrl (State) 'security-dialog')) } 'security dialog closed after remove'
+    WaitFor { $t = @((State).tabs) | Select-Object -First 1; return ($null -ne $t -and $t.dirty) } 'tab dirty after pending decrypt'
+    Send 'action saveedit' | Out-Null
+    WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match 'open-without-password') } 'saved file opens without a password' 60
+    Expect 'R5.45 protection removed from saved file' ((Run-Py $probe @($samplePdf)) -match 'open-without-password') 'still protected'
 }
 catch {
     Write-Output "ERROR: $($_.Exception.Message)"
