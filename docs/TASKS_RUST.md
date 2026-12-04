@@ -1731,7 +1731,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/scan_presets.rs`
 - **E2E:** `scan`
 - **Tính năng:** K7, K8
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-04) Hộp thoại viết tay `scan_dialog.rs` (hộp thoại viết tay đầu tiên, dùng `custom_dialogs::mount`) thay hộp thoại schema của `scan.rasterize`: form `ScanRasterizeParams`, chọn 5 preset có sẵn của lõi (test khớp `scan_presets.py`), cảnh báo mất chữ, chạy qua `ApplyRevision` có hoàn tác. `SchemaForm::apply_values` mới. E2E `scripts/e2e-native-scan-dialog.ps1` PASS. Còn thiếu: preset tự tạo (lưu/xóa qua `SettingsPanel`), áp preset cho trang đã chọn, ảnh ui-audit; giữ ⬜→🔄.
+- **Trạng thái:** 🔄
 
 ### R5.27 · Cảnh báo và giới hạn dung lượng · M
 - **Mô tả:** cảnh báo khi dùng chế độ làm mất chữ (bản scan không có chữ tìm được). Giới hạn 5, 10, 25 MB: tự dò DPI và chất lượng để file dưới giới hạn, hoặc báo không đạt được.

@@ -836,6 +836,52 @@ impl SchemaForm {
         }
     }
 
+    /// Đặt lại các trường trong `reset` về giá trị ban đầu rồi áp `values` (object JSON, ví dụ tham số
+    /// của một preset). Khóa lạ hoặc giá trị sai kiểu bị bỏ qua; trường khác giữ nguyên.
+    pub fn apply_values(&mut self, reset: &[&str], values: &Value, cx: &mut Context<Self>) {
+        let fields = self.schema.fields.clone();
+        for field in &fields {
+            let named = reset.contains(&field.name.as_str());
+            let given = values.get(&field.name);
+            if !named && given.is_none() {
+                continue;
+            }
+            let value = given.filter(|v| !v.is_null());
+            let input = match (&field.kind, value) {
+                (FieldKind::Bool, Some(Value::Bool(b))) => FieldInput::Bool(*b),
+                (FieldKind::Choice(options), Some(v)) => {
+                    match options.iter().position(|o| o == v) {
+                        Some(i) => FieldInput::Choice(Some(i)),
+                        None => continue,
+                    }
+                }
+                (
+                    FieldKind::Text { .. } | FieldKind::Integer { .. } | FieldKind::Number { .. },
+                    Some(v @ (Value::String(_) | Value::Number(_))),
+                ) => FieldInput::Text(value_text(v)),
+                (
+                    FieldKind::FileList { .. } | FieldKind::PageRange { .. } | FieldKind::Json,
+                    Some(_),
+                ) => {
+                    continue;
+                }
+                (_, Some(_)) => continue,
+                (_, None) => initial_input(field),
+            };
+            if let FieldInput::Text(text) = &input
+                && let Some(entity) = self.texts.get(&field.name)
+            {
+                entity.update(cx, |t, cx| t.set_text(text, cx));
+            } else {
+                self.inputs.insert(field.name.clone(), input);
+            }
+        }
+        self.errors.clear();
+        self.show_errors = false;
+        cx.emit(SchemaFormEvent::Changed);
+        cx.notify();
+    }
+
     fn collect(&self, cx: &gpui::App) -> BTreeMap<String, FieldInput> {
         let mut inputs = self.inputs.clone();
         for (name, entity) in &self.texts {

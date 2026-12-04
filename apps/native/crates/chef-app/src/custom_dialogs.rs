@@ -595,6 +595,8 @@ pub fn override_for(op_spec_id: &str) -> Option<&'static CustomSpec> {
 }
 
 /// Đặc tả của một loại hộp thoại.
+// Dùng khi có hộp thoại `command` đầu tiên (lệnh riêng trong bảng lệnh).
+#[allow(dead_code)]
 pub fn spec_of(kind: Custom) -> &'static CustomSpec {
     CUSTOM
         .iter()
