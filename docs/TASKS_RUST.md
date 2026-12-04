@@ -2110,7 +2110,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/workflow_editor.rs`
 - **E2E:** `workflow`
 - **Tính năng:** O1
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-05) Trình tạo viết tay `workflow_editor.rs` (lệnh Ctrl+K 'Tạo quy trình'): thêm bước theo mã thao tác, chọn bước để sửa tham số JSON, đổi thứ tự (↑↓), xóa, tên quy trình, cách lưu đầu ra (hậu tố/thư mục/ghi đè, cảnh báo ghi đè), 'Quy trình mới', 'Mở JSON', 'Lưu JSON' (hộp thoại `dialogs::open_json`/`save_json`, có ghi đè E2E `CHEF_E2E_OPEN_JSON`/`CHEF_E2E_SAVE_JSON`), 'Kiểm tra quy trình' chạy `workflow.validate` thật. File giữ nguyên mọi trường lạ và cùng định dạng `create_workflow` của Electron. E2E `scripts/e2e-native-workflow-editor.ps1` PASS 4/4 (thêm 3 bước, đổi chỗ, xóa, lưu, mới, mở lại còn 2 bước, lưu lại giữ thứ tự, validate chạy xong); ảnh chụp đã xem. **Chưa làm:** hiển thị chi tiết kết quả kiểm tra (chỉ có dòng hợp lệ/không), chọn thao tác từ danh sách thay vì gõ mã, sửa nhãn/bật-tắt/onError từng bước, biến và bí mật, mở file bằng bản Electron để so (tiêu chí 3 mới kiểm ở mức định dạng JSON), ảnh ui-audit.
+- **Trạng thái:** 🔄
 
 ### R5.62 · Chạy hàng loạt · M
 - **Mô tả:** áp quy trình cho nhiều file, thanh tiến độ, báo lỗi từng file, không dừng cả lô khi một file lỗi.

@@ -63,3 +63,13 @@ end run"#;
 pub fn open_images(initial_dir: Option<&Path>) -> Vec<PathBuf> {
     open_image(initial_dir).into_iter().collect()
 }
+
+#[allow(dead_code)]
+pub fn open_json(_initial_dir: Option<&Path>) -> Option<PathBuf> {
+    None
+}
+
+#[allow(dead_code)]
+pub fn save_json(_initial_dir: Option<&Path>, _suggested: &str) -> Option<PathBuf> {
+    None
+}

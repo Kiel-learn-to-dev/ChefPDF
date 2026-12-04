@@ -242,6 +242,85 @@ pub fn save_pdf(initial_dir: Option<&Path>, suggested: &str) -> Option<PathBuf> 
     save_result(ok, &file)
 }
 
+/// Bộ lọc "Quy trình (*.json)".
+pub fn json_filter() -> Vec<u16> {
+    let mut out = Vec::new();
+    for part in ["Quy trình (*.json)", "*.json", "Tất cả tệp", "*.*"] {
+        out.extend(part.encode_utf16());
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+static JSON_DEFAULT_EXTENSION: [u16; 5] = [b'j' as u16, b's' as u16, b'o' as u16, b'n' as u16, 0];
+
+/// Chỉ E2E: `CHEF_E2E_OPEN_JSON` thay cho hộp mở file JSON.
+fn e2e_env_path(name: &str) -> Option<PathBuf> {
+    if !is_e2e_enabled() {
+        return None;
+    }
+    let raw = std::env::var(name).ok()?;
+    let trimmed = raw.trim();
+    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+}
+
+/// Mở một file JSON (quy trình). Trả về None khi hủy.
+pub fn open_json(initial_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = e2e_env_path("CHEF_E2E_OPEN_JSON") {
+        return Some(path);
+    }
+    let mut filter = json_filter();
+    let mut file = vec![0u16; 4096];
+    let title = wide("Mở quy trình");
+    let dir = initial_dir_wide(initial_dir);
+    let flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    let mut ofn = new_ofn(
+        filter.as_mut_ptr(),
+        file.as_mut_ptr(),
+        file.len() as u32,
+        title.as_ptr(),
+        dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+        std::ptr::null(),
+        flags,
+    );
+    spawn_e2e_closer();
+    // SAFETY: như `pick_images`.
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    open_result(ok, &file).into_iter().next()
+}
+
+/// Lưu một file JSON (quy trình), tên gợi ý là `suggested`. Trả về None khi hủy.
+pub fn save_json(initial_dir: Option<&Path>, suggested: &str) -> Option<PathBuf> {
+    if let Some(path) = e2e_env_path("CHEF_E2E_SAVE_JSON") {
+        return Some(if path.is_dir() {
+            path.join(suggested)
+        } else {
+            path
+        });
+    }
+    let mut filter = json_filter();
+    let mut file = vec![0u16; 1024];
+    for (slot, unit) in file.iter_mut().zip(suggested.encode_utf16()) {
+        *slot = unit;
+    }
+    let title = wide("Lưu quy trình");
+    let dir = initial_dir_wide(initial_dir);
+    let mut ofn = new_ofn(
+        filter.as_mut_ptr(),
+        file.as_mut_ptr(),
+        file.len() as u32,
+        title.as_ptr(),
+        dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+        JSON_DEFAULT_EXTENSION.as_ptr(),
+        save_flags(),
+    );
+    spawn_e2e_closer();
+    // SAFETY: như `save_pdf`.
+    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
+    save_result(ok, &file)
+}
+
 fn record_dialog_request(
     kind: &str,
     initial_dir: Option<&[u16]>,
