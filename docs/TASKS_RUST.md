@@ -1947,6 +1947,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `redact`
 - **Tính năng:** J3
 - **Ghi chú:** (2026-11-24) `inspect.removeHidden` với danh sách loại nhập dạng JSON. **Chưa làm:** danh sách chọn theo loại, đề cập ở R5.47. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Danh sách loại dữ liệu ẩn có nội dung và gỡ được, tích chọn rồi gỡ (`inspect.removeHidden`); mục chỉ báo cáo hoặc trống không chọn được. Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
+- **Ghi chú:** (2026-12-04) Nút 'Dọn các mục đã chọn (N)' trong `inspect_dialogs.rs` gửi `inspect.removeHidden` qua `ApplyRevision`: E2E tạo revision mới rồi hoàn tác được. **Chưa làm:** kiểm nội dung sau khi dọn (Author, JavaScript đã mất) bằng pikepdf trên revision, bảng tổng kết trước/sau (hộp thoại đóng khi áp revision), ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.47 · Soi file · M
@@ -1958,6 +1959,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `redact`
 - **Tính năng:** J4
 - **Ghi chú:** (2026-11-24) `inspect.hiddenData` hiện kết quả dạng dòng. **Chưa làm:** màn hình có nhóm, đếm và "Xem N mục" như Electron. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Dùng chung danh sách chọn ở R5.46: tên loại, số mục và cờ "gỡ được". Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
+- **Ghi chú:** (2026-12-04) Hộp thoại viết tay `inspect_dialogs.rs` (thay hộp thoại schema của `inspect.hiddenData`/`inspect.removeHidden`): quét khi mở, liệt kê theo nhóm có mức độ (thông tin/cảnh báo/rủi ro), số lượng, gợi ý tiếng Việt, nút 'Xem N mục' mở danh sách (tối đa 50 mục), 'Soi lại'. E2E `scripts/e2e-native-inspect-dialog.ps1` (mẫu có Author và JavaScript) PASS: liệt kê đủ nhóm, ảnh chụp đã xem. **Chưa làm:** so số liệu với pikepdf, kiểm nhóm lớp/file đính kèm/link ngoài, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.48 · Kiểm tra trước khi gửi · M
