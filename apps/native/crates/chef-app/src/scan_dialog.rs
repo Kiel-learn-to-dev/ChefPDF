@@ -26,7 +26,8 @@ use crate::process::{
     text_entity, wire,
 };
 use crate::scan_convert::{
-    MAX_PRESET_NAME, PresetNameIssue, parse_fit, parse_megabytes, validate_preset_name,
+    DurationUnit, MAX_PRESET_NAME, PresetNameIssue, duration_parts, parse_fit, parse_megabytes,
+    validate_preset_name, warning_key,
 };
 use crate::viewer::Viewer;
 
@@ -91,6 +92,11 @@ pub struct ScanDialog {
     preset_issue: Option<String>,
     fit_input: Entity<TextInput>,
     fit_focus: FocusHandle,
+    preview_focus: FocusHandle,
+    /// Ước tính dung lượng/thời gian từ `scan.preview` (chưa có ảnh so sánh).
+    estimate: Option<String>,
+    /// Cảnh báo mất dữ liệu do lõi báo; rỗng khi chưa ước tính (hiện cảnh báo mất chữ mặc định).
+    loss_warnings: Vec<String>,
     fit_result: Option<String>,
     return_to: FocusHandle,
     runner: Runner,
@@ -156,6 +162,9 @@ impl ScanDialog {
             preset_issue: None,
             fit_input,
             fit_focus: cx.focus_handle(),
+            preview_focus: cx.focus_handle(),
+            estimate: None,
+            loss_warnings: Vec::new(),
             fit_result: None,
             return_to,
             runner: Runner::default(),
@@ -319,6 +328,78 @@ impl ScanDialog {
         cx.notify();
     }
 
+    /// Chạy `scan.preview` trên trang đầu để ước tính dung lượng, thời gian và lấy cảnh báo mất dữ liệu.
+    fn estimate(&mut self, cx: &mut Context<Self>) {
+        if self.runner.running {
+            return;
+        }
+        let Ok(mut params) = self.form.read(cx).peek(cx) else {
+            return;
+        };
+        let first = params
+            .get("pages")
+            .and_then(Value::as_array)
+            .and_then(|p| p.first().cloned())
+            .unwrap_or(json!(0));
+        if let Some(map) = params.as_object_mut() {
+            map.remove("outputPath");
+            map.insert("samplePages".into(), json!([first]));
+        }
+        self.estimate = Some(t("scan.estimating"));
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "scan.preview",
+            params,
+            move |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => {
+                        let est = ok.data.get("estimate");
+                        let bytes = est
+                            .and_then(|e| e.get("estimatedBytes"))
+                            .and_then(Value::as_u64);
+                        let secs = est
+                            .and_then(|e| e.get("estimatedSeconds"))
+                            .and_then(Value::as_f64);
+                        me.estimate = match (bytes, secs) {
+                            (Some(bytes), Some(secs)) => {
+                                let (unit, value) = duration_parts(secs);
+                                let key = match unit {
+                                    DurationUnit::Seconds => "scan.durationSeconds",
+                                    DurationUnit::Minutes => "scan.durationMinutes",
+                                };
+                                let time = t_with(key, &[("value", &value.to_string())]);
+                                Some(t_with(
+                                    "scan.estimateValue",
+                                    &[("size", &format_bytes(bytes)), ("time", &time)],
+                                ))
+                            }
+                            _ => None,
+                        };
+                        me.loss_warnings = est
+                            .and_then(|e| e.get("lossWarnings"))
+                            .and_then(Value::as_array)
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .map(|m| warning_key(m).map_or_else(|| m.to_string(), t))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    }
+                    Err(JobFail::Cancelled) => me.estimate = None,
+                    Err(JobFail::Failed(message)) => me.estimate = Some(message),
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
     fn can_run(&self, cx: &App) -> bool {
         !self.runner.running && self.form.read(cx).peek(cx).is_ok()
     }
@@ -366,10 +447,21 @@ impl Render for ScanDialog {
                     entity_for_presets.update(cx, |me, cx| me.choose_preset(index, cx));
                 }),
         );
+        let warnings: Vec<String> = if self.loss_warnings.is_empty() {
+            vec![t("scan.warn.text")]
+        } else {
+            self.loss_warnings.clone()
+        };
         let warning = div()
-            .text_size(px(chef_theme::shared::TEXT_SM))
-            .text_color(rgba(colors.danger))
-            .child(t("scan.warn.text"));
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(warnings.into_iter().map(|w| {
+                div()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .text_color(rgba(colors.danger))
+                    .child(w)
+            }));
         let save_entity = entity.clone();
         let delete_entity = entity.clone();
         let can_delete = self.preset > builtin_presets().len();
@@ -418,6 +510,7 @@ impl Render for ScanDialog {
                     .text_color(rgba(colors.danger))
                     .child(text)
             }));
+        let preview_entity = entity.clone();
         let fit_entity = entity_for_fit;
         let fit_row = div()
             .flex()
@@ -449,6 +542,27 @@ impl Render for ScanDialog {
                 div()
                     .text_size(px(chef_theme::shared::TEXT_SM))
                     .child(t("scan.fitHint")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("scan-estimate", self.preview_focus.clone())
+                            .label(t("scan.previewTitle"))
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .disabled(self.runner.running || self.form.read(cx).peek(cx).is_err())
+                            .on_click(move |_, _, cx| {
+                                preview_entity.update(cx, |me, cx| me.estimate(cx));
+                            }),
+                    )
+                    .children(
+                        self.estimate.clone().map(|text| {
+                            div().text_size(px(chef_theme::shared::TEXT_SM)).child(text)
+                        }),
+                    ),
             )
             .children(
                 self.fit_result
@@ -484,6 +598,7 @@ impl Render for ScanDialog {
                 self.save_focus.clone(),
                 self.delete_focus.clone(),
                 self.fit_focus.clone(),
+                self.preview_focus.clone(),
             ]);
         wire(dialog, self, cx, Self::run)
     }

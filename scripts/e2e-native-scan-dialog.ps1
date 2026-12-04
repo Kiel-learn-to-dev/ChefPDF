@@ -186,6 +186,10 @@ pdf.save(sys.argv[1])
     $rev0 = Get-CurrentRevisionIndex
     Open-Command 'ban scan' 'Chuyển thành bản scan' 'scan-dialog'
     Expect 'R5.26 hand-written scan dialog replaces schema dialog' ($null -eq (Ctrl (State) 'op-scan.rasterize')) 'schema dialog still present'
+    # Ước tính (scan.preview): nút chạy xong, hộp thoại còn mở
+    ClickControl 'scan-estimate'
+    WaitFor { $c = Ctrl (State) 'scan-estimate'; return ($null -ne $c -and (-not $c.disabled)) } 'estimate finished' 90
+    Expect 'R5.25 dialog open after estimate' ($null -ne (Ctrl (State) 'scan-dialog')) 'dialog closed'
     # R5.27: dò thiết lập để file <= 5 MB (scan.fitSize); nút khóa trong lúc chạy rồi mở lại, hộp thoại còn mở.
     ClickControl 'scan-fit-run'
     WaitFor { $c = Ctrl (State) 'scan-fit-run'; return ($null -ne $c -and (-not $c.disabled)) } 'fit finished' 90

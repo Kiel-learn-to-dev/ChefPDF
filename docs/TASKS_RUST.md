@@ -1742,7 +1742,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/scan_limits.rs`
 - **E2E:** `scan`, `demo-v08`
 - **Tính năng:** K9, K10
-- **Ghi chú:** (2026-12-04) Cảnh báo mất chữ hiện trước khi chạy; ô 'Nén sao cho file ≤ MB' + nút 'Tìm thiết lập' chạy `scan.fitSize` qua `spawn_job`, áp dpi/chất lượng dò được vào form và hiện câu 'đã chọn…' hoặc 'không đạt…'. E2E chỉ kiểm nút chạy xong và hộp thoại còn mở. Còn thiếu: kiểm ≤ 5 MB với fixture `demo-v08`, kiểm câu báo không đạt, ảnh ui-audit. Cảnh báo chỉ có 'mất chữ' (chưa có cảnh báo liên kết/bookmark/form/chữ ký từ `scan.preview`).
+- **Ghi chú:** (2026-12-04) Cảnh báo mất chữ hiện trước khi chạy; ô 'Nén sao cho file ≤ MB' + nút 'Tìm thiết lập' chạy `scan.fitSize` qua `spawn_job`, áp dpi/chất lượng dò được vào form và hiện câu 'đã chọn…' hoặc 'không đạt…'. E2E chỉ kiểm nút chạy xong và hộp thoại còn mở. Còn thiếu: kiểm ≤ 5 MB với fixture `demo-v08`, kiểm câu báo không đạt, ảnh ui-audit. Nút 'Xem trước scan' chạy `scan.preview` trên trang đầu, hiện ước tính dung lượng/thời gian và cảnh báo mất dữ liệu của lõi (liên kết, bookmark, form, chữ ký) thay cảnh báo mất chữ mặc định; E2E chỉ kiểm nút chạy xong, chưa kiểm nội dung câu chữ; chưa có ảnh so sánh trước/sau (R5.25).
 - **Trạng thái:** 🔄
 
 ### R5.28 · Điểm kiểm 5b · —
