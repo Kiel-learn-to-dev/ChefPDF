@@ -106,6 +106,7 @@ mod process;
 mod properties;
 mod recovery;
 mod recovery_model;
+mod redact_dialogs;
 mod redact_model;
 mod rename;
 mod scan_convert;

@@ -375,7 +375,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         DOC_EDIT,
         &["redact.apply", "redact.find"],
         false,
-        crate::inspect_dialogs::open,
+        crate::redact_dialogs::open,
     ),
     // M5e
     spec(
