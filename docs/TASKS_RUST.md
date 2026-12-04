@@ -2050,7 +2050,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/export_word.rs`
 - **E2E:** `document-export`
 - **Tính năng:** N5
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-04) Hộp thoại viết tay `document_export.rs` (thay hộp thoại schema của `export.document`): chọn định dạng (9, gồm 'PDF làm mới' = `export.refresh`), cách xuất Word (dễ chỉnh sửa / giữ bố cục, tham số `options.mode`), bao gồm hình ảnh, trang, nơi lưu (chặn ghi đè file nguồn). E2E `scripts/e2e-native-export-dialog.ps1` PASS: xuất Word ra file mặc định cạnh file nguồn, kiểm gói `word/document.xml`, file nguồn không đổi; ảnh chụp đã xem. **Chưa làm:** nối bố cục đã kiểm tra (`modelPath` từ LayoutReview, R5.54), nút 'Lưu thành bước quy trình', kiểm nội dung Word (đoạn chảy / khung định vị) và mở bằng Word-reader, ảnh ui-audit, hộp thoại lưu hiện lọc PDF.
+- **Trạng thái:** 🔄
 
 ### R5.57 · Làm mới tài liệu · M
 - **Mô tả:** dàn trang lại thành PDF sạch, font đẹp từ mô hình tài liệu.
