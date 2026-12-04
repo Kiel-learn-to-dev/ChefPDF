@@ -1971,6 +1971,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `redact`
 - **Tính năng:** J5
 - **Ghi chú:** (2026-11-24) `preflight.check` hiện kết quả dạng dòng. **Chưa làm:** màn hình đạt/cảnh báo/lỗi và nút "Sửa". Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-05) Hộp thoại viết tay `preflight_dialogs.rs` (thay hộp thoại schema của `preflight.check`): kiểm khi mở, nút giới hạn dung lượng (không giới hạn/5/10/25 MB), tổng kết đạt-cảnh báo-lỗi, mục xếp lỗi trước, nút 'Sửa' chạy `ApplyRevision` (có hoàn tác), mục cần hộp thoại khác chỉ hiện gợi ý. E2E `scripts/e2e-native-preflight-dialog.ps1` 3/3 PASS (kiểm không đổi tài liệu, Sửa tạo revision, hoàn tác được), ảnh chụp đã xem. Máy Windows này đã cài Rust 1.94.1 và MSVC Build Tools vào `F:\ClaudeHome`, `clippy -D warnings` sạch. **Chưa làm:** kiểm tra lại tự động sau khi Sửa (hộp thoại đóng), khóa nút Sửa khi file đã ký, mở thẳng hộp thoại nén/mật khẩu từ mục, xuất kết quả ra PDF, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.49 · Che thông tin mật · M
