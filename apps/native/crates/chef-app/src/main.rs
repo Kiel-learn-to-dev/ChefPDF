@@ -99,6 +99,7 @@ mod page_ops;
 mod page_range;
 mod password;
 mod picker;
+mod preflight_dialogs;
 mod preflight_model;
 mod probe;
 mod process;

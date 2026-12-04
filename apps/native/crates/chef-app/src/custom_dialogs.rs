@@ -364,7 +364,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         DOC_READ,
         &["preflight.check"],
         false,
-        crate::inspect_dialogs::open,
+        crate::preflight_dialogs::open,
     ),
     spec(
         C::Redact,
