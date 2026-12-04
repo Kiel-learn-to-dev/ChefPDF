@@ -148,6 +148,15 @@ for label in ["Hello Page 1", "Hello Page 2"]:
     pg = pdf.pages[-1]
     pg.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
     pg.Contents = pdf.make_stream(f"BT /F1 24 Tf 72 700 Td ({label}) Tj ET".encode())
+import PIL.Image, io
+img = PIL.Image.new("RGB", (40, 30), (10, 160, 60))
+buf = io.BytesIO(); img.save(buf, "PNG")
+xo = pikepdf.Stream(pdf, img.tobytes())
+xo.Type = pikepdf.Name.XObject; xo.Subtype = pikepdf.Name.Image
+xo.Width = 40; xo.Height = 30; xo.ColorSpace = pikepdf.Name.DeviceRGB; xo.BitsPerComponent = 8
+p0 = pdf.pages[0]
+p0.Resources.XObject = pikepdf.Dictionary(Im1=pdf.make_indirect(xo))
+p0.Contents = pdf.make_stream(b"BT /F1 24 Tf 72 700 Td (Hello Page 1) Tj ET q 80 0 0 60 72 500 cm /Im1 Do Q")
 pdf.save(sys.argv[1])
 '@ @($samplePdf))
     [void](Run-Py @'
@@ -309,6 +318,18 @@ with pikepdf.Pdf.open(sys.argv[1]) as pdf:
         $dim = Run-Py 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); print(im.size[0], im.size[1])' @($pngs[0].FullName)
         $wh = $dim -split ' '
         Expect 'R5.12 150 dpi Letter is about 1275x1650 (+-1 px)' ([math]::Abs([int]$wh[0] - 1275) -le 1 -and [math]::Abs([int]$wh[1] - 1650) -le 1) "got '$dim'"
+    }
+
+    # R5.18 trích xuất ảnh gốc: ảnh 40x30 nhúng ở trang 1 phải ra đúng kích thước gốc
+    $before = @(Get-ChildItem -LiteralPath $work -Recurse -Include '*.png','*.jpg','*.jpeg','*.tif' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    Open-Op 'trich xuat anh' 'doc.extractImages' 'op-doc.extractImages'
+    Run-Dialog 'op-doc.extractImages'
+    Close-Dialog 'op-doc.extractImages'
+    $new = @(Get-ChildItem -LiteralPath $work -Recurse -Include '*.png','*.jpg','*.jpeg','*.tif' -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.FullName })
+    Expect 'R5.18 extractImages wrote the embedded image' ($new.Count -ge 1) "got $($new.Count)"
+    if ($new.Count -ge 1) {
+        $dim = Run-Py 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); print(im.size[0], im.size[1])' @($new[0].FullName)
+        Expect 'R5.18 extracted image keeps its original size 40x30' ($dim -eq '40 30') "got '$dim'"
     }
 
     Send 'quit' | Out-Null

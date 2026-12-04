@@ -1647,6 +1647,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** M7
 - **Ghi chú:** (2026-11-24) `doc.extractImages` và `doc.extractText`. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.extractText` ghi `.txt` có đủ chữ của cả hai trang. Chưa kiểm `doc.extractImages` (cần PDF có ảnh) và ảnh ui-audit.
+- **Ghi chú:** (2026-12-05) `e2e-native-tools5-convert` thêm ảnh RGB 40×30 nhúng ở trang 1: `doc.extractImages` ghi ra ảnh đúng kích thước gốc 40×30. PASS 16/16 cả script. **Chưa làm:** ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.19 · File đính kèm · S
