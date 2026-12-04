@@ -151,7 +151,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         "file",
         &["compress", "nen"],
         DOC_EDIT,
-        &["compress.pdf", "compress.file"],
+        &["compress.pdf"],
         false,
         crate::compress_dialog::open,
     ),

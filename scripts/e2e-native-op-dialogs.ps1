@@ -184,12 +184,12 @@ pdf.save(sys.argv[1])
     # 1. OpMode::Revision — compress.pdf + Undo (R5.11)
     # -----------------------------------------------------------------------
     $rev0 = Get-CurrentRevisionIndex
-    Open-Command 'nen pdf' 'Nén PDF' 'op-compress.pdf'
-    ClickControl 'op-compress.pdf-run'
+    Open-Command 'nen pdf' 'Nén PDF' 'compress-dialog'
+    ClickControl 'compress-dialog-run'
     WaitFor {
         $s = State
         $undo = Ctrl $s 'viewer-undo'
-        return ($null -eq (Ctrl $s 'op-compress.pdf') -and (Get-CurrentRevisionIndex) -gt $rev0 -and $null -ne $undo -and (-not $undo.disabled))
+        return ($null -eq (Ctrl $s 'compress-dialog') -and (Get-CurrentRevisionIndex) -gt $rev0 -and $null -ne $undo -and (-not $undo.disabled))
     } 'compress.pdf applied and revision reloaded'
     Expect 'R5.11 compress.pdf created revision' ((Get-CurrentRevisionIndex) -eq 1) "got rev $((Get-CurrentRevisionIndex))"
     Send 'action undoedit' | Out-Null

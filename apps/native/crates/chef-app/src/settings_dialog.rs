@@ -111,6 +111,26 @@ impl SettingsPanel {
         self.open
     }
 
+    pub fn compress_presets_raw(&self) -> serde_json::Value {
+        self.settings
+            .as_ref()
+            .map(Settings::compress_presets_raw)
+            .unwrap_or_default()
+    }
+
+    pub fn set_compress_presets(
+        &mut self,
+        presets: &[(String, serde_json::Value)],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(settings) = self.settings.as_mut() else {
+            return Err(self.read_error.clone().unwrap_or_default());
+        };
+        settings.set_compress_presets(presets);
+        cx.notify();
+        settings.save().map_err(|error| error.to_string())
+    }
+
     pub fn scan_presets(&self) -> Vec<(String, serde_json::Value)> {
         self.settings
             .as_ref()

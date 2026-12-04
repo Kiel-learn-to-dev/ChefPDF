@@ -301,6 +301,22 @@ impl Settings {
             .collect()
     }
 
+    /// Preset nén của người dùng (`compressPresets`), thô: bên dùng lọc bằng `compress_model`.
+    pub fn compress_presets_raw(&self) -> Value {
+        self.raw
+            .get("compressPresets")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()))
+    }
+
+    pub fn set_compress_presets(&mut self, presets: &[(String, Value)]) {
+        let items: Vec<Value> = presets
+            .iter()
+            .map(|(name, params)| serde_json::json!({ "name": name, "params": params }))
+            .collect();
+        self.put("compressPresets", Value::Array(items));
+    }
+
     pub fn set_scan_presets(&mut self, presets: &[(String, Value)]) {
         let items: Vec<Value> = presets
             .iter()
