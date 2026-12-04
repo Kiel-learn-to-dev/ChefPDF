@@ -1924,6 +1924,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5`
 - **Tính năng:** J1
 - **Ghi chú:** (2026-11-24) `security.encrypt`: mật khẩu mở, mật khẩu quyền; lõi ghi nhận để áp khi lưu (`pendingEncryption`). **Chưa làm:** nhập lại mật khẩu, thanh độ mạnh, bảng quyền (đối tượng `permissions`). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-04) Hộp thoại viết tay `security_dialogs.rs` (thay hộp thoại schema của `security.encrypt`/`security.decrypt`, cùng một hộp thoại): mật khẩu mở và mật khẩu quyền có nhập lại, hiện/ẩn, độ mạnh, bảng 8 quyền (in cao cần in thấp), báo lỗi khớp/thiếu. E2E `scripts/e2e-native-security-dialog.ps1` PASS 4/4: nút đặt bị khóa khi form trống, đặt mật khẩu → tab dirty → lưu → file cần mật khẩu và mở được bằng mật khẩu đã đặt (pikepdf), mật khẩu không có trong nhật ký; ảnh chụp đã xem. **Chưa làm:** kiểm quyền bị giới hạn bằng pikepdf, ghi chú 'đang được bảo vệ' / 'có thay đổi chưa lưu' (cần cờ trong `ProcessContext`), chip 'Sẽ mã hóa khi lưu' ở thanh trạng thái, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.45 · Gỡ mật khẩu · S
@@ -1934,6 +1935,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/decrypt.rs`
 - **Tính năng:** J2
 - **Ghi chú:** (2026-11-24) `security.decrypt` (gỡ khi đã biết mật khẩu; ghi nhận "gỡ" để áp khi lưu). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-04) Nút 'Gỡ bảo vệ' có trong hộp thoại viết tay `security_dialogs.rs` (gửi `security.decrypt`, dùng mật khẩu gõ vào hoặc mật khẩu đã mở file); chưa có E2E riêng (đúng/sai mật khẩu, mở lại không cần mật khẩu) và chưa kiểm hiển thị lỗi sai mật khẩu ngay trong hộp thoại như Electron.
 - **Trạng thái:** 🔄
 
 ### R5.46 · Gỡ dữ liệu ẩn · S
