@@ -94,8 +94,13 @@ pub fn run_drop(
         return DropOutcome::NeedsMoreFiles;
     }
     let validate = json!({ "workflow": tile.flow, "variables": params["variables"] });
-    let report = match run_blocking(supervisor, &Target::None, "workflow.validate", &validate, slot)
-    {
+    let report = match run_blocking(
+        supervisor,
+        &Target::None,
+        "workflow.validate",
+        &validate,
+        slot,
+    ) {
         Ok(ok) => read_validation(&ok.data),
         Err(JobFail::Failed(message)) => return DropOutcome::Failed(message),
         Err(JobFail::Cancelled) => return DropOutcome::Failed("đã hủy".into()),

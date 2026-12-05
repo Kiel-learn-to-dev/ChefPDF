@@ -1403,7 +1403,12 @@ impl DocumentHost {
         .detach();
     }
 
-    fn run_debug_workflow_drop(&mut self, index: usize, paths: Vec<String>, cx: &mut Context<Self>) {
+    fn run_debug_workflow_drop(
+        &mut self,
+        index: usize,
+        paths: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         self.run_start_workflow_inner(index, paths, cx);
     }

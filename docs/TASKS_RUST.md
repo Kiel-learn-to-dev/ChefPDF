@@ -1809,7 +1809,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/initials.rs`
 - **E2E:** `signflow`
 - **Tính năng:** F6
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-05) Hộp thoại viết tay `initials.rs` (lệnh 'Chữ ký nháy'): loại chữ hoặc ảnh, chữ/cỡ/màu/đậm, ảnh từ tệp và bề rộng, một trong chín vị trí, lề, độ đậm, hòa màu nhân, trang áp dụng (đang xem/tất cả/khoảng/lẻ/chẵn); kiểm tra bằng `check_initials` rồi phát `ApplyRevision` `stamp.initials` (hoàn tác như thao tác trang). E2E `scripts/e2e-native-initials.ps1` PASS 2/2: dấu 'KN' có trên cả 2 trang của file đã lưu (đọc bằng pypdfium2); ảnh chụp đã xem. **Chưa làm:** ảnh từ thư viện chữ ký (R6.07), xem trước vị trí, E2E bỏ qua một trang bằng khoảng trang và kiểm không chặn ký số về sau (tiêu chí 2, 3), E2E `signflow`, ảnh ui-audit.
+- **Trạng thái:** 🔄
 
 ### R5.34 · Header và footer · M
 - **Mô tả:** chữ hoặc ảnh ở đầu hoặc chân trang (trái, giữa, phải), biến `{ngay}`, `{tenfile}`, `{trang}`, `{tongtrang}`, chọn trang, lưu thành preset.

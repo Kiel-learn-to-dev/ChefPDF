@@ -209,7 +209,8 @@ static START_WORKFLOWS: std::sync::LazyLock<std::sync::Mutex<String>> =
     std::sync::LazyLock::new(|| {
         std::sync::Mutex::new("{\"names\":[],\"running\":false,\"message\":null}".into())
     });
-static WORKFLOW_DROPS: std::sync::Mutex<Vec<(usize, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+static WORKFLOW_DROPS: std::sync::Mutex<Vec<(usize, Vec<String>)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Quy trình hiện ở màn hình Start và kết quả lần thả gần nhất (R5.68), cho E2E.
 pub fn set_start_workflows(value: serde_json::Value) {
@@ -1526,7 +1527,8 @@ fn dispatch(line: &str, token: &str, hwnd: isize) -> String {
         // `workflowdrop <chỉ số> <đường dẫn>|<đường dẫn>…`: giả lập thả file lên thẻ quy trình.
         "workflowdrop" => {
             let Some((index, rest)) = arg.split_once(' ') else {
-                return "{\"ok\":false,\"error\":\"workflowdrop cần <chỉ số> <đường dẫn>|…\"}".into();
+                return "{\"ok\":false,\"error\":\"workflowdrop cần <chỉ số> <đường dẫn>|…\"}"
+                    .into();
             };
             let Ok(index) = index.trim().parse::<usize>() else {
                 return "{\"ok\":false,\"error\":\"chỉ số không hợp lệ\"}".into();
