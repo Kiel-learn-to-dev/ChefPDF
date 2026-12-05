@@ -2017,7 +2017,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/tables.rs`
 - **E2E:** `tools5-docs`
 - **Tính năng:** N2
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-05) Không có giao diện riêng: bảng có đường kẻ do lõi dò (`chef_core/layout`) và ra qua hộp thoại 'Xuất tài liệu' (R5.55). E2E `scripts/e2e-native-tools5-docs.ps1`: PDF có bảng kẻ 3×3 xuất Excel qua hộp thoại, mở lại bằng openpyxl thấy đủ ô (kể cả chữ tiếng Việt, số). **Chưa làm:** E2E tiêu chí 3 (bảng không kẻ được đánh dấu chưa hỗ trợ), tạo `tables.rs` nếu cần xem trước bảng trong màn hình kiểm tra (R5.53), xuất Markdown/HTML có bảng qua E2E.
+- **Trạng thái:** 🔄
 
 ### R5.53 · Màn hình kiểm tra và sửa: bố cục đối chiếu · M
 - **Mô tả:** bản gốc một bên, kết quả một bên, bấm chỗ nào nhảy tới chỗ đó. Tô vàng chữ đáng ngờ (phần OCR để gói Q).
@@ -2071,7 +2072,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/refresh.rs`
 - **E2E:** `tools5-docs`
 - **Tính năng:** N6
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-05) 'Làm mới' là định dạng cuối của hộp thoại 'Xuất tài liệu' (chạy `export.refresh`, `document_export.rs`), chưa có `refresh.rs` riêng. E2E `scripts/e2e-native-tools5-docs.ps1` PASS 4/4 cho phần này: PDF mới mở được, giữ nguyên chữ tiếng Việt ('Nguyễn Thị Hương', 'Hồ Chí Minh') trên file 2 trang, số trang lệch không quá 1, file gốc không đổi. **Chưa làm:** dùng bố cục đã kiểm tra (R5.54), kiểm font kỹ hơn (đúng dấu trên bản dựng, không chỉ trích chữ), ảnh ui-audit.
+- **Trạng thái:** 🔄
 
 ### R5.58 · Rã hàng loạt · S
 - **Mô tả:** rã cả thư mục, dùng làm một bước trong quy trình (M5f).
