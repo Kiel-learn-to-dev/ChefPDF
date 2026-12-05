@@ -67,6 +67,7 @@ mod forms_flatten;
 mod forms_overlay;
 #[cfg(test)]
 mod golden_tests;
+mod header_footer;
 mod image_edit;
 mod initials;
 mod initials_model;

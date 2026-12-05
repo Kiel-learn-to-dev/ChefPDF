@@ -14,6 +14,5 @@ pub fn open(
     window: &mut Window,
     cx: &mut Context<Viewer>,
 ) -> Option<(AnyView, Subscription)> {
-    let _ = (kind, ctx, return_to, window, cx);
-    None
+    crate::header_footer::open(kind, ctx, return_to, window, cx)
 }

@@ -200,6 +200,20 @@ pdf.save(sys.argv[1])
         WaitFor { $s = State; return ($null -eq (Ctrl $s $st.id) -and (Get-CurrentRevisionIndex) -eq $want) } "$($st.id) applied" 90
         Expect "$($st.code) $($st.id) created revision $n" ((Get-CurrentRevisionIndex) -eq $n) "rev $((Get-CurrentRevisionIndex))"
     }
+    # R5.34: hộp thoại Header/Footer viết tay
+    Send 'action openpalette' | Out-Null
+    WaitFor { $s = State; return ($s.palette.open -and $s.palette.query -eq '') } 'palette open for header'
+    Send 'char header' | Out-Null
+    WaitFor { $s = State; return ($s.palette.query -eq 'header' -and $s.palette.results.Count -gt 0) } 'palette results for header'
+    Send 'action submit' | Out-Null
+    WaitFor { $null -ne (Ctrl (State) 'header-footer-dialog') } 'header/footer dialog open'
+    Expect 'R5.34 hand-written dialog replaces schema dialog' ($null -eq (Ctrl (State) 'op-overlay.headerFooter')) 'schema dialog still present'
+    ClickControl 'hf-header-center'
+    Send 'char TIEU DE HO SO' | Out-Null
+    Send "screenshot $(Join-Path $env:TEMP 'chef-header-footer-dialog.bmp')" | Out-Null
+    ClickControl 'header-footer-dialog-run'
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'header-footer-dialog') -and (Get-CurrentRevisionIndex) -eq 2) } 'header/footer applied' 90
+    Expect 'R5.34 header/footer created revision 2' ((Get-CurrentRevisionIndex) -eq 2) "rev $((Get-CurrentRevisionIndex))"
     Send 'action saveedit' | Out-Null
     $probe = 'import pikepdf,sys,re
 d=pikepdf.open(sys.argv[1])
@@ -220,6 +234,8 @@ for p in d.pages:
 print("tagged", tags, "of", len(d.pages), "pages", which, "gs", sum(len(p.Resources.get("/ExtGState") or {}) for p in d.pages))'
     WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match 'tagged [1-9]') } 'saved file has the standard watermark tag' 60
     $o = Run-Py $probe @($samplePdf)
+    $txt = Run-Py 'import pypdfium2 as pdfium,sys; t=pdfium.PdfDocument(sys.argv[1])[0].get_textpage().get_text_range(); print("hdr" if "TIEU DE HO SO" in t else "nohdr", "ftr" if "Trang 1/2" in t else "noftr")' @($samplePdf)
+    Expect 'R5.34 header text and footer variables on the page' ($txt -eq 'hdr ftr') "probe=$txt"
     Expect 'R5.29 standard watermark tag on the current page only (dialog default)' ($o -match 'tagged 1 of 2 pages \[0\]') "probe=$o"
 }
 catch {
