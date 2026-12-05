@@ -1765,6 +1765,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** F1
 - **Ghi chú:** (2026-11-24) `overlay.watermark` (chữ hoặc ảnh, độ đậm, xoay, đặt giữa hoặc lát kín, trên hoặc dưới nội dung, chọn trang). Gỡ sạch dùng `overlay.remove`. **Chưa làm:** xem trước, chọn vị trí bằng kéo. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-11-24, phiên cloud) `overlay_prefs.rs`: lưu và đọc tùy chọn dùng gần nhất của hộp thoại overlay (không bao giờ lưu đường dẫn).
+- **Ghi chú:** (2026-12-05) E2E `scripts/e2e-native-stamps2.ps1` PASS 2/2: hộp thoại watermark (sinh từ schema) nhập chữ, chạy, tạo revision 1, lưu; file có nhãn chuẩn `/ChefOverlay /Kind (watermark)` trên trang đang xem (mặc định của hộp thoại là trang đang xem). **Chưa kiểm:** tiêu chí 2 (độ mờ, góc) và 3 (nằm dưới nội dung) qua E2E, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.30 · Con dấu chữ và con dấu ảnh · M
@@ -1821,6 +1822,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `stamps2`
 - **Tính năng:** F7
 - **Ghi chú:** (2026-11-24) `overlay.headerFooter` với ba vùng trái/giữa/phải nhập dạng JSON (`{"center": "Trang {page}/{pages}"}`). **Chưa làm:** ô nhập riêng cho từng vùng và nút chèn biến. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-05) Phát hiện khi viết E2E `stamps2`: hộp thoại sinh từ schema chỉ hiện ô `header` và `footer` đơn (kiểu `TextZones` gồm trái/giữa/phải), chạy bằng mặc định báo 'Thiết lập chưa hợp lệ'. Cần hộp thoại viết tay có ba vùng chữ trái/giữa/phải cho mỗi dải trước khi dùng được.
 - **Trạng thái:** 🔄
 
 ### R5.35 · Đánh số trang · M
@@ -1854,6 +1856,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `workflow-qr-code-step`
 - **Tính năng:** F10
 - **Ghi chú:** (2026-11-24) `overlay.qrCode` và `overlay.barcode` (Code 128, EAN-13, Code 39). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-05) Phát hiện khi viết E2E `stamps2`: ở hộp thoại mã QR sinh từ schema, sau khi nhập `content` nút Chạy vẫn khóa và ô `x`, `y` bị khóa (kiểu `Placed` có neo); chưa tìm ra trường nào còn thiếu. Cần kiểm hoặc làm hộp thoại viết tay.
 - **Trạng thái:** 🔄
 
 ### R5.38 · Chồng lên giấy tiêu đề · S
