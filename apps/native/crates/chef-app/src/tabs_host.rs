@@ -97,6 +97,11 @@ pub struct DocumentHost {
     debug_job_ids: HashSet<String>,
     core_events: Option<Receiver<chef_rpc::Event>>,
     poll_started: bool,
+    /// Quy trình mẫu hiện ở màn hình Start (R5.68); nạp một lần từ `workflow.samples`.
+    start_workflows: Vec<crate::drop_workflow::WorkflowTile>,
+    start_workflows_requested: bool,
+    start_workflow_running: bool,
+    start_workflow_message: Option<String>,
     /// Cài đặt của cửa sổ, dùng chung cho màn hình Start và mọi tab.
     settings: Entity<SettingsPanel>,
     appearance_observer_installed: bool,
@@ -179,6 +184,10 @@ impl DocumentHost {
             debug_job_ids: HashSet::new(),
             core_events,
             poll_started: false,
+            start_workflows: Vec::new(),
+            start_workflows_requested: false,
+            start_workflow_running: false,
+            start_workflow_message: None,
             settings,
             appearance_observer_installed: false,
             _subscriptions: vec![palette_subscription, settings_subscription],
@@ -1362,6 +1371,129 @@ impl DocumentHost {
         )
     }
 
+    /// Nạp quy trình mẫu cho màn hình Start (một lần).
+    fn request_start_workflows(&mut self, cx: &mut Context<Self>) {
+        if self.start_workflows_requested {
+            return;
+        }
+        let Some(supervisor) = self.supervisor.clone() else {
+            return;
+        };
+        self.start_workflows_requested = true;
+        let task = cx.background_executor().spawn(async move {
+            let slot = crate::process::JobSlot::default();
+            crate::process::run_blocking(
+                &supervisor,
+                &crate::process::Target::None,
+                "workflow.samples",
+                &serde_json::json!({}),
+                &slot,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update(cx, |host, cx| {
+                if let Ok(ok) = outcome {
+                    host.start_workflows = crate::drop_workflow::tiles_from_samples(&ok.data);
+                }
+                host.publish_start_workflows();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_debug_workflow_drop(&mut self, index: usize, paths: Vec<String>, cx: &mut Context<Self>) {
+        let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        self.run_start_workflow_inner(index, paths, cx);
+    }
+
+    fn publish_start_workflows(&self) {
+        crate::debug::set_start_workflows(serde_json::json!({
+            "names": self.start_workflows.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
+            "running": self.start_workflow_running,
+            "message": self.start_workflow_message,
+        }));
+    }
+
+    /// Thả `paths` lên thẻ quy trình `index`: một file chạy đúng quy trình, nhiều file chạy một lô.
+    pub(crate) fn run_start_workflow(
+        &mut self,
+        index: usize,
+        paths: Vec<PathBuf>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_start_workflow_inner(index, paths, cx);
+    }
+
+    fn run_start_workflow_inner(
+        &mut self,
+        index: usize,
+        paths: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tile) = self.start_workflows.get(index).cloned() else {
+            return;
+        };
+        if self.start_workflow_running {
+            return;
+        }
+        let plan = crate::drop_workflow::plan_drop(&tile, paths);
+        let Some(params) = plan.params.clone() else {
+            self.start_workflow_message = Some(if plan.rejected.is_empty() {
+                chef_ui::i18n::t("drop.unsupported")
+            } else {
+                plan.rejected.join("\n")
+            });
+            self.publish_start_workflows();
+            cx.notify();
+            return;
+        };
+        let Some(supervisor) = self.supervisor.clone() else {
+            return;
+        };
+        self.start_workflow_running = true;
+        self.start_workflow_message = Some(format!("{}…", tile.name));
+        self.publish_start_workflows();
+        cx.notify();
+        let name = tile.name.clone();
+        let task = cx.background_executor().spawn(async move {
+            let slot = crate::process::JobSlot::default();
+            crate::drop_workflow::run_drop(&supervisor, &tile, &params, &slot)
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update(cx, |host, cx| {
+                use crate::drop_workflow::DropOutcome;
+                host.start_workflow_running = false;
+                host.start_workflow_message = Some(match outcome {
+                    DropOutcome::Ran(report) => {
+                        let mut text = crate::drop_workflow::summary(&name, &report);
+                        for row in report.rows.iter().filter(|r| r.status == "failed") {
+                            text.push_str(&format!(
+                                "\n{}: {}",
+                                row.path,
+                                row.message.clone().unwrap_or_default()
+                            ));
+                        }
+                        text
+                    }
+                    DropOutcome::NeedsMoreFiles => {
+                        format!("{name}: cần ít nhất 2 file để ghép")
+                    }
+                    DropOutcome::NeedsReview => {
+                        format!("{name}: cần xem lại trong trình tạo quy trình trước khi chạy")
+                    }
+                    DropOutcome::Failed(message) => format!("{name}: {message}"),
+                });
+                host.publish_start_workflows();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn begin_poll(&mut self, cx: &mut Context<Self>) {
         if self.poll_started {
             return;
@@ -1374,6 +1506,9 @@ impl DocumentHost {
                     .await;
                 let alive = this.update(cx, |host, cx| {
                     let jobs_changed = host.poll_jobs();
+                    for (index, paths) in crate::debug::take_workflow_drops() {
+                        host.run_debug_workflow_drop(index, paths, cx);
+                    }
                     let ready_close = host.viewers.values().any(|v| {
                         let v = v.read(cx);
                         v.has_ready_to_close() || v.has_save_for_close_aborted()
@@ -1731,12 +1866,15 @@ impl Render for DocumentHost {
             panes.into_any_element()
         } else {
             crate::debug::set_theme_dark(dark);
+            self.request_start_workflows(cx);
             crate::start::build(
                 cx.entity(),
                 &recent_files,
                 window.viewport_size().width.as_f32(),
                 dark,
                 self.close_message.as_deref(),
+                &self.start_workflows,
+                self.start_workflow_message.as_deref(),
             )
             .into_any_element()
         };

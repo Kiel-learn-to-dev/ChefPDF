@@ -57,6 +57,7 @@ mod doc_tools_model;
 mod document_export;
 mod draw;
 mod drop;
+mod drop_workflow;
 mod export_model;
 mod find;
 mod find_replace_model;

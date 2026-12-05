@@ -205,6 +205,26 @@ pub enum DebugJobCommand {
     },
 }
 
+static START_WORKFLOWS: std::sync::LazyLock<std::sync::Mutex<String>> =
+    std::sync::LazyLock::new(|| {
+        std::sync::Mutex::new("{\"names\":[],\"running\":false,\"message\":null}".into())
+    });
+static WORKFLOW_DROPS: std::sync::Mutex<Vec<(usize, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Quy trình hiện ở màn hình Start và kết quả lần thả gần nhất (R5.68), cho E2E.
+pub fn set_start_workflows(value: serde_json::Value) {
+    if let Ok(mut current) = START_WORKFLOWS.lock() {
+        *current = value.to_string();
+    }
+}
+
+pub fn take_workflow_drops() -> Vec<(usize, Vec<String>)> {
+    match WORKFLOW_DROPS.lock() {
+        Ok(mut queue) => queue.drain(..).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 static JOB_COMMANDS: std::sync::Mutex<std::collections::VecDeque<DebugJobCommand>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 
@@ -1496,6 +1516,28 @@ fn dispatch(line: &str, token: &str, hwnd: isize) -> String {
             if hwnd != 0 {
                 // SAFETY: gửi WM_CLOSE tới cửa sổ GPUI còn sống.
                 unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+            }
+            "{\"ok\":true}".into()
+        }
+        "startworkflows" => START_WORKFLOWS
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_else(|_| "{}".into()),
+        // `workflowdrop <chỉ số> <đường dẫn>|<đường dẫn>…`: giả lập thả file lên thẻ quy trình.
+        "workflowdrop" => {
+            let Some((index, rest)) = arg.split_once(' ') else {
+                return "{\"ok\":false,\"error\":\"workflowdrop cần <chỉ số> <đường dẫn>|…\"}".into();
+            };
+            let Ok(index) = index.trim().parse::<usize>() else {
+                return "{\"ok\":false,\"error\":\"chỉ số không hợp lệ\"}".into();
+            };
+            let paths: Vec<String> = rest
+                .split('|')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect();
+            if let Ok(mut queue) = WORKFLOW_DROPS.lock() {
+                queue.push((index, paths));
             }
             "{\"ok\":true}".into()
         }

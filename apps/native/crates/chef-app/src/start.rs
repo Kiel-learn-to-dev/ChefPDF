@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 
-use gpui::{Entity, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{Entity, ExternalPaths, IntoElement, SharedString, div, prelude::*, px, rgb};
 
+use crate::drop_workflow::WorkflowTile;
 use crate::settings::RecentFile;
 use crate::tabs_host::DocumentHost;
 use crate::theme;
@@ -87,6 +88,8 @@ pub fn build(
     width: f32,
     dark: bool,
     message: Option<&str>,
+    workflows: &[WorkflowTile],
+    workflow_message: Option<&str>,
 ) -> impl IntoElement {
     let colors = theme::palette(dark);
     let width = width.max(320.0);
@@ -288,6 +291,79 @@ pub fn build(
         );
     }
 
+    let workflow_section = (!workflows.is_empty()).then(|| {
+        let mut cards = Vec::new();
+        for (index, tile) in workflows.iter().enumerate() {
+            let host_for_drop = host.clone();
+            let description = tile
+                .flow
+                .get("description")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let border = colors.border;
+            cards.push(
+                div()
+                    .id(SharedString::from(format!("start-workflow-{index}")))
+                    .w(px(tile_width))
+                    .min_h(px(96.0))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .p(px(16.0))
+                    .rounded(px(14.0))
+                    .border_1()
+                    .border_color(rgb(border))
+                    .bg(rgb(colors.surface))
+                    .text_color(rgb(colors.text))
+                    .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(rgb(0x7c4dff)))
+                    .on_drop(move |paths: &ExternalPaths, window, cx| {
+                        let paths = paths.paths().to_vec();
+                        host_for_drop.update(cx, |host, cx| {
+                            host.run_start_workflow(index, paths, window, cx)
+                        });
+                    })
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(tile.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(chef_theme::shared::TEXT_SM))
+                            .text_color(rgb(colors.text_2))
+                            .child(description),
+                    ),
+            );
+        }
+        let mut rows = Vec::new();
+        let mut iter = cards.into_iter().peekable();
+        while iter.peek().is_some() {
+            let row: Vec<_> = iter.by_ref().take(columns).collect();
+            rows.push(div().w_full().flex().flex_row().gap(px(gap)).children(row));
+        }
+        div()
+            .id("start-workflows")
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(section_title("start.workflows", colors.text_2))
+            .child(
+                div()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .text_color(rgb(colors.text_2))
+                    .child(i18n::t("start.workflowHint")),
+            )
+            .children(workflow_message.map(|text| {
+                div()
+                    .id("start-workflow-message")
+                    .text_color(rgb(colors.text))
+                    .child(text.to_string())
+            }))
+            .child(div().flex().flex_col().gap(px(12.0)).children(rows))
+    });
+
     let open_host = host.clone();
     div()
         .id("start-screen")
@@ -351,6 +427,7 @@ pub fn build(
                         .child(section_title("start.tasks", colors.text_2))
                         .child(div().flex().flex_col().gap(px(12.0)).children(tile_rows)),
                 )
+                .children(workflow_section)
                 .child(
                     div()
                         .flex()

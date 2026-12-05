@@ -161,3 +161,7 @@ pub fn run_shutdown_hook() {}
 pub fn take_job_commands() -> Vec<DebugJobCommand> {
     Vec::new()
 }
+pub fn set_start_workflows(_: serde_json::Value) {}
+pub fn take_workflow_drops() -> Vec<(usize, Vec<String>)> {
+    Vec::new()
+}

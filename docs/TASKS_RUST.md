@@ -2187,7 +2187,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/drop_workflow.rs`
 - **E2E:** `start-workflows`
 - **Tính năng:** O8
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-05) Màn hình Start có mục 'Quy trình mẫu' (`start.rs`, nạp `workflow.samples` một lần); thả file lên thẻ chạy `workflow.validate` rồi `workflow.run` trên luồng nền (`drop_workflow.rs`, `tabs_host.rs`), một file hay nhiều file một lô, file không phải PDF bị bỏ riêng, quy trình ghép thiếu file hoặc cần xem lại thì báo thay vì chạy (như Electron). 4 test `drop_workflow`; E2E `scripts/e2e-native-start-workflows.ps1` PASS 5/5, dùng lệnh debug `workflowdrop` giả lập thả (chưa thử kéo chuột thật từ Explorer). **Chưa làm:** bấm thẻ để mở trình tạo quy trình với mẫu đó, nút 'Xem kết quả', toast thay cho dòng thông báo, ảnh ui-audit, E2E kéo thả thật.
+- **Trạng thái:** 🔄
 
 ### R5.69 · Điểm kiểm M5 · —
 - **Mô tả:** E2E toàn bộ M5 (`tools5`, `tools5-convert`, `tools5-docs`, `scan`, `stamps2`, `redact`, `workflow*`, `watch`, `rename`, `web2pdf`); đo RAM khi chạy lô 20 file.
