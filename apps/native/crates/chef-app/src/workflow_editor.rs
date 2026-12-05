@@ -22,8 +22,8 @@ use crate::process::{
 };
 use crate::viewer::Viewer;
 use crate::workflow_model::{
-    create_workflow, format_workflow_json, move_step, parse_workflow_json, read_validation,
-    remove_step,
+    RunReport, create_workflow, format_workflow_json, move_step, parse_workflow_json,
+    read_run_report, read_validation, remove_step,
 };
 
 const MODES: [(&str, &str); 3] = [
@@ -46,6 +46,11 @@ pub struct WorkflowEditor {
     open_focus: FocusHandle,
     save_focus: FocusHandle,
     samples_focus: FocusHandle,
+    files: Vec<String>,
+    report: Option<RunReport>,
+    files_focus: FocusHandle,
+    validate_focus: FocusHandle,
+    file_del_focus: Vec<FocusHandle>,
     sample_focus: Vec<FocusHandle>,
     samples: Option<Vec<(String, Value)>>,
     show_samples: bool,
@@ -96,6 +101,11 @@ impl WorkflowEditor {
             open_focus: cx.focus_handle(),
             save_focus: cx.focus_handle(),
             samples_focus: cx.focus_handle(),
+            files: Vec::new(),
+            report: None,
+            files_focus: cx.focus_handle(),
+            validate_focus: cx.focus_handle(),
+            file_del_focus: Vec::new(),
             sample_focus: Vec::new(),
             samples: None,
             show_samples: false,
@@ -366,6 +376,65 @@ impl WorkflowEditor {
         cx.notify();
     }
 
+    fn choose_files(&mut self, cx: &mut Context<Self>) {
+        for path in crate::dialogs::open_pdfs(self.ctx.initial_dir.as_deref()) {
+            let path = path.to_string_lossy().to_string();
+            if !self.files.contains(&path) {
+                self.files.push(path);
+            }
+        }
+        self.report = None;
+        cx.notify();
+    }
+
+    fn remove_file(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.files.len() {
+            self.files.remove(index);
+            self.report = None;
+            cx.notify();
+        }
+    }
+
+    /// `workflow.run` trên các PDF đã chọn. Lõi chạy từng file, file lỗi không dừng lô; hủy bằng nút
+    /// dừng của hộp thoại.
+    fn run(&mut self, cx: &mut Context<Self>) {
+        if self.runner.running || self.sync(cx).is_err() {
+            return;
+        }
+        if self.steps().is_empty() {
+            self.status = Some((t("workflow.noSteps"), true));
+            cx.notify();
+            return;
+        }
+        if self.files.is_empty() {
+            self.status = Some((t("workflow.noFiles"), true));
+            cx.notify();
+            return;
+        }
+        self.status = None;
+        self.report = None;
+        let ctx = self.ctx.clone();
+        let files: Vec<Value> = self.files.iter().map(|p| json!({ "path": p })).collect();
+        let params = json!({ "workflow": self.flow, "files": files });
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "workflow.run",
+            params,
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => me.report = Some(read_run_report(&ok.data)),
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(message)) => me.status = Some((message, true)),
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
     /// `workflow.validate`: kết quả hiện ở dòng trạng thái.
     fn validate(&mut self, cx: &mut Context<Self>) {
         if self.runner.running || self.sync(cx).is_err() {
@@ -415,7 +484,8 @@ impl Render for WorkflowEditor {
             .to_string();
 
         let toolbar = {
-            let (a, b, c, d) = (
+            let (a, b, c, d, v) = (
+                entity.clone(),
                 entity.clone(),
                 entity.clone(),
                 entity.clone(),
@@ -444,6 +514,13 @@ impl Render for WorkflowEditor {
                         .size(Size::Sm)
                         .dark(dark)
                         .on_click(move |_, _, cx| c.update(cx, |me, cx| me.save(cx))),
+                )
+                .child(
+                    Button::new("wf-validate", self.validate_focus.clone())
+                        .label(t("workflow.validate"))
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .on_click(move |_, _, cx| v.update(cx, |me, cx| me.validate(cx))),
                 )
                 .child(
                     Button::new("wf-samples", self.samples_focus.clone())
@@ -621,6 +698,89 @@ impl Render for WorkflowEditor {
                     .child(t("workflow.overwriteWarning")),
             );
         }
+        while self.file_del_focus.len() < self.files.len() {
+            self.file_del_focus.push(cx.focus_handle());
+        }
+        let on_files = entity.clone();
+        let mut files = div().flex().flex_col().gap(px(4.)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().text_size(px(small)).child(t("workflow.files")))
+                .child(
+                    Button::new("wf-files", self.files_focus.clone())
+                        .label(t("workflow.chooseFiles"))
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .on_click(move |_, _, cx| {
+                            on_files.update(cx, |me, cx| me.choose_files(cx))
+                        }),
+                ),
+        );
+        for (index, path) in self.files.iter().enumerate() {
+            let on = entity.clone();
+            let row = self.report.as_ref().and_then(|r| r.rows.get(index));
+            let (mark, bad) = match row.map(|r| r.status.as_str()) {
+                Some("done") => (format!(" — {}", t("workflow.resultDone")), false),
+                Some("skipped") => (format!(" — {}", t("workflow.resultSkipped")), false),
+                Some(_) => (
+                    format!(
+                        " — {}: {}",
+                        t("workflow.resultFailed"),
+                        row.and_then(|r| r.message.clone()).unwrap_or_default()
+                    ),
+                    true,
+                ),
+                None => (String::new(), false),
+            };
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.clone());
+            files = files.child(
+                div()
+                    .id(format!("wf-file-{index}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(small))
+                            .text_color(if bad {
+                                rgba(colors.danger)
+                            } else {
+                                rgba(colors.muted)
+                            })
+                            .child(format!("{name}{mark}")),
+                    )
+                    .child(
+                        Button::new(
+                            format!("wf-file-del-{index}"),
+                            self.file_del_focus[index].clone(),
+                        )
+                        .label("✕")
+                        .variant(Variant::Danger)
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .on_click(move |_, _, cx| {
+                            on.update(cx, |me, cx| me.remove_file(index, cx))
+                        }),
+                    ),
+            );
+        }
+        main = main.child(files);
+        if let Some(r) = &self.report {
+            main = main.child(
+                div().id("wf-summary").text_size(px(small)).child(
+                    t("workflow.doneCount")
+                        .replace("{{done}}", &r.done.to_string())
+                        .replace("{{failed}}", &r.failed.to_string())
+                        .replace("{{skipped}}", &r.skipped.to_string()),
+                ),
+            );
+        }
         if let Some((message, bad)) = self.status.clone() {
             main = main.child(
                 div()
@@ -639,6 +799,7 @@ impl Render for WorkflowEditor {
             self.new_focus.clone(),
             self.open_focus.clone(),
             self.save_focus.clone(),
+            self.validate_focus.clone(),
             self.samples_focus.clone(),
         ];
         if self.show_samples {
@@ -648,6 +809,8 @@ impl Render for WorkflowEditor {
             order.extend(f.iter().cloned());
         }
         order.push(self.add_focus.clone());
+        order.push(self.files_focus.clone());
+        order.extend(self.file_del_focus.iter().take(self.files.len()).cloned());
         order.extend(self.mode_focus.iter().cloned());
         let dialog = TaskDialog::new("workflow-dialog", t("workflow.title"), dark)
             .icon("icons/scan-search.svg")
@@ -655,10 +818,10 @@ impl Render for WorkflowEditor {
             .return_focus(self.return_to.clone())
             .description(t("workflow.description"))
             .child(main)
-            .run_label(t("workflow.validate"))
+            .run_label(t("workflow.run"))
             .can_run(!self.runner.running)
             .tab_order(order);
-        wire(dialog, self, cx, Self::validate)
+        wire(dialog, self, cx, Self::run)
     }
 }
 
@@ -697,6 +860,14 @@ mod tests {
             "suffix",
             "noSteps",
             "validate",
+            "run",
+            "files",
+            "chooseFiles",
+            "noFiles",
+            "doneCount",
+            "resultDone",
+            "resultFailed",
+            "resultSkipped",
             "valid",
             "invalid",
             "jsonError",

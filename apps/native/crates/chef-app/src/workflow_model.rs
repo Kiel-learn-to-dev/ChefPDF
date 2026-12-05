@@ -309,6 +309,55 @@ pub fn needs_workflow_review(flow: &Value, report: &ValidationReport) -> bool {
             == Some(true)
 }
 
+/// Một dòng kết quả của `workflow.run` (một file).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunRow {
+    pub path: String,
+    pub status: String,
+    pub message: Option<String>,
+    pub outputs: usize,
+}
+
+/// Báo cáo `workflow.run`: từng file và số đếm. File lỗi không làm mất các file còn lại.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RunReport {
+    pub rows: Vec<RunRow>,
+    pub done: usize,
+    pub failed: usize,
+    pub skipped: usize,
+}
+
+pub fn read_run_report(d: &Value) -> RunReport {
+    let rows: Vec<RunRow> = d
+        .get("results")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|r| RunRow {
+                    path: r.get("path").and_then(Value::as_str).unwrap_or("").into(),
+                    status: r
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("failed")
+                        .into(),
+                    message: r.get("message").and_then(Value::as_str).map(String::from),
+                    outputs: r
+                        .get("outputs")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = |s: &str| rows.iter().filter(|r| r.status == s).count();
+    RunReport {
+        done: count("done"),
+        failed: count("failed"),
+        skipped: count("skipped"),
+        rows,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -578,6 +627,22 @@ mod tests {
                 r.required_variables
             ),
             (true, 1, 0, vec!["x".to_string()])
+        );
+    }
+
+    #[test]
+    fn run_report_counts_each_file_and_keeps_failures() {
+        let d = serde_json::json!({"results":[
+            {"path":"a.pdf","status":"done","outputs":["a_x.pdf"]},
+            {"path":"b.pdf","status":"failed","message":"hỏng","outputs":[]},
+            {"path":"c.pdf","status":"skipped","outputs":[]}]});
+        let r = read_run_report(&d);
+        assert_eq!((r.done, r.failed, r.skipped), (1, 1, 1));
+        assert_eq!(r.rows[1].message.as_deref(), Some("hỏng"));
+        assert_eq!(r.rows[0].outputs, 1);
+        assert_eq!(
+            read_run_report(&serde_json::Value::Null),
+            RunReport::default()
         );
     }
 }

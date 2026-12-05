@@ -163,11 +163,15 @@ pdf.save(sys.argv[1])
     $env:CHEF_USER_DATA_DIR = $dataDir
     $env:CHEF_E2E_SAVE_JSON = $flowJson
     $env:CHEF_E2E_OPEN_JSON = $flowJson
+    $badPdf = Join-Path $work 'bad.pdf'
+    [System.IO.File]::WriteAllText($badPdf, 'not a pdf')
+    $env:CHEF_E2E_OPEN_PDFS = ($samplePdf + ';' + $badPdf)
     try {
         $proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $samplePdf + '"') -PassThru -RedirectStandardError $log -WindowStyle Hidden
     } finally {
         Restore-Env 'CHEF_E2E' $oldE2E
         Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+        Remove-Item Env:CHEF_E2E_OPEN_PDFS -ErrorAction SilentlyContinue
     }
 
     WaitFor {
@@ -214,9 +218,22 @@ pdf.save(sys.argv[1])
     WaitFor { return (Test-Path -LiteralPath $flowJson) } 'workflow JSON saved again'
     $again = Run-Py 'import json,sys; w=json.load(open(sys.argv[1],encoding="utf8")); print(",".join(s["op"] for s in w["steps"]))' @($flowJson)
     Expect 'R5.61 save-open-save round trip keeps order' ($again -eq 'compress.pdf,page.rotate') "got '$again'"
-    ClickControl 'workflow-dialog-run'
+    ClickControl 'wf-validate'
     WaitFor { $j = @((State).jobs.items | Where-Object opId -eq 'workflow.validate'); return ($j.Count -gt 0 -and $j[0].status -eq 'finished') } 'workflow.validate finished' 60
     Expect 'R5.61 validate ran the real core op' $true ''
+
+    # R5.62: batch run; the bad file fails, the good one still finishes.
+    [void](Run-Py 'import json,sys; json.dump({"id":"wf-batch","name":"Batch","version":1,"steps":[{"op":"page.rotate","params":{"pages":[0],"angle":90}}],"inputs":{"accept":["pdf"]},"output":{"mode":"suffix","suffix":"_da-xu-ly"}}, open(sys.argv[1],"w",encoding="utf8"))' @($flowJson))
+    ClickControl 'wf-open'
+    WaitFor { return ($null -ne (Ctrl (State) 'wf-sel-0') -and $null -eq (Ctrl (State) 'wf-sel-1')) } 'single-step batch workflow loaded'
+    ClickControl 'wf-files'
+    WaitFor { return ($null -ne (Ctrl (State) 'wf-file-del-1')) } 'two files listed'
+    ClickControl 'workflow-dialog-run'
+    WaitFor { $j = @((State).jobs.items | Where-Object opId -eq 'workflow.run'); return ($j.Count -gt 0 -and $j[0].status -eq 'finished') } 'workflow.run finished' 30
+    $batchOut = Join-Path $work 'sample_da-xu-ly.pdf'
+    Expect 'R5.62 good file processed despite the bad one' (Test-Path -LiteralPath $batchOut) "missing $batchOut"
+    $runJob = @((State).jobs.items | Where-Object opId -eq 'workflow.run')
+    Expect 'R5.62 run job finished' ($runJob.Count -gt 0 -and $runJob[0].status -eq 'finished') ($runJob | ConvertTo-Json -Compress)
 
     # R5.67: sample workflows come from the core and load into the editor.
     ClickControl 'wf-samples'
@@ -234,6 +251,7 @@ catch {
     Write-Output "STACK: $($_.ScriptStackTrace)"
     if ($proc) {
         Write-Output "PROC exited=$($proc.HasExited)"
+        try { Write-Output ("JOBS: " + ((State).jobs | ConvertTo-Json -Compress -Depth 5)) } catch {}
         if (-not $proc.HasExited -and $script:pipe -and $script:token) {
             try {
                 $dbg = State
