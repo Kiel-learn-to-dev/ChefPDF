@@ -2174,7 +2174,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/workflow_samples.rs`
 - **E2E:** `start-workflows`
 - **Tính năng:** O7
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-05) Trình tạo quy trình (`workflow_editor.rs`) có nút 'Dùng quy trình mẫu': gọi `workflow.samples` của lõi, hiện danh sách mẫu, bấm một mẫu thì nạp vào trình sửa (giữ nguyên mọi trường). E2E `e2e-native-workflow-editor.ps1` PASS 5/5, trong đó mẫu đầu lưu ra khớp id và danh sách bước của lõi. **Chưa làm:** ô mẫu trên màn hình Start (`start.rs`), chạy mẫu trên file mẫu (cần hộp thoại lô R5.62), so từng mẫu với bản Electron, ảnh ui-audit.
+- **Trạng thái:** 🔄
 
 ### R5.68 · Kéo thả file lên quy trình · S
 - **Mô tả:** kéo file vào một quy trình ở màn hình Start là chạy.

@@ -45,6 +45,10 @@ pub struct WorkflowEditor {
     new_focus: FocusHandle,
     open_focus: FocusHandle,
     save_focus: FocusHandle,
+    samples_focus: FocusHandle,
+    sample_focus: Vec<FocusHandle>,
+    samples: Option<Vec<(String, Value)>>,
+    show_samples: bool,
     add_focus: FocusHandle,
     mode_focus: Vec<FocusHandle>,
     step_focus: Vec<[FocusHandle; 4]>,
@@ -91,6 +95,10 @@ impl WorkflowEditor {
             new_focus: cx.focus_handle(),
             open_focus: cx.focus_handle(),
             save_focus: cx.focus_handle(),
+            samples_focus: cx.focus_handle(),
+            sample_focus: Vec::new(),
+            samples: None,
+            show_samples: false,
             add_focus: cx.focus_handle(),
             mode_focus: MODES.iter().map(|_| cx.focus_handle()).collect(),
             step_focus: Vec::new(),
@@ -249,6 +257,11 @@ impl WorkflowEditor {
             cx.notify();
             return;
         };
+        self.apply_flow(flow, cx);
+    }
+
+    /// Đặt `flow` làm quy trình đang sửa và đồng bộ ô tên, hậu tố.
+    fn apply_flow(&mut self, flow: Value, cx: &mut Context<Self>) {
         self.flow = flow;
         if self.flow.get("steps").is_none() {
             self.flow["steps"] = json!([]);
@@ -271,6 +284,64 @@ impl WorkflowEditor {
         self.suffix.update(cx, |i, cx| i.set_text(&suffix, cx));
         self.refresh_focus(cx);
         cx.notify();
+    }
+
+    /// Bật tắt danh sách quy trình mẫu; lần đầu gọi `workflow.samples` của lõi.
+    fn toggle_samples(&mut self, cx: &mut Context<Self>) {
+        self.show_samples = !self.show_samples;
+        cx.notify();
+        if !self.show_samples || self.samples.is_some() || self.runner.running {
+            return;
+        }
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "workflow.samples",
+            json!({}),
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => {
+                        let items = ok
+                            .data
+                            .get("samples")
+                            .and_then(Value::as_array)
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|s| {
+                                        let flow = s.get("workflow")?.clone();
+                                        let name = s.get("name")?.as_str()?.to_string();
+                                        Some((name, flow))
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        me.samples = Some(items);
+                    }
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(_)) => {
+                        me.show_samples = false;
+                        me.status = Some((t("workflow.samplesFailed"), true));
+                    }
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn use_sample(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(flow) = self
+            .samples
+            .as_ref()
+            .and_then(|s| s.get(index))
+            .map(|(_, f)| f.clone())
+        else {
+            return;
+        };
+        self.show_samples = false;
+        self.apply_flow(flow, cx);
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -344,7 +415,12 @@ impl Render for WorkflowEditor {
             .to_string();
 
         let toolbar = {
-            let (a, b, c) = (entity.clone(), entity.clone(), entity.clone());
+            let (a, b, c, d) = (
+                entity.clone(),
+                entity.clone(),
+                entity.clone(),
+                entity.clone(),
+            );
             div()
                 .flex()
                 .gap(px(8.))
@@ -369,7 +445,49 @@ impl Render for WorkflowEditor {
                         .dark(dark)
                         .on_click(move |_, _, cx| c.update(cx, |me, cx| me.save(cx))),
                 )
+                .child(
+                    Button::new("wf-samples", self.samples_focus.clone())
+                        .label(t("workflow.sample"))
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .on_click(move |_, _, cx| d.update(cx, |me, cx| me.toggle_samples(cx))),
+                )
         };
+
+        let sample_count = self.samples.as_ref().map_or(0, Vec::len);
+        while self.sample_focus.len() < sample_count {
+            self.sample_focus.push(cx.focus_handle());
+        }
+        let mut picker = div().flex().flex_wrap().gap(px(6.));
+        if self.show_samples {
+            match &self.samples {
+                None => {
+                    picker = picker.child(
+                        div()
+                            .text_size(px(small))
+                            .text_color(rgba(colors.muted))
+                            .child("…"),
+                    );
+                }
+                Some(items) => {
+                    for (index, (name, _)) in items.iter().enumerate() {
+                        let on = entity.clone();
+                        picker = picker.child(
+                            Button::new(
+                                format!("wf-sample-{index}"),
+                                self.sample_focus[index].clone(),
+                            )
+                            .label(name.clone())
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| {
+                                on.update(cx, |me, cx| me.use_sample(index, cx))
+                            }),
+                        );
+                    }
+                }
+            }
+        }
 
         let mut list = div().flex().flex_col().gap(px(6.));
         list = list.child(div().text_size(px(small)).child(t("workflow.steps")));
@@ -444,6 +562,7 @@ impl Render for WorkflowEditor {
             .w_full()
             .gap(px(12.))
             .child(toolbar)
+            .child(picker)
             .child(TextField::new("wf-name", t("workflow.name"), self.name.clone()).dark(dark))
             .child(list);
         if self.selected.is_some() {
@@ -520,7 +639,11 @@ impl Render for WorkflowEditor {
             self.new_focus.clone(),
             self.open_focus.clone(),
             self.save_focus.clone(),
+            self.samples_focus.clone(),
         ];
+        if self.show_samples {
+            order.extend(self.sample_focus.iter().take(sample_count).cloned());
+        }
         for f in &self.step_focus {
             order.extend(f.iter().cloned());
         }

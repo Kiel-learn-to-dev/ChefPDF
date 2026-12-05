@@ -217,6 +217,17 @@ pdf.save(sys.argv[1])
     ClickControl 'workflow-dialog-run'
     WaitFor { $j = @((State).jobs.items | Where-Object opId -eq 'workflow.validate'); return ($j.Count -gt 0 -and $j[0].status -eq 'finished') } 'workflow.validate finished' 60
     Expect 'R5.61 validate ran the real core op' $true ''
+
+    # R5.67: sample workflows come from the core and load into the editor.
+    ClickControl 'wf-samples'
+    ClickControl 'wf-sample-0'
+    WaitFor { return ($null -ne (Ctrl (State) 'wf-sel-0')) } 'sample loaded into the editor'
+    Remove-Item -LiteralPath $flowJson -Force
+    ClickControl 'wf-save'
+    WaitFor { return (Test-Path -LiteralPath $flowJson) } 'sample workflow JSON saved'
+    $sampleOps = Run-Py 'import json,sys; w=json.load(open(sys.argv[1],encoding="utf8")); print(w["id"]+"|"+",".join(s["op"] for s in w["steps"]))' @($flowJson)
+    $coreOps = Run-Py 'import sys; sys.path.insert(0, "core"); from chef_core.workflow.samples import load_samples; f=load_samples()[0]; print(f.id+"|"+",".join(s.op for s in f.steps))' @()
+    Expect 'R5.67 first sample matches the core sample' ($sampleOps -eq $coreOps) "got '$sampleOps' expected '$coreOps'"
 }
 catch {
     Write-Output "ERROR: $($_.Exception.Message)"
