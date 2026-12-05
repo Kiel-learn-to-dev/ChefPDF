@@ -2134,6 +2134,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `watch`
 - **Tính năng:** O3
 - **Ghi chú:** (2026-11-24, phiên cloud) `watch.rs` (port bộ lặp `watchService.ts`, D42): `Watcher::cycle/run_loop` sau trait `WatchApi`; 11 test với bản giả (từng file, lô ghép, file lẻ chờ, dừng trả hàng đợi, lỗi sổ). Còn nối RPC thật và giao diện.
+- **Ghi chú:** (2026-12-05) Hộp thoại viết tay `watch_dialog.rs` (lệnh 'Thư mục tự động'): nhập thư mục nguồn và đầu ra, mẫu tên, chu kỳ quét, thời gian chờ ổn định, mở quy trình JSON, Bắt đầu và 'Dừng sau đợt hiện tại'. Luồng nền chạy `Watcher::cycle` nối lõi thật (`watch.scan`, `workflow.run`, `watch.markDone`, `watch.release`); trạng thái ở biến toàn cục nên đóng hộp thoại không dừng theo dõi. E2E `scripts/e2e-native-watch.ps1` PASS 3/3: file mới được xử lý đúng một lần, quy trình được áp (xoay 90), sau khi dừng file mới không bị xử lý. Tiêu chí 2 (file đang chép) dựa vào logic ổn định của lõi `watch.scan` và test của `watch.rs`, chưa có E2E chép dở. **Chưa làm:** hộp chọn thư mục thật (đang gõ đường dẫn), biến và bí mật của quy trình, lưu cấu hình giữa các lần mở app, ảnh chụp ui-audit, đối chiếu với bản Electron.
 - **Trạng thái:** 🔄
 
 ### R5.64 · Quy tắc đặt tên đầu ra · S

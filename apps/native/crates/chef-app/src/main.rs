@@ -151,6 +151,7 @@ mod verify_batch_model;
 mod verify_dialogs;
 mod viewer;
 mod watch;
+mod watch_dialog;
 mod watermark_model;
 mod workflow_editor;
 mod workflow_model;

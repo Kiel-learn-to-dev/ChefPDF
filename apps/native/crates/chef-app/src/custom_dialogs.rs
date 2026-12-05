@@ -459,7 +459,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         NO_DOC,
         &["watch.scan"],
         true,
-        crate::workflow_editor::open,
+        crate::watch_dialog::open,
     ),
     spec(
         C::BatchExport,
