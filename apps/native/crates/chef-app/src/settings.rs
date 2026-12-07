@@ -325,6 +325,16 @@ impl Settings {
         self.put("scanPresets", Value::Array(items));
     }
 
+    /// Giá trị của một khóa cấp cao nhất (`prefs`, `overlayPresets`…), `Null` khi chưa có.
+    pub fn value(&self, key: &str) -> Value {
+        self.raw.get(key).cloned().unwrap_or(Value::Null)
+    }
+
+    /// Thay giá trị một khóa cấp cao nhất; chỉ khóa này được vá vào file khi `save`.
+    pub fn set_value(&mut self, key: &'static str, value: Value) {
+        self.put(key, value);
+    }
+
     /// Nội dung đã biết, để kiểm thử và để so khi cần.
     pub fn raw(&self) -> &Map<String, Value> {
         &self.raw
@@ -565,6 +575,30 @@ mod tests {
             serde_json::json!([1, 2, 3])
         );
         assert_eq!(reread.raw().get("prefs").unwrap()["zoom"]["step"], 1.25);
+    }
+
+    #[test]
+    fn set_value_writes_only_that_key_and_keeps_the_rest() {
+        let dir = TempDir::new("set-value");
+        fs::write(dir.0.join(FILE_NAME), electron_like()).unwrap();
+        let mut settings = Settings::load(&dir.0).unwrap();
+        assert_eq!(settings.value("prefs")["zoom"]["step"], 1.25);
+        assert_eq!(settings.value("noSuchKey"), Value::Null);
+        let mut prefs = settings.value("prefs").as_object().cloned().unwrap();
+        prefs.insert(
+            "overlay".into(),
+            serde_json::json!({"watermark": {"text": "MẬT"}}),
+        );
+        settings.set_value("prefs", Value::Object(prefs));
+        settings.save().unwrap();
+        let reread = Settings::load(&dir.0).unwrap();
+        assert_eq!(reread.value("prefs")["zoom"]["step"], 1.25);
+        assert_eq!(reread.value("prefs")["overlay"]["watermark"]["text"], "MẬT");
+        assert_eq!(
+            reread.value("futureKey")["keep"],
+            serde_json::json!([1, 2, 3])
+        );
+        assert_eq!(reread.theme(), Theme::Dark);
     }
 
     #[test]

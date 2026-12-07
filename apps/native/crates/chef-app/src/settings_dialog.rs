@@ -131,6 +131,29 @@ impl SettingsPanel {
         settings.save().map_err(|error| error.to_string())
     }
 
+    /// Giá trị của một khóa cấp cao nhất trong settings.json (`Null` khi chưa có hoặc không đọc được).
+    pub fn value(&self, key: &str) -> serde_json::Value {
+        self.settings
+            .as_ref()
+            .map(|s| s.value(key))
+            .unwrap_or_default()
+    }
+
+    /// Thay một khóa cấp cao nhất và ghi settings.json.
+    pub fn set_value(
+        &mut self,
+        key: &'static str,
+        value: serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(settings) = self.settings.as_mut() else {
+            return Err(self.read_error.clone().unwrap_or_default());
+        };
+        settings.set_value(key, value);
+        cx.notify();
+        settings.save().map_err(|error| error.to_string())
+    }
+
     pub fn scan_presets(&self) -> Vec<(String, serde_json::Value)> {
         self.settings
             .as_ref()

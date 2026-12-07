@@ -69,6 +69,31 @@ pub enum PagesChoice {
     Even,
 }
 
+impl PagesChoice {
+    /// Thứ tự trong ô chọn "Trang áp dụng" của bản Electron.
+    pub const ALL: [PagesChoice; 5] = [
+        PagesChoice::Current,
+        PagesChoice::All,
+        PagesChoice::Range,
+        PagesChoice::Odd,
+        PagesChoice::Even,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PagesChoice::Current => "current",
+            PagesChoice::All => "all",
+            PagesChoice::Range => "range",
+            PagesChoice::Odd => "odd",
+            PagesChoice::Even => "even",
+        }
+    }
+
+    pub fn parse(v: &str) -> Option<PagesChoice> {
+        PagesChoice::ALL.into_iter().find(|c| c.as_str() == v)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PagesSel {
     pub choice: PagesChoice,
@@ -137,6 +162,29 @@ pub fn selected_pages(sel: &PagesSel, current: usize, page_count: usize) -> Vec<
 }
 
 /// Kết quả kiểm form: đạt, hoặc tên trường sai.
+impl PagesSel {
+    /// Dạng `{ choice, range }` của form Electron (prefs).
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({ "choice": self.choice.as_str(), "range": self.range })
+    }
+
+    /// Đọc từ prefs; giá trị lạ về mặc định.
+    pub fn from_json(v: &Value) -> PagesSel {
+        PagesSel {
+            choice: v
+                .get("choice")
+                .and_then(Value::as_str)
+                .and_then(PagesChoice::parse)
+                .unwrap_or(PagesChoice::Current),
+            range: v
+                .get("range")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        }
+    }
+}
+
 pub type FormCheck = Result<(), &'static str>;
 
 /// Màu #RRGGBB.
@@ -219,6 +267,22 @@ mod tests {
             [2, 0]
         );
         assert!(selected_pages(&sel(PagesChoice::Range, "99"), 0, 5).is_empty());
+    }
+
+    #[test]
+    fn pages_choice_and_selection_round_trip() {
+        for c in PagesChoice::ALL {
+            assert_eq!(PagesChoice::parse(c.as_str()), Some(c));
+        }
+        let sel = PagesSel {
+            choice: PagesChoice::Range,
+            range: "1-3".into(),
+        };
+        assert_eq!(PagesSel::from_json(&sel.to_json()), sel);
+        assert_eq!(
+            PagesSel::from_json(&serde_json::json!({"choice": "x", "range": 5})),
+            PagesSel::default()
+        );
     }
 
     #[test]
