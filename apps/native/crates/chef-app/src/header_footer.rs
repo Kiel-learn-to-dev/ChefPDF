@@ -358,7 +358,8 @@ impl Render for HeaderFooterDialog {
                 .dark(dark),
             )
             .child(
-                TextField::new("hf-start", t("overlay.numbers.start"), self.start.clone()).dark(dark),
+                TextField::new("hf-start", t("overlay.numbers.start"), self.start.clone())
+                    .dark(dark),
             )
             .child(toggle(
                 "hf-skip",

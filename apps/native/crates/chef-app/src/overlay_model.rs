@@ -1209,6 +1209,108 @@ pub fn look_of(f: &WatermarkForm) -> WatermarkLook {
     f.look.clone()
 }
 
+/// Giao diện ở dạng `params` của preset (`overlayPresets[].params` của bản Electron).
+pub fn look_json(look: &WatermarkLook) -> Value {
+    json!({"fontSize": look.font_size, "bold": look.bold, "color": look.color,
+           "opacity": look.opacity, "rotation": look.rotation})
+}
+
+/// Preset watermark của người dùng trong `overlayPresets`: `(tên, params)`, bỏ mục sai dạng. Mục
+/// không ghi `kind` được coi là watermark, như bản Electron.
+pub fn read_watermark_presets(raw: &Value) -> Vec<(String, Value)> {
+    let Some(items) = raw.as_array() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter(|item| {
+            item.get("kind")
+                .and_then(Value::as_str)
+                .is_none_or(|k| k == "watermark")
+        })
+        .filter_map(|item| {
+            let name = item.get("name")?.as_str()?.to_string();
+            let params = item.get("params")?;
+            params.is_object().then(|| (name, params.clone()))
+        })
+        .collect()
+}
+
+/// `overlayPresets` thêm một preset watermark ở cuối; mục cũ (cả loại khác) giữ nguyên.
+pub fn add_watermark_preset(raw: &Value, name: &str, look: &WatermarkLook) -> Value {
+    let mut items = raw.as_array().cloned().unwrap_or_default();
+    items.push(json!({"name": name, "kind": "watermark", "params": look_json(look)}));
+    Value::Array(items)
+}
+
+/// `overlayPresets` bỏ preset watermark tên `name`; mục khác giữ nguyên.
+pub fn remove_watermark_preset(raw: &Value, name: &str) -> Value {
+    let items = raw.as_array().cloned().unwrap_or_default();
+    Value::Array(
+        items
+            .into_iter()
+            .filter(|item| {
+                let watermark = item
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .is_none_or(|k| k == "watermark");
+                !(watermark && item.get("name").and_then(Value::as_str) == Some(name))
+            })
+            .collect(),
+    )
+}
+
+/// Form ở dạng phẳng của `WatermarkForm` bản Electron (để prefs dùng chung settings.json).
+pub fn watermark_form_json(f: &WatermarkForm) -> Value {
+    json!({
+        "kind": if f.image { "image" } else { "text" },
+        "text": f.text, "path": f.path,
+        "fontSize": f.look.font_size, "bold": f.look.bold, "color": f.look.color,
+        "opacity": f.look.opacity, "rotation": f.look.rotation,
+        "mode": if f.mode == WatermarkMode::Center { "center" } else { "tiled" },
+        "spacing": f.spacing, "width": f.width, "height": f.height, "under": f.under,
+        "pages": f.pages.to_json(),
+    })
+}
+
+/// Tập giá trị cho phép của các trường chuỗi trong prefs watermark (như `ENUMS` của bản Electron).
+pub fn watermark_enums() -> Map<String, Value> {
+    match json!({"kind": ["text", "image"], "mode": ["center", "tiled"],
+                 "choice": ["current", "all", "range", "odd", "even"]})
+    {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    }
+}
+
+/// Đọc form từ JSON đã kiểm bằng `overlay_prefs::sanitize_like`; trường thiếu lấy mặc định.
+pub fn watermark_form_from_json(v: &Value) -> WatermarkForm {
+    let d = WatermarkForm::default();
+    let num = |k: &str, def: f64| {
+        v.get(k)
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .unwrap_or(def)
+    };
+    let text = |k: &str, def: &str| v.get(k).and_then(Value::as_str).unwrap_or(def).to_string();
+    WatermarkForm {
+        image: v.get("kind").and_then(Value::as_str) == Some("image"),
+        text: text("text", &d.text),
+        path: text("path", &d.path),
+        look: preset_look(v, &d.look),
+        mode: if v.get("mode").and_then(Value::as_str) == Some("tiled") {
+            WatermarkMode::Tiled
+        } else {
+            WatermarkMode::Center
+        },
+        spacing: num("spacing", d.spacing),
+        width: num("width", d.width),
+        height: num("height", d.height),
+        under: v.get("under").and_then(Value::as_bool).unwrap_or(d.under),
+        pages: v.get("pages").map(PagesSel::from_json).unwrap_or_default(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1771,5 +1873,83 @@ mod tests {
             (l.font_size, l.color.as_str(), l.bold, l.opacity, l.rotation),
             (70.0, "#808080", false, 0.25, 45.0)
         );
+    }
+
+    #[test]
+    fn watermark_form_round_trips_through_electron_json() {
+        let f = WatermarkForm {
+            image: true,
+            text: "MẬT".into(),
+            path: "C:/a.png".into(),
+            mode: WatermarkMode::Tiled,
+            spacing: 30.0,
+            width: 100.0,
+            under: true,
+            pages: range("2-3"),
+            ..WatermarkForm::default()
+        };
+        let j = watermark_form_json(&f);
+        assert_eq!(j["kind"], "image");
+        assert_eq!(j["mode"], "tiled");
+        assert_eq!(j["pages"]["choice"], "range");
+        assert_eq!(j["fontSize"], 60.0);
+        assert_eq!(watermark_form_from_json(&j), f);
+        assert_eq!(
+            watermark_form_from_json(&Value::Null),
+            WatermarkForm::default()
+        );
+    }
+
+    #[test]
+    fn electron_default_form_reads_as_the_rust_default() {
+        // DEFAULT_WATERMARK_FORM của overlayModel.ts.
+        let electron = json!({"kind": "text", "text": "BẢN SAO", "path": "", "fontSize": 60,
+            "bold": true, "color": "#808080", "opacity": 0.25, "rotation": 45, "mode": "center",
+            "spacing": 60, "width": 0, "height": 0, "under": false,
+            "pages": {"choice": "current", "range": ""}});
+        assert_eq!(
+            watermark_form_from_json(&electron),
+            WatermarkForm::default()
+        );
+    }
+
+    #[test]
+    fn watermark_presets_add_read_and_remove_keep_other_entries() {
+        let raw = json!([
+            {"name": "Cũ", "params": {"fontSize": 20}},
+            {"name": "Con dấu", "kind": "stamp", "params": {}},
+            {"name": 5, "params": {}},
+        ]);
+        let look = builtin_watermarks()[1].1.clone();
+        let added = add_watermark_preset(&raw, "Mật đỏ", &look);
+        let list = read_watermark_presets(&added);
+        assert_eq!(
+            list.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            ["Cũ", "Mật đỏ"]
+        );
+        assert_eq!(
+            preset_look(
+                &list[1].1,
+                &WatermarkLook {
+                    font_size: 1.0,
+                    bold: false,
+                    color: "#000000".into(),
+                    opacity: 1.0,
+                    rotation: 0.0,
+                }
+            ),
+            look
+        );
+        let removed = remove_watermark_preset(&added, "Mật đỏ");
+        assert_eq!(removed, raw);
+        assert_eq!(
+            remove_watermark_preset(&added, "Con dấu")
+                .as_array()
+                .unwrap()
+                .len(),
+            4,
+            "không xóa mục khác loại"
+        );
+        assert!(read_watermark_presets(&Value::Null).is_empty());
     }
 }
