@@ -2764,6 +2764,9 @@
     "proofNotAvailable": "The core proof is not available in this version."
   },
   "lib": {
+    "typing": "Creating the signature from text…",
+    "typeCreate": "Create from text",
+    "typeCancelled": "Signature creation cancelled.",
     "added": "Added to the library.",
     "renamed": "Renamed.",
     "deleted": "Removed from the library.",

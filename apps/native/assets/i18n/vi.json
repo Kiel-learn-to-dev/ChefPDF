@@ -2744,6 +2744,9 @@
     "proofNotAvailable": "Xem thử bằng lõi chưa có trong bản này."
   },
   "lib": {
+    "typing": "Đang tạo chữ ký từ chữ…",
+    "typeCreate": "Tạo từ chữ",
+    "typeCancelled": "Đã hủy tạo chữ ký.",
     "added": "Đã thêm vào thư viện.",
     "renamed": "Đã đổi tên.",
     "deleted": "Đã xóa khỏi thư viện.",

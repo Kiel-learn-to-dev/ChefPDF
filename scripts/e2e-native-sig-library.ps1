@@ -224,6 +224,16 @@ im.save(sys.argv[2])
     WaitFor { (@((Index).items)[0]).name -eq 'Ky A' } 'renamed in the index' 20
     Expect 'R6.07 rename is stored' ((@((Index).items)[0]).name -eq 'Ky A') 'not renamed'
 
+    # Chữ ký gõ: lõi thật dựng ảnh PNG từ chữ rồi ảnh được niêm phong vào thư viện.
+    Type-Into 'lib-typed' 'Nguyen Van An'
+    ClickControl 'lib-type-run'
+    WaitFor { @((Index).items).Count -eq 2 } 'typed signature added' 90
+    $typedItem = @((Index).items)[1]
+    Expect 'R6.07 the typed signature is stored under the typed text' (($typedItem.name -eq 'Nguyen Van An') -and ($typedItem.kind -eq 'signature')) "item=$($typedItem | ConvertTo-Json -Compress)"
+    $typedEnc = Join-Path $libDir "sigimg\$($typedItem.id).enc"
+    Expect 'R6.07 the typed signature image is encrypted on disk and not tiny' ((Test-Path $typedEnc) -and ((Get-Item $typedEnc).Length -gt 500) -and ([System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($typedEnc)[0..5]) -eq 'CHLIB1')) 'bad typed image file'
+    Expect 'R6.07 no temporary typed-signature file is left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-typed-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
+
     ClickControl 'lib-lock'
     WaitFor { $null -ne (Ctrl (State) 'lib-password') } 'locked: password field back' 20
     Expect 'R6.10 locking hides the list' ($null -eq (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'rows still visible'
@@ -237,10 +247,12 @@ im.save(sys.argv[2])
     Expect 'R6.10 the right password restores the list' ($null -ne (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'no rows after unlock'
 
     Send "screenshot $(Join-Path $env:TEMP 'chef-siglib.bmp')" | Out-Null
-    ClickControl 'NamedInteger("lib-row", 0)'
-    Start-Sleep -Milliseconds 300
-    ClickControl 'lib-delete'
-    WaitFor { @((Index).items).Count -eq 0 } 'deleted from the index' 20
+    foreach ($n in 1..2) {
+        ClickControl 'NamedInteger("lib-row", 0)'
+        Start-Sleep -Milliseconds 300
+        ClickControl 'lib-delete'
+        WaitFor { @((Index).items).Count -eq (2 - $n) } "deleted item $n" 20
+    }
     Expect 'R6.07 delete removes the image file' (-not (Test-Path $enc)) 'enc file left behind'
 }
 

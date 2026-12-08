@@ -5,7 +5,9 @@
 //! JPG (chuyển thành PNG, thu nhỏ nếu quá lớn), đổi tên, xóa. Đóng hộp thoại là khóa lại (khóa dữ liệu bị xóa
 //! khỏi bộ nhớ khi `Vault` bị hủy).
 //!
-//! Chưa có: vẽ chữ ký bằng chuột, gõ chữ ký bằng font viết tay, tách nền và làm sạch ảnh, đổi mật khẩu,
+//! Chữ ký gõ: nhập chữ rồi "Tạo từ chữ" (lõi `image.textSignature`, font Be Vietnam Pro đi kèm).
+//!
+//! Chưa có: vẽ chữ ký bằng chuột, font viết tay tự chọn, tách nền và làm sạch ảnh, đổi mật khẩu,
 //! Windows Hello. Logic thuần ở `sig_library.rs`.
 
 use std::collections::HashMap;
@@ -24,7 +26,9 @@ use gpui::{
 };
 
 use crate::custom_dialogs::{self, Custom};
-use crate::process::{Colors, ProcessContext, ProcessEvent, ProcessView, Runner, wire};
+use crate::process::{
+    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
+};
 use crate::sig_library::{self, KINDS, LibError, Library, MAX_ITEMS};
 use crate::sig_vault::{KdfParams, MIN_PASSWORD_CHARS, Vault, VaultError};
 use crate::viewer::Viewer;
@@ -40,6 +44,9 @@ pub struct SigLibraryDialog {
     password: Entity<TextInput>,
     confirm: Entity<TextInput>,
     name: Entity<TextInput>,
+    /// Chữ ký gõ (I19): chữ nhập và nút tạo; lõi dựng ảnh bằng `image.textSignature`.
+    typed: Entity<TextInput>,
+    type_focus: FocusHandle,
     kind: usize,
     selected: Option<usize>,
     thumbs: HashMap<String, Arc<RenderImage>>,
@@ -136,6 +143,7 @@ impl SigLibraryDialog {
         let password = secure(cx, t("lib.vault.password"));
         let confirm = secure(cx, t("lib.vault.confirm"));
         let name = cx.new(|cx| TextInput::new(cx, t("lib.nameLabel")));
+        let typed = cx.new(|cx| TextInput::new(cx, t("lib.typePlaceholder")));
         // Enter trong ô mật khẩu là bấm nút chính.
         let enter = |this: &mut SigLibraryDialog,
                      _input: Entity<TextInput>,
@@ -156,6 +164,8 @@ impl SigLibraryDialog {
             password,
             confirm,
             name,
+            typed,
+            type_focus: cx.focus_handle(),
             kind: 0,
             selected: None,
             thumbs: HashMap::new(),
@@ -305,6 +315,68 @@ impl SigLibraryDialog {
         }
     }
 
+    /// Tạo chữ ký từ chữ đã gõ: lõi vẽ ảnh PNG ra file tạm, rồi thêm vào thư viện và xóa file tạm.
+    fn add_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self.typed.read(cx).text().trim().to_string();
+        if text.is_empty() || self.runner.running {
+            return;
+        }
+        let output = std::env::temp_dir().join(format!(
+            "chef-typed-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let options = crate::sig_library_model::TypedOptions {
+            text: text.clone(),
+            ..Default::default()
+        };
+        let params = crate::sig_library_model::text_signature_params(
+            &options,
+            &output.display().to_string(),
+        );
+        // Việc độc lập với tài liệu đang mở.
+        let mut ctx = self.ctx.clone();
+        ctx.session_id = None;
+        ctx.source = None;
+        ctx.guard = None;
+        self.say(t("lib.typing"), false, cx);
+        let kind = KINDS[self.kind.min(KINDS.len() - 1)];
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "image.textSignature",
+            params,
+            move |me, outcome, cx| {
+                let result: Result<String, String> = match outcome {
+                    Ok(_) => std::fs::read(&output)
+                        .map_err(|e| e.to_string())
+                        .and_then(|bytes| sig_library::to_png(&bytes))
+                        .and_then(|png| {
+                            me.lib
+                                .add(&me.vault, &png, &text, kind, &t("lib.defaultName"))
+                                .map_err(|e| lib_message(&e))
+                        }),
+                    Err(JobFail::Cancelled) => Err(t("lib.typeCancelled")),
+                    Err(JobFail::Failed(message)) => Err(message),
+                };
+                let _ = std::fs::remove_file(&output);
+                match result {
+                    Ok(id) => {
+                        me.load_thumb(&id);
+                        me.selected = me.lib.items.iter().position(|i| i.id == id);
+                        me.typed.update(cx, |i, cx| i.set_text("", cx));
+                        me.say(t("lib.added"), false, cx);
+                    }
+                    Err(message) => me.say(message, true, cx),
+                }
+            },
+        );
+    }
+
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = Some(index);
         if let Some(item) = self.lib.items.get(index) {
@@ -432,6 +504,7 @@ impl Render for SigLibraryDialog {
                     entity.clone(),
                     entity.clone(),
                 );
+                let type_e = entity.clone();
                 let has_sel = self.selected.is_some();
                 main = main.child(
                     div()
@@ -484,6 +557,24 @@ impl Render for SigLibraryDialog {
                 order.push(self.delete_focus.clone());
                 order.push(self.lock_focus.clone());
 
+                main = main
+                    .child(
+                        TextField::new("lib-typed", t("lib.type"), self.typed.clone()).dark(dark),
+                    )
+                    .child(
+                        div().flex().child(
+                            Button::new("lib-type-run", self.type_focus.clone())
+                                .label(t("lib.typeCreate"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .disabled(self.runner.running)
+                                .on_click(move |_, _, cx| {
+                                    type_e.update(cx, |me, cx| me.add_typed(cx))
+                                }),
+                        ),
+                    );
+                order.push(self.typed.read(cx).focus_handle(cx));
+                order.push(self.type_focus.clone());
                 main = main.child(
                     div()
                         .text_size(px(chef_theme::shared::TEXT_MD))
@@ -656,6 +747,11 @@ mod tests {
             "lib.added",
             "lib.renamed",
             "lib.deleted",
+            "lib.typing",
+            "lib.typeCreate",
+            "lib.typeCancelled",
+            "lib.typePlaceholder",
+            "lib.type",
         ];
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);
