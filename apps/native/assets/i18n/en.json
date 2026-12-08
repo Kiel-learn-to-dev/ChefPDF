@@ -2764,6 +2764,10 @@
     "proofNotAvailable": "The core proof is not available in this version."
   },
   "lib": {
+    "draw": "Draw a signature with the mouse or a pen",
+    "drawSave": "Save drawn signature",
+    "drawClear": "Clear drawing",
+    "drawnName": "Hand-drawn signature",
     "processing": "Processing the image…",
     "removeBg": "Remove background",
     "cleanUp": "Clean up",

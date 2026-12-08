@@ -126,6 +126,7 @@ mod security_model;
 mod session;
 mod settings;
 mod settings_dialog;
+mod sig_draw;
 mod sig_library;
 mod sig_library_dialog;
 mod sig_library_model;

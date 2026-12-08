@@ -7,7 +7,7 @@
 //!
 //! Chữ ký gõ: nhập chữ rồi "Tạo từ chữ" (lõi `image.textSignature`, font Be Vietnam Pro đi kèm).
 //!
-//! Chưa có: vẽ chữ ký bằng chuột, font viết tay tự chọn, tách nền và làm sạch ảnh, đổi mật khẩu,
+//! Chưa có: font viết tay tự chọn, chỉnh tham số tách nền và làm sạch, đổi mật khẩu,
 //! Windows Hello. Logic thuần ở `sig_library.rs`.
 
 use std::collections::HashMap;
@@ -46,6 +46,9 @@ pub struct SigLibraryDialog {
     name: Entity<TextInput>,
     /// Chữ ký gõ (I19): chữ nhập và nút tạo; lõi dựng ảnh bằng `image.textSignature`.
     typed: Entity<TextInput>,
+    pad: Entity<crate::sig_draw::DrawPad>,
+    pad_clear_focus: FocusHandle,
+    pad_save_focus: FocusHandle,
     type_focus: FocusHandle,
     kind: usize,
     selected: Option<usize>,
@@ -146,6 +149,7 @@ impl SigLibraryDialog {
         let confirm = secure(cx, t("lib.vault.confirm"));
         let name = cx.new(|cx| TextInput::new(cx, t("lib.nameLabel")));
         let typed = cx.new(|cx| TextInput::new(cx, t("lib.typePlaceholder")));
+        let pad = cx.new(|_| crate::sig_draw::DrawPad::new(ctx.dark));
         // Enter trong ô mật khẩu là bấm nút chính.
         let enter = |this: &mut SigLibraryDialog,
                      _input: Entity<TextInput>,
@@ -167,6 +171,9 @@ impl SigLibraryDialog {
             confirm,
             name,
             typed,
+            pad,
+            pad_clear_focus: cx.focus_handle(),
+            pad_save_focus: cx.focus_handle(),
             type_focus: cx.focus_handle(),
             kind: 0,
             selected: None,
@@ -319,19 +326,23 @@ impl SigLibraryDialog {
         }
     }
 
+    fn temp_png(prefix: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "{prefix}-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ))
+    }
+
     /// Tạo chữ ký từ chữ đã gõ: lõi vẽ ảnh PNG ra file tạm, rồi thêm vào thư viện và xóa file tạm.
     fn add_typed(&mut self, cx: &mut Context<Self>) {
         let text = self.typed.read(cx).text().trim().to_string();
         if text.is_empty() || self.runner.running {
             return;
         }
-        let output = std::env::temp_dir().join(format!(
-            "chef-typed-{}-{}.png",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
+        let output = Self::temp_png("chef-typed");
         let options = crate::sig_library_model::TypedOptions {
             text: text.clone(),
             ..Default::default()
@@ -340,6 +351,42 @@ impl SigLibraryDialog {
             &options,
             &output.display().to_string(),
         );
+        self.make_item("image.textSignature", params, output, text, cx);
+    }
+
+    /// Lưu nét vẽ trong ô vẽ thành chữ ký: lõi dựng ảnh từ nét (`image.fromStrokes`).
+    fn add_drawn(&mut self, cx: &mut Context<Self>) {
+        if self.pad.read(cx).is_empty() || self.runner.running {
+            return;
+        }
+        let output = Self::temp_png("chef-drawn");
+        let params = crate::sig_library_model::from_strokes_params(
+            self.pad.read(cx).strokes(),
+            f64::from(crate::sig_draw::PAD_WIDTH),
+            f64::from(crate::sig_draw::PAD_HEIGHT),
+            &output.display().to_string(),
+        );
+        let label = {
+            let typed = self.name.read(cx).text().trim().to_string();
+            if typed.is_empty() {
+                t("lib.drawnName")
+            } else {
+                typed
+            }
+        };
+        self.make_item("image.fromStrokes", params, output, label, cx);
+    }
+
+    /// Chạy một thao tác dựng ảnh của lõi ra `output`, rồi niêm phong ảnh vào thư viện dưới tên `label`
+    /// và xóa file tạm.
+    fn make_item(
+        &mut self,
+        op: &'static str,
+        params: serde_json::Value,
+        output: std::path::PathBuf,
+        label: String,
+        cx: &mut Context<Self>,
+    ) {
         // Việc độc lập với tài liệu đang mở.
         let mut ctx = self.ctx.clone();
         ctx.session_id = None;
@@ -352,7 +399,7 @@ impl SigLibraryDialog {
             cx,
             |me| &mut me.runner,
             &ctx,
-            "image.textSignature",
+            op,
             params,
             move |me, outcome, cx| {
                 let result: Result<String, String> = match outcome {
@@ -361,7 +408,7 @@ impl SigLibraryDialog {
                         .and_then(|bytes| sig_library::to_png(&bytes))
                         .and_then(|png| {
                             me.lib
-                                .add(&me.vault, &png, &text, kind, &t("lib.defaultName"))
+                                .add(&me.vault, &png, &label, kind, &t("lib.defaultName"))
                                 .map_err(|e| lib_message(&e))
                         }),
                     Err(JobFail::Cancelled) => Err(t("lib.typeCancelled")),
@@ -372,7 +419,11 @@ impl SigLibraryDialog {
                     Ok(id) => {
                         me.load_thumb(&id);
                         me.selected = me.lib.items.iter().position(|i| i.id == id);
-                        me.typed.update(cx, |i, cx| i.set_text("", cx));
+                        if op == "image.textSignature" {
+                            me.typed.update(cx, |i, cx| i.set_text("", cx));
+                        } else {
+                            me.pad.update(cx, |p, cx| p.clear(cx));
+                        }
                         me.say(t("lib.added"), false, cx);
                     }
                     Err(message) => me.say(message, true, cx),
@@ -700,6 +751,46 @@ impl Render for SigLibraryDialog {
                     );
                 order.push(self.typed.read(cx).focus_handle(cx));
                 order.push(self.type_focus.clone());
+                let (clear_e, save_e) = (entity.clone(), entity.clone());
+                let pad_empty = self.pad.read(cx).is_empty();
+                main = main
+                    .child(
+                        div()
+                            .text_size(px(chef_theme::shared::TEXT_MD))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(t("lib.draw")),
+                    )
+                    .child(self.pad.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                Button::new("lib-pad-save", self.pad_save_focus.clone())
+                                    .label(t("lib.drawSave"))
+                                    .size(Size::Sm)
+                                    .dark(dark)
+                                    .disabled(pad_empty || self.runner.running)
+                                    .on_click(move |_, _, cx| {
+                                        save_e.update(cx, |me, cx| me.add_drawn(cx))
+                                    }),
+                            )
+                            .child(
+                                Button::new("lib-pad-clear", self.pad_clear_focus.clone())
+                                    .label(t("lib.drawClear"))
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .dark(dark)
+                                    .disabled(pad_empty)
+                                    .on_click(move |_, _, cx| {
+                                        clear_e.update(cx, |me, cx| {
+                                            me.pad.update(cx, |p, cx| p.clear(cx))
+                                        })
+                                    }),
+                            ),
+                    );
+                order.push(self.pad_save_focus.clone());
+                order.push(self.pad_clear_focus.clone());
                 main = main.child(
                     div()
                         .text_size(px(chef_theme::shared::TEXT_MD))
@@ -873,6 +964,10 @@ mod tests {
             "lib.renamed",
             "lib.deleted",
             "lib.typing",
+            "lib.draw",
+            "lib.drawSave",
+            "lib.drawClear",
+            "lib.drawnName",
             "lib.processing",
             "lib.removeBg",
             "lib.cleanUp",

@@ -253,6 +253,33 @@ im.save(sys.argv[2])
     Expect 'R6.09 clean-up adds another item' ((@((Index).items)[3]).name -like 'Ky A (*)') 'no cleaned item'
     Expect 'R6.08 no temporary processing files are left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-lib-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
 
+    # Vẽ chữ ký bằng chuột: kéo chuột trong ô vẽ, lõi thật dựng ảnh từ nét.
+    WaitFor { $c = Ctrl (State) 'lib-pad'; return ($null -ne $c -and $null -ne $c.bounds) } 'draw pad is visible' 20
+    $padState = State
+    $pad = Ctrl $padState 'lib-pad'
+    $sc = [double]$padState.controls.scale
+    $px0 = $pad.bounds[0] * $sc; $py0 = $pad.bounds[1] * $sc; $pw = $pad.bounds[2] * $sc; $ph = $pad.bounds[3] * $sc
+    Expect 'R6.07 save is disabled while the pad is empty' ([bool](Ctrl (State) 'lib-pad-save').disabled) 'save enabled on an empty pad'
+    Send ("pointer down {0} {1}" -f [int]($px0 + $pw * 0.1), [int]($py0 + $ph * 0.6)) | Out-Null
+    foreach ($i in 1..12) {
+        $fx = 0.1 + 0.07 * $i
+        $fy = 0.5 + 0.25 * [math]::Sin($i)
+        Send ("pointer drag {0} {1}" -f [int]($px0 + $pw * $fx), [int]($py0 + $ph * $fy)) | Out-Null
+        Start-Sleep -Milliseconds 30
+    }
+    Send ("pointer up {0} {1}" -f [int]($px0 + $pw * 0.92), [int]($py0 + $ph * 0.5)) | Out-Null
+    Start-Sleep -Milliseconds 400
+    $padValue = [string](Ctrl (State) 'lib-pad').value
+    Expect 'R6.07 mouse drag records one stroke with many points' ($padValue -match '^1:(\d+)$' -and [int]$Matches[1] -ge 8) "pad=$padValue"
+    Send "screenshot $(Join-Path $env:TEMP 'chef-siglib-pad.bmp')" | Out-Null
+    ClickControl 'lib-pad-save'
+    WaitFor { @((Index).items).Count -eq 5 } 'drawn signature added' 90
+    $drawn = @((Index).items)[4]
+    $drawnEnc = Join-Path $libDir "sigimg\$($drawn.id).enc"
+    Expect 'R6.07 the drawn signature is an encrypted image' ((Test-Path $drawnEnc) -and ((Get-Item $drawnEnc).Length -gt 300)) "item=$($drawn | ConvertTo-Json -Compress)"
+    Expect 'R6.07 the pad is cleared after saving' (([string](Ctrl (State) 'lib-pad').value) -eq '0:0') 'pad not cleared'
+    Expect 'R6.07 no temporary drawing file is left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-drawn-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
+
     ClickControl 'lib-lock'
     WaitFor { $null -ne (Ctrl (State) 'lib-password') } 'locked: password field back' 20
     Expect 'R6.10 locking hides the list' ($null -eq (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'rows still visible'
@@ -266,11 +293,11 @@ im.save(sys.argv[2])
     Expect 'R6.10 the right password restores the list' ($null -ne (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'no rows after unlock'
 
     Send "screenshot $(Join-Path $env:TEMP 'chef-siglib.bmp')" | Out-Null
-    foreach ($n in 1..4) {
+    foreach ($n in 1..5) {
         ClickControl 'NamedInteger("lib-row", 0)'
         Start-Sleep -Milliseconds 300
         ClickControl 'lib-delete'
-        WaitFor { @((Index).items).Count -eq (4 - $n) } "deleted item $n" 20
+        WaitFor { @((Index).items).Count -eq (5 - $n) } "deleted item $n" 20
     }
     Expect 'R6.07 delete removes the image file' (-not (Test-Path $enc)) 'enc file left behind'
 }
