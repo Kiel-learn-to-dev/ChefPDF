@@ -108,6 +108,13 @@ Các giá trị dưới đây là **giá trị khởi điểm**, không phải n
   - `return-top`: `nativeMB=229.2`, `coreMB=146.3`, `renders=1416`, `cached=2`, `scrollY=0`, `firstPage=0`
 - Bộ đếm GPU (`nativeGpuDedicatedMB`, `nativeGpuSharedMB`, `coreGpuDedicatedMB`, `coreGpuSharedMB`): `unavailable` trên máy/driver Windows này ở cả ba mốc trong hai lượt đo, nên R1.35 chưa có số bộ nhớ GPU trực tiếp; tuy nhiên `cached` trở về `2` và `nativeMB` giảm sau khi về đầu (`257.2 -> 245.9 MB` khi không lõi; `300.7 -> 229.2 MB` khi có lõi).
 
+**Số đo bản phát hành đóng gói (R9.13, 2026-12-08, `ChefPDF-1.4.0\ChefPDF.exe` từ `scripts/package-native.ps1 -SkipCore`, `pages1000.pdf` 1000 trang do `scripts/gen-perf-memory-fixture.py` sinh, `scripts/measure-native-memory.ps1`, cửa sổ ngoài màn hình, DPR 1):**
+- Kích thước: `ChefPDF.exe` 24,7 MB; `pdfium.dll` 7,2 MB; thư mục `core` (chef-core.exe 16,1 MB cộng `_internal`) phần còn lại; **cả thư mục giải nén 335 MB** (Electron: lõi giải nén riêng đã 303 MB, chưa tính vỏ); **gói portable .zip 139 MB**. Chưa có bộ cài NSIS (thiếu `makensis`, R9.04), nên chưa có số bộ cài.
+- `-NoCore` (chỉ xem, `coreMB=0`): `open` 83,7 MB; `after-scroll-350` 95,2 MB; `return-top` 92,6 MB (`cached` 2–4 trang, 1465 lần vẽ).
+- Có lõi (`coreProcesses=2`): `open` `nativeMB=87,2`, `coreMB=149,7`; `after-scroll-350` `nativeMB=97,2`, `coreMB=149,6`; `return-top` `nativeMB=98,6`, `coreMB=149,6`. Tổng khoảng 248 MB khi lõi đang chạy, 93–95 MB khi chỉ xem.
+- GPU của Chef Native: 37–52 MB riêng, 6–10 MB chung.
+- So với Electron: số đã ghi là 1351 MB riêng tiến trình Electron ở 350 màn hình (chưa cộng lõi). **Chưa đo lại Electron cùng kịch bản trong lượt này**, nên tỉ lệ chính xác chờ lượt đo song song.
+
 **Số đo Điểm kiểm M3 (R3.15, 2026-11-15, sau khi hoàn tất R3.09 `JobPanel`, R3.13 khôi phục crash và R3.14 đóng phiên an toàn; cùng fixture `pages1000.pdf`, build debug):**
 - `-NoCore` (`mode=no-core`, `coreProcesses=0`, `coreMB=0`):
   - `open`: `nativeMB=153.7`, `coreMB=0`, `coreProcesses=0`, `renders=4`, `cached=2`, `pending=0`, `viewportH=719.43`, `scrollY=0`, `firstPage=0`

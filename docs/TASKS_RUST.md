@@ -3121,7 +3121,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Kiểm chứng:** báo cáo.
 - **Phụ thuộc:** R9.04, R1.37
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Đã đo trên bản đóng gói (không phải debug): kích thước (exe 24,7 MB, pdfium 7,2 MB, thư mục giải nén 335 MB, portable zip 139 MB) và RAM ba mốc có `nativeMB` và `coreMB` (chỉ xem 84–95 MB; có lõi 87–99 MB + 150 MB), đã ghi vào BLUEPRINT_RUST §11 (tiêu chí 2 và 3). **Còn thiếu:** kích thước bộ cài (chưa có NSIS, R9.04) và so Electron cùng kịch bản, chạy lại trên máy chính của chủ dự án.
+- **Trạng thái:** 🔄
 
 ### R9.14 · Quyết định gỡ Electron · S
 - **Mô tả:** khi R9.12 đạt, viết quyết định mới (D tiếp theo) cho phép gỡ `apps/desktop` và `apps/ui`. Chưa xóa mã trong task này; xóa là R9.16.

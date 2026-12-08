@@ -591,3 +591,5 @@ Các thay đổi ngày 2026-11-14 được viết trên Mac và chưa từng ch�
 - Start và Viewer settings=`system` đổi tối→sáng→tối trong cùng PID; Viewer render count 3→5→6. `themeDark` và ảnh Start/Viewer thay đổi đúng. Settings cố định `light`/`dark` giữ nguyên khi registry đổi. Ảnh BMP (debug đặt đuôi .png) ở `C:\Users\phamm\AppData\Local\ChefPDF\system-theme-check-20261122`.
 - Ảnh dark Viewer phát hiện dải tab tài liệu hard-code nền trắng/xám. Sửa `tabs_host.rs` theo token `C_SURFACE_SUNKEN`, active `C_SURFACE`, text `C_TEXT`/`C_TEXT_2`; capture lại xác nhận dải tab tối đúng.
 - R1.12 chuyển ✅. `cargo fmt --all -- --check` và `cargo build -p chef-app` đạt. Script test một lần ở `%LOCALAPPDATA%\ChefPDF\e2e-native-system-theme-once.ps1`; không đưa vào repo vì nó thao tác registry Windows người dùng.
+
+- **2026-12-08 (R9.13, một phần):** Đo bản phát hành đóng gói: thư mục giải nén 335 MB, zip 139 MB; RAM với `pages1000.pdf` chỉ xem 84–95 MB, có lõi 87–99 MB cộng lõi 150 MB. Số liệu đầy đủ ở BLUEPRINT_RUST §11. Chưa có bộ cài NSIS và chưa đo lại Electron cùng kịch bản.
