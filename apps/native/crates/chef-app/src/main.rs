@@ -607,6 +607,13 @@ fn main() {
                 let command = core_command(&exe_dir(), &data);
                 let log = Arc::new(|line: &str| logging::info(line));
                 let mut config = SupervisorConfig::new(command, log);
+                // Thời gian tự tắt lõi theo cài đặt (R9.01, R3.03); chưa đặt thì mặc định 10 phút.
+                if let Ok(saved) = settings::Settings::load(&data) {
+                    let minutes =
+                        settings_dialog::core_idle_minutes(&saved.value("coreIdleMinutes"));
+                    config.idle_stop =
+                        Some(std::time::Duration::from_secs(u64::from(minutes) * 60));
+                }
                 if e2e && let Ok(raw) = std::env::var("CHEF_E2E_IDLE_STOP_MS") {
                     match raw.parse::<u64>() {
                         Ok(ms) if (1..=60_000).contains(&ms) => {

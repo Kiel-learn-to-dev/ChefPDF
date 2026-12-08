@@ -2011,6 +2011,12 @@
       "saved": "Page cache cap applied.",
       "invalid": "Enter a whole number from {{min}} to {{max}} (MB)."
     },
+    "idle": {
+      "label": "Stop the core after (minutes)",
+      "hint": "The PDF core stops when idle longer than this, {{min}} to {{max}} minutes. Takes effect the next time the app opens.",
+      "saved": "Saved. Takes effect the next time the app opens.",
+      "invalid": "Enter a whole number from {{min}} to {{max}} (minutes)."
+    },
     "tsa": {
       "label": "Timestamp servers (TSA)",
       "hint": "At most 5 http or https addresses, tried in order.",

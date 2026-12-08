@@ -1993,6 +1993,12 @@
       "saved": "Đã áp dụng trần bộ nhớ đệm.",
       "invalid": "Nhập số nguyên từ {{min}} đến {{max}} (MB)."
     },
+    "idle": {
+      "label": "Tự tắt lõi sau (phút)",
+      "hint": "Lõi xử lý PDF tự tắt khi rảnh quá thời gian này, từ {{min}} đến {{max}} phút. Có hiệu lực từ lần mở app sau.",
+      "saved": "Đã lưu. Có hiệu lực từ lần mở app sau.",
+      "invalid": "Nhập số nguyên từ {{min}} đến {{max}} (phút)."
+    },
     "tsa": {
       "label": "Máy chủ TSA (dấu thời gian)",
       "hint": "Tối đa 5 địa chỉ http hoặc https, thử theo thứ tự.",

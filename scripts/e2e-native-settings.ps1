@@ -148,6 +148,29 @@ try {
     $f = ReadFile
     ExpectTrue "an out-of-range value is not written" ($null -ne $f -and [int]$f.cacheBudgetMb -eq 128) "file: $($f.cacheBudgetMb)"
 
+    # R9.01 / R3.03: thời gian tự tắt lõi lưu vào file (có hiệu lực từ lần mở sau); giá trị sai không ghi
+    ClickCtrl (Ctrl "settings-cache")
+    Start-Sleep -Milliseconds 200
+    Key 9
+    Start-Sleep -Milliseconds 300
+    Expect "Tab moves focus from cache to idle field" (Focused) "settings-idle"
+    Send "action selectall" | Out-Null
+    Start-Sleep -Milliseconds 200
+    Send "char 30" | Out-Null
+    Start-Sleep -Milliseconds 300
+    Key 13
+    Start-Sleep -Milliseconds 400
+    $f = ReadFile
+    ExpectTrue "core idle minutes are written to settings.json" ($null -ne $f -and [int]$f.coreIdleMinutes -eq 30) "file: $($f.coreIdleMinutes)"
+    Send "action selectall" | Out-Null
+    Start-Sleep -Milliseconds 200
+    Send "char 0" | Out-Null
+    Start-Sleep -Milliseconds 300
+    Key 13
+    Start-Sleep -Milliseconds 400
+    $f = ReadFile
+    ExpectTrue "an out-of-range idle value is not written" ($null -ne $f -and [int]$f.coreIdleMinutes -eq 30) "file: $($f.coreIdleMinutes)"
+
     Key 27
     Start-Sleep -Milliseconds 300
     ExpectTrue "Esc closes the dialog" ($null -eq (Ctrl "settings")) "hộp thoại vẫn mở"

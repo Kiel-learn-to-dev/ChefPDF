@@ -64,6 +64,10 @@ pub struct SettingsPanel {
     cache_input: Entity<TextInput>,
     cache_message: Option<String>,
     _cache_subscription: Subscription,
+    /// Thời gian lõi tự tắt khi rảnh, phút (R9.01, R3.03): có hiệu lực từ lần mở app sau.
+    idle_input: Entity<TextInput>,
+    idle_message: Option<String>,
+    _idle_subscription: Subscription,
     _user_subscription: Subscription,
     _tsa_subscription: Subscription,
     _subscription: Subscription,
@@ -242,6 +246,16 @@ impl SettingsPanel {
                 }
             },
         );
+        let idle_input = cx.new(|cx| TextInput::new(cx, "10"));
+        let idle_subscription = cx.subscribe(
+            &idle_input,
+            |this: &mut SettingsPanel, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Submit) {
+                    let text = input.read(cx).text().to_string();
+                    this.set_core_idle(&text, cx);
+                }
+            },
+        );
         SettingsPanel {
             settings,
             read_error,
@@ -266,6 +280,9 @@ impl SettingsPanel {
             tsa_message: None,
             cache_input,
             cache_message: None,
+            idle_input,
+            idle_message: None,
+            _idle_subscription: idle_subscription,
             _cache_subscription: cache_subscription,
             _user_subscription: user_subscription,
             _tsa_subscription: tsa_subscription,
@@ -399,6 +416,10 @@ impl SettingsPanel {
         self.cache_input
             .update(cx, |input, cx| input.set_text(&cache, cx));
         self.cache_message = None;
+        let idle = core_idle_minutes(&self.value("coreIdleMinutes")).to_string();
+        self.idle_input
+            .update(cx, |input, cx| input.set_text(&idle, cx));
+        self.idle_message = None;
         self.read_core_version(cx);
         self.return_to = window.focused(cx);
         self.open = true;
@@ -482,6 +503,18 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    /// Đặt thời gian lõi tự tắt từ ô nhập (Enter): sai thì báo, không ghi; áp dụng từ lần mở app sau.
+    fn set_core_idle(&mut self, text: &str, cx: &mut Context<Self>) {
+        match parse_idle_minutes(text) {
+            Ok(minutes) => {
+                self.write_key("coreIdleMinutes", serde_json::json!(minutes), cx);
+                self.idle_message = Some(t("settings.idle.saved"));
+            }
+            Err(message) => self.idle_message = Some(message),
+        }
+        cx.notify();
+    }
+
     fn write_key(&mut self, key: &'static str, value: serde_json::Value, cx: &mut Context<Self>) {
         if let Some(settings) = self.settings.as_mut() {
             settings.set_value(key, value);
@@ -524,6 +557,33 @@ fn parse_cache_mb(text: &str) -> Result<u32, String> {
             &[
                 ("min", &CACHE_MB_MIN.to_string()),
                 ("max", &CACHE_MB_MAX.to_string()),
+            ],
+        )),
+    }
+}
+
+/// Khoảng thời gian tự tắt lõi cho phép, phút, và mặc định (khớp `idle_stop` 600 giây của giám sát).
+pub const IDLE_MIN: u32 = 1;
+pub const IDLE_MAX: u32 = 240;
+pub const IDLE_DEFAULT: u32 = 10;
+
+/// Số phút đã lưu nếu hợp lệ, không thì mặc định. Dùng cả lúc khởi động app (main.rs).
+pub fn core_idle_minutes(value: &serde_json::Value) -> u32 {
+    value
+        .as_u64()
+        .filter(|n| (u64::from(IDLE_MIN)..=u64::from(IDLE_MAX)).contains(n))
+        .map_or(IDLE_DEFAULT, |n| n as u32)
+}
+
+/// Đọc ô thời gian tự tắt lõi (phút). `Err` là thông điệp đã dịch.
+fn parse_idle_minutes(text: &str) -> Result<u32, String> {
+    match text.trim().parse::<u32>() {
+        Ok(n) if (IDLE_MIN..=IDLE_MAX).contains(&n) => Ok(n),
+        _ => Err(i18n::t_with(
+            "settings.idle.invalid",
+            &[
+                ("min", &IDLE_MIN.to_string()),
+                ("max", &IDLE_MAX.to_string()),
             ],
         )),
     }
@@ -663,11 +723,14 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 state.tsa_message.clone(),
                 state.cache_input.clone(),
                 state.cache_message.clone(),
+                state.idle_input.clone(),
+                state.idle_message.clone(),
             ),
             core_version_text(&state.core_version),
         )
     };
-    let (user_input, tsa_input, tsa_message, cache_input, cache_message) = extra;
+    let (user_input, tsa_input, tsa_message, cache_input, cache_message, idle_input, idle_message) =
+        extra;
     let theme_items: Vec<ToggleItem> = [
         "settings.themeSystem",
         "settings.themeLight",
@@ -717,6 +780,9 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     let user_focus = user_input.read(cx).focus_handle(cx);
     let user_field =
         TextField::new("settings-user-name", t("settings.userName"), user_input).dark(dark);
+    let idle_focus = idle_input.read(cx).focus_handle(cx);
+    let idle_field =
+        TextField::new("settings-idle", t("settings.idle.label"), idle_input).dark(dark);
     let cache_focus = cache_input.read(cx).focus_handle(cx);
     let cache_field =
         TextField::new("settings-cache", t("settings.cache.label"), cache_input).dark(dark);
@@ -754,6 +820,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     tab_order.push(user_focus);
     tab_order.push(tsa_focus);
     tab_order.push(cache_focus);
+    tab_order.push(idle_focus);
     tab_order.extend(about_handles.iter().cloned());
     let [
         logs_handle,
@@ -801,6 +868,14 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 .text_size(px(chef_theme::shared::TEXT_SM))
                 .text_color(rgba(chef_ui::button::pack(hint_color)))
                 .child(cache_message.unwrap_or_else(|| t("settings.cache.hint"))),
+        )
+        .child(field(t("settings.idle.label").into(), idle_field, dark))
+        .child(
+            div()
+                .mb(px(8.))
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .text_color(rgba(chef_ui::button::pack(hint_color)))
+                .child(idle_message.unwrap_or_else(|| t("settings.idle.hint"))),
         )
         .child(about_section(
             core_text,
@@ -1099,6 +1174,21 @@ mod update_tests {
     }
 
     #[test]
+    fn core_idle_parses_and_falls_back_to_the_default() {
+        assert_eq!(parse_idle_minutes(" 30 "), Ok(30));
+        assert_eq!(parse_idle_minutes("1"), Ok(1));
+        assert_eq!(parse_idle_minutes("240"), Ok(240));
+        for bad in ["", "0", "241", "x", "-1", "2.5"] {
+            assert!(parse_idle_minutes(bad).is_err(), "{bad}");
+        }
+        assert_eq!(core_idle_minutes(&serde_json::json!(45)), 45);
+        assert_eq!(core_idle_minutes(&serde_json::json!(0)), IDLE_DEFAULT);
+        assert_eq!(core_idle_minutes(&serde_json::json!("9")), IDLE_DEFAULT);
+        assert_eq!(core_idle_minutes(&serde_json::Value::Null), IDLE_DEFAULT);
+        assert_eq!(IDLE_DEFAULT * 60, 600);
+    }
+
+    #[test]
     fn cache_keys_exist_in_both_languages() {
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);
@@ -1107,6 +1197,10 @@ mod update_tests {
                 "settings.cache.hint",
                 "settings.cache.saved",
                 "settings.cache.invalid",
+                "settings.idle.label",
+                "settings.idle.hint",
+                "settings.idle.saved",
+                "settings.idle.invalid",
             ] {
                 assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
             }
