@@ -150,7 +150,7 @@ cv.drawString(72, 700, "Library")
 cv.showPage()
 cv.save()
 from PIL import Image
-im = Image.new("RGBA", (300, 120), (255, 255, 255, 0))
+im = Image.new("RGBA", (300, 120), (236, 236, 226, 255))
 for x in range(20, 280):
     im.putpixel((x, 60 + int(20 * ((x % 40) / 40))), (10, 20, 120, 255))
 im.save(sys.argv[2])
@@ -235,6 +235,24 @@ im.save(sys.argv[2])
     Expect 'R6.07 the typed signature image is encrypted on disk and not tiny' ((Test-Path $typedEnc) -and ((Get-Item $typedEnc).Length -gt 500) -and ([System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($typedEnc)[0..5]) -eq 'CHLIB1')) 'bad typed image file'
     Expect 'R6.07 no temporary typed-signature file is left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-typed-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
 
+    # Tách nền và làm sạch: lõi thật xử lý ảnh của mục đang chọn, kết quả thành mục mới.
+    ClickControl 'NamedInteger("lib-row", 0)'
+    Start-Sleep -Milliseconds 300
+    ClickControl 'lib-bg'
+    WaitFor { @((Index).items).Count -eq 3 } 'background-removed item added' 90
+    $bgItem = @((Index).items)[2]
+    Expect 'R6.08 the result is a new item named after the source' ($bgItem.name -like 'Ky A (*)') "item=$($bgItem | ConvertTo-Json -Compress)"
+    Expect 'R6.08 the original item is kept' ((@((Index).items)[0]).name -eq 'Ky A') 'original lost'
+    $bgEnc = Join-Path $libDir "sigimg\$($bgItem.id).enc"
+    $srcEnc = Join-Path $libDir "sigimg\$((@((Index).items)[0]).id).enc"
+    Expect 'R6.08 the result is a different, encrypted image' ((Test-Path $bgEnc) -and ((Get-Item $bgEnc).Length -ne (Get-Item $srcEnc).Length) -and ([System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($bgEnc)[0..5]) -eq 'CHLIB1')) 'result file missing or identical'
+    ClickControl 'NamedInteger("lib-row", 0)'
+    Start-Sleep -Milliseconds 300
+    ClickControl 'lib-clean'
+    WaitFor { @((Index).items).Count -eq 4 } 'cleaned item added' 90
+    Expect 'R6.09 clean-up adds another item' ((@((Index).items)[3]).name -like 'Ky A (*)') 'no cleaned item'
+    Expect 'R6.08 no temporary processing files are left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-lib-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
+
     ClickControl 'lib-lock'
     WaitFor { $null -ne (Ctrl (State) 'lib-password') } 'locked: password field back' 20
     Expect 'R6.10 locking hides the list' ($null -eq (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'rows still visible'
@@ -248,11 +266,11 @@ im.save(sys.argv[2])
     Expect 'R6.10 the right password restores the list' ($null -ne (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'no rows after unlock'
 
     Send "screenshot $(Join-Path $env:TEMP 'chef-siglib.bmp')" | Out-Null
-    foreach ($n in 1..2) {
+    foreach ($n in 1..4) {
         ClickControl 'NamedInteger("lib-row", 0)'
         Start-Sleep -Milliseconds 300
         ClickControl 'lib-delete'
-        WaitFor { @((Index).items).Count -eq (2 - $n) } "deleted item $n" 20
+        WaitFor { @((Index).items).Count -eq (4 - $n) } "deleted item $n" 20
     }
     Expect 'R6.07 delete removes the image file' (-not (Test-Path $enc)) 'enc file left behind'
 }

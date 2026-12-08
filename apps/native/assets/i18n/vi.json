@@ -2744,6 +2744,11 @@
     "proofNotAvailable": "Xem thử bằng lõi chưa có trong bản này."
   },
   "lib": {
+    "processing": "Đang xử lý ảnh…",
+    "removeBg": "Tách nền",
+    "cleanUp": "Làm sạch",
+    "bgSuffix": "tách nền",
+    "cleanSuffix": "làm sạch",
     "typing": "Đang tạo chữ ký từ chữ…",
     "typeCreate": "Tạo từ chữ",
     "typeCancelled": "Đã hủy tạo chữ ký.",

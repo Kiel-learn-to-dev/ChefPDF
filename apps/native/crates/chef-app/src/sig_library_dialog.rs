@@ -56,6 +56,8 @@ pub struct SigLibraryDialog {
     add_focus: FocusHandle,
     rename_focus: FocusHandle,
     delete_focus: FocusHandle,
+    bg_focus: FocusHandle,
+    clean_focus: FocusHandle,
     lock_focus: FocusHandle,
     row_focus: Vec<FocusHandle>,
     return_to: FocusHandle,
@@ -175,6 +177,8 @@ impl SigLibraryDialog {
             add_focus: cx.focus_handle(),
             rename_focus: cx.focus_handle(),
             delete_focus: cx.focus_handle(),
+            bg_focus: cx.focus_handle(),
+            clean_focus: cx.focus_handle(),
             lock_focus: cx.focus_handle(),
             row_focus: (0..MAX_ITEMS).map(|_| cx.focus_handle()).collect(),
             return_to,
@@ -386,6 +390,103 @@ impl SigLibraryDialog {
         cx.notify();
     }
 
+    /// Xử lý ảnh của mục đang chọn bằng lõi (tách nền hoặc làm sạch): giải mã ra file tạm, chạy thao tác,
+    /// rồi niêm phong kết quả thành một mục mới (mục gốc giữ nguyên). File tạm luôn bị xóa.
+    fn process_selected(&mut self, cleanup: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_id() else {
+            return;
+        };
+        if self.runner.running {
+            return;
+        }
+        let png = match self.lib.read(&self.vault, &id) {
+            Ok(b) => b,
+            Err(e) => {
+                self.say(lib_message(&e), true, cx);
+                return;
+            }
+        };
+        let (name, kind) = self
+            .selected
+            .and_then(|i| self.lib.items.get(i))
+            .map(|i| (i.name.clone(), i.kind.clone()))
+            .unwrap_or_default();
+        let stamp = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        );
+        let input = std::env::temp_dir().join(format!("chef-lib-in-{stamp}.png"));
+        let output = std::env::temp_dir().join(format!("chef-lib-out-{stamp}.png"));
+        if let Err(e) = std::fs::write(&input, &png) {
+            self.say(e.to_string(), true, cx);
+            return;
+        }
+        let (in_s, out_s) = (input.display().to_string(), output.display().to_string());
+        let (op, params, suffix) = if cleanup {
+            (
+                "image.cleanup",
+                crate::sig_library_model::cleanup_params(&Default::default(), &in_s, &out_s),
+                t("lib.cleanSuffix"),
+            )
+        } else {
+            (
+                "image.removeBackground",
+                crate::sig_library_model::remove_background_params(
+                    &Default::default(),
+                    &in_s,
+                    &out_s,
+                ),
+                t("lib.bgSuffix"),
+            )
+        };
+        let mut ctx = self.ctx.clone();
+        ctx.session_id = None;
+        ctx.source = None;
+        ctx.guard = None;
+        self.say(t("lib.processing"), false, cx);
+        let kind = KINDS
+            .iter()
+            .copied()
+            .find(|k| *k == kind)
+            .unwrap_or(KINDS[0]);
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            op,
+            params,
+            move |me, outcome, cx| {
+                let result: Result<String, String> = match outcome {
+                    Ok(_) => std::fs::read(&output)
+                        .map_err(|e| e.to_string())
+                        .and_then(|bytes| sig_library::to_png(&bytes))
+                        .and_then(|png| {
+                            let label = format!("{name} ({suffix})");
+                            me.lib
+                                .add(&me.vault, &png, &label, kind, &t("lib.defaultName"))
+                                .map_err(|e| lib_message(&e))
+                        }),
+                    Err(JobFail::Cancelled) => Err(t("lib.typeCancelled")),
+                    Err(JobFail::Failed(message)) => Err(message),
+                };
+                let _ = std::fs::remove_file(&input);
+                let _ = std::fs::remove_file(&output);
+                match result {
+                    Ok(new_id) => {
+                        me.load_thumb(&new_id);
+                        me.selected = me.lib.items.iter().position(|i| i.id == new_id);
+                        me.say(t("lib.added"), false, cx);
+                    }
+                    Err(message) => me.say(message, true, cx),
+                }
+            },
+        );
+    }
+
     fn rename_selected(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected_id() else {
             return;
@@ -505,6 +606,8 @@ impl Render for SigLibraryDialog {
                     entity.clone(),
                 );
                 let type_e = entity.clone();
+                let bg_e = entity.clone();
+                let clean_e = entity.clone();
                 let has_sel = self.selected.is_some();
                 main = main.child(
                     div()
@@ -544,6 +647,26 @@ impl Render for SigLibraryDialog {
                                 }),
                         )
                         .child(
+                            Button::new("lib-bg", self.bg_focus.clone())
+                                .label(t("lib.removeBg"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .disabled(!has_sel || self.runner.running)
+                                .on_click(move |_, _, cx| {
+                                    bg_e.update(cx, |me, cx| me.process_selected(false, cx))
+                                }),
+                        )
+                        .child(
+                            Button::new("lib-clean", self.clean_focus.clone())
+                                .label(t("lib.cleanUp"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .disabled(!has_sel || self.runner.running)
+                                .on_click(move |_, _, cx| {
+                                    clean_e.update(cx, |me, cx| me.process_selected(true, cx))
+                                }),
+                        )
+                        .child(
                             Button::new("lib-lock", self.lock_focus.clone())
                                 .label(t("lib.vault.lock"))
                                 .variant(Variant::Ghost)
@@ -555,6 +678,8 @@ impl Render for SigLibraryDialog {
                 order.push(self.add_focus.clone());
                 order.push(self.rename_focus.clone());
                 order.push(self.delete_focus.clone());
+                order.push(self.bg_focus.clone());
+                order.push(self.clean_focus.clone());
                 order.push(self.lock_focus.clone());
 
                 main = main
@@ -748,6 +873,11 @@ mod tests {
             "lib.renamed",
             "lib.deleted",
             "lib.typing",
+            "lib.processing",
+            "lib.removeBg",
+            "lib.cleanUp",
+            "lib.bgSuffix",
+            "lib.cleanSuffix",
             "lib.typeCreate",
             "lib.typeCancelled",
             "lib.typePlaceholder",

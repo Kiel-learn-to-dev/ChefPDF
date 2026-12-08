@@ -2764,6 +2764,11 @@
     "proofNotAvailable": "The core proof is not available in this version."
   },
   "lib": {
+    "processing": "Processing the image…",
+    "removeBg": "Remove background",
+    "cleanUp": "Clean up",
+    "bgSuffix": "no background",
+    "cleanSuffix": "cleaned",
     "typing": "Creating the signature from text…",
     "typeCreate": "Create from text",
     "typeCancelled": "Signature creation cancelled.",

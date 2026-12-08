@@ -2328,6 +2328,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I20
 - **Ghi chú:** (2026-11-24) `image.removeBackground` (theo màu mực, giấy trắng, tự chọn). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-08, bổ sung) Nút "Tách nền" trong hộp thoại thư viện: giải mã ảnh của mục đang chọn ra file tạm, chạy `image.removeBackground` của lõi thật (tham số mặc định), niêm phong kết quả thành mục mới "<tên> (tách nền)", giữ mục gốc, xóa file tạm. E2E `sig-library` kiểm bằng ảnh giấy xám có nét mực: mục mới có, ảnh mã hóa khác ảnh gốc, không còn file tạm. **Chưa kiểm** trong E2E: độ trong suốt của điểm ảnh kết quả (lõi đã có test riêng), xem trước trên nền caro, thanh chỉnh độ nhạy/màu mực.
 - **Trạng thái:** 🔄
 
 ### R6.09 · Làm sạch và chỉnh ảnh chữ ký · M
@@ -2339,6 +2340,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I21
 - **Ghi chú:** (2026-11-24) `image.cleanup` (bỏ chấm, chỉnh nghiêng, làm đậm nét, lật). **Chưa làm:** xem trước và thanh trượt. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-08, bổ sung) Nút "Làm sạch" trong hộp thoại thư viện chạy `image.cleanup` (mặc định) trên mục đang chọn, kết quả thành mục mới; E2E `sig-library` kiểm mục được thêm. Chưa có thanh trượt, xem trước, đổi màu mực, xoay.
 - **Trạng thái:** 🔄
 
 ### R6.10 · Bảo vệ thư viện chữ ký · M
