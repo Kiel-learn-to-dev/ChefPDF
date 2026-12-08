@@ -497,7 +497,306 @@ impl Render for TrustDialog {
     }
 }
 
-/// Mở panel kiểm tra chữ ký hoặc kho tin cậy; mã khác rơi về hộp thoại schema.
+// ---------------------------------------------------------------------------------------------
+// Kiểm tra chữ ký hàng loạt (R6.29; FEATURES I36)
+// ---------------------------------------------------------------------------------------------
+
+use chef_ui::choice::{ToggleGroup, ToggleItem};
+use chef_ui::form::{CheckState, Checkbox, TextField};
+use chef_ui::text_input::TextInput;
+use gpui::{Entity, Focusable};
+
+use crate::verify_batch_model::{
+    self as vb, Form as BatchForm, Format as BatchFormat, Problem as BatchProblem, Scope,
+    VerifyResult,
+};
+
+/// Kiểm tra cả một thư mục và ghi báo cáo CSV hoặc Excel (`sign.verifyBatch`). Chỉ nguồn thư mục:
+/// danh sách file và gốc tin cậy thêm chưa có giao diện (tham số vẫn đủ trong `verify_batch_model`).
+pub struct VerifyBatchDialog {
+    ctx: ProcessContext,
+    folder: Entity<TextInput>,
+    report: Entity<TextInput>,
+    recursive: bool,
+    format: BatchFormat,
+    result: Option<VerifyResult>,
+    error: Option<String>,
+    recursive_focus: FocusHandle,
+    format_focus: Vec<FocusHandle>,
+    reveal_focus: FocusHandle,
+    return_to: FocusHandle,
+    runner: Runner,
+}
+
+impl EventEmitter<ProcessEvent> for VerifyBatchDialog {}
+
+impl ProcessView for VerifyBatchDialog {
+    fn runner(&self) -> &Runner {
+        &self.runner
+    }
+
+    fn runner_mut(&mut self) -> &mut Runner {
+        &mut self.runner
+    }
+
+    fn context(&self) -> &ProcessContext {
+        &self.ctx
+    }
+}
+
+/// Khóa i18n của thông báo lỗi nhập liệu.
+fn problem_key(problem: BatchProblem) -> &'static str {
+    match problem {
+        BatchProblem::NoInput => "verifyBatch.problem.noInput",
+        BatchProblem::NoReport => "verifyBatch.problem.noReport",
+        BatchProblem::Extension => "verifyBatch.problem.extension",
+    }
+}
+
+/// Khóa i18n của một trạng thái trong phần tóm tắt (trạng thái lạ rơi về "Khác").
+fn status_key(status: &str) -> String {
+    if vb::STATUS_ORDER.contains(&status) {
+        format!("verifyBatch.status.{status}")
+    } else {
+        "verifyBatch.status.other".to_string()
+    }
+}
+
+impl VerifyBatchDialog {
+    fn new(ctx: ProcessContext, return_to: FocusHandle, cx: &mut Context<Self>) -> Self {
+        Self {
+            ctx,
+            folder: cx.new(|cx| TextInput::new(cx, t("verifyBatch.noFolder"))),
+            report: cx.new(|cx| TextInput::new(cx, t("verifyBatch.noReport"))),
+            recursive: true,
+            format: BatchFormat::Csv,
+            result: None,
+            error: None,
+            recursive_focus: cx.focus_handle(),
+            format_focus: (0..2).map(|_| cx.focus_handle()).collect(),
+            reveal_focus: cx.focus_handle(),
+            return_to,
+            runner: Runner::default(),
+        }
+    }
+
+    /// Form đang nhập. Báo cáo để trống thì đặt trong chính thư mục được kiểm tra.
+    fn form(&self, cx: &Context<Self>) -> BatchForm {
+        let folder = self.folder.read(cx).text().trim().to_string();
+        let report = self.report.read(cx).text().trim().to_string();
+        let report_path = if !report.is_empty() {
+            vb::with_format(Some(&report), self.format)
+        } else if !folder.is_empty() {
+            Some(vb::default_report_path(&folder, self.format))
+        } else {
+            None
+        };
+        BatchForm {
+            scope: Scope::Folder,
+            folder: (!folder.is_empty()).then_some(folder),
+            recursive: self.recursive,
+            format: self.format,
+            report_path,
+            ..Default::default()
+        }
+    }
+
+    fn can_run(&self, cx: &Context<Self>) -> bool {
+        !self.runner.running && vb::problem(&self.form(cx)).is_none()
+    }
+
+    fn run(&mut self, cx: &mut Context<Self>) {
+        let form = self.form(cx);
+        if self.runner.running {
+            return;
+        }
+        if let Some(problem) = vb::problem(&form) {
+            self.error = Some(t(problem_key(problem)));
+            cx.notify();
+            return;
+        }
+        self.error = None;
+        self.result = None;
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.verifyBatch",
+            vb::params(&form),
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => match vb::parse_result(&ok.data) {
+                        Some(result) => me.result = Some(result),
+                        None => me.error = Some(t("verifyBatch.badResult")),
+                    },
+                    Err(JobFail::Cancelled) => me.error = Some(t("verifyBatch.cancelled")),
+                    Err(JobFail::Failed(message)) => me.error = Some(message),
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+}
+
+impl Render for VerifyBatchDialog {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = self.ctx.dark;
+        let colors = Colors::of(dark);
+        let entity = cx.entity();
+        let small = chef_theme::shared::TEXT_SM;
+
+        let folder_focus = self.folder.read(cx).focus_handle(cx);
+        let report_focus = self.report.read(cx).focus_handle(cx);
+        let on_recursive = entity.clone();
+        let on_format = entity.clone();
+        let items: Vec<ToggleItem> = [("csv", "CSV"), ("xlsx", "Excel (.xlsx)")]
+            .iter()
+            .enumerate()
+            .map(|(i, (id, label))| {
+                ToggleItem::new(
+                    format!("vbatch-format-{id}"),
+                    self.format_focus[i].clone(),
+                    *label,
+                )
+            })
+            .collect();
+
+        let mut main = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(px(12.))
+            .child(
+                TextField::new(
+                    "vbatch-folder",
+                    t("verifyBatch.scopeFolder"),
+                    self.folder.clone(),
+                )
+                .dark(dark),
+            )
+            .child(
+                Checkbox::new(
+                    "vbatch-recursive",
+                    self.recursive_focus.clone(),
+                    t("verifyBatch.recursive"),
+                    if self.recursive {
+                        CheckState::Checked
+                    } else {
+                        CheckState::Unchecked
+                    },
+                )
+                .dark(dark)
+                .on_change(move |state, _, cx| {
+                    let on = *state == CheckState::Checked;
+                    on_recursive.update(cx, |me, cx| {
+                        me.recursive = on;
+                        cx.notify();
+                    });
+                }),
+            )
+            .child(
+                ToggleGroup::new("vbatch-format", t("verifyBatch.format"), items)
+                    .selected(usize::from(self.format == BatchFormat::Xlsx))
+                    .dark(dark)
+                    .on_change(move |index, _, cx| {
+                        on_format.update(cx, |me, cx| {
+                            me.format = if index == 1 {
+                                BatchFormat::Xlsx
+                            } else {
+                                BatchFormat::Csv
+                            };
+                            cx.notify();
+                        });
+                    }),
+            )
+            .child(
+                TextField::new(
+                    "vbatch-report",
+                    t("verifyBatch.reportPath"),
+                    self.report.clone(),
+                )
+                .dark(dark),
+            );
+
+        if let Some(result) = self.result.clone() {
+            let mut summary = div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .p(px(10.))
+                .border_1()
+                .border_color(rgba(colors.border))
+                .rounded(px(8.))
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(t("verifyBatch.summary")),
+                )
+                .child(div().text_size(px(small)).child(t_with(
+                    "verifyBatch.totals",
+                    &[
+                        ("files", &result.files.to_string()),
+                        ("signatures", &result.signatures.to_string()),
+                    ],
+                )));
+            for (status, count) in &result.by_status {
+                summary = summary.child(
+                    div()
+                        .text_size(px(small))
+                        .child(format!("{}: {count}", t(&status_key(status)))),
+                );
+            }
+            let report_path = result.report_path.clone();
+            summary = summary
+                .child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(result.report_path),
+                )
+                .child(
+                    div().flex().child(
+                        Button::new("vbatch-reveal", self.reveal_focus.clone())
+                            .label(t("verifyBatch.openReport"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, _| {
+                                crate::process::reveal_in_folder(&report_path);
+                            }),
+                    ),
+                );
+            main = main.child(summary);
+        }
+        if let Some(message) = self.error.clone() {
+            main = main.child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.danger))
+                    .child(message),
+            );
+        }
+        let mut order = vec![folder_focus, self.recursive_focus.clone()];
+        order.extend(self.format_focus.iter().cloned());
+        order.push(report_focus);
+        order.push(self.reveal_focus.clone());
+        let dialog = TaskDialog::new("vbatch-dialog", t("verifyBatch.title"), dark)
+            .icon("icons/shield-check.svg")
+            .size(Width::Lg)
+            .return_focus(self.return_to.clone())
+            .description(t("verifyBatch.description"))
+            .child(main)
+            .run_label(t("verifyBatch.run"))
+            .can_run(self.can_run(cx))
+            .tab_order(order);
+        wire(dialog, self, cx, |me, cx| me.run(cx))
+    }
+}
+
+/// Mở panel kiểm tra, kho tin cậy hoặc kiểm tra hàng loạt; mã khác rơi về hộp thoại schema.
 pub fn open(
     kind: Custom,
     ctx: ProcessContext,
@@ -511,6 +810,9 @@ pub fn open(
         }
         Custom::Trust => {
             custom_dialogs::mount(window, cx, |cx| TrustDialog::new(ctx, return_to, cx))
+        }
+        Custom::VerifyBatch => {
+            custom_dialogs::mount(window, cx, |cx| VerifyBatchDialog::new(ctx, return_to, cx))
         }
         _ => None,
     }
@@ -561,5 +863,63 @@ mod tests {
                 .map(|s| icon_glyph(status_style(*s).1))
                 .collect();
         assert_eq!(glyphs.len(), 5);
+    }
+    #[test]
+    fn trust_and_batch_text_keys_exist_in_both_languages() {
+        let mut keys: Vec<String> = [
+            "sig.trust.title",
+            "sig.trust.description",
+            "sig.trust.loading",
+            "sig.trust.empty",
+            "sig.trust.add",
+            "sig.trust.remove",
+            "sig.trust.bundled",
+            "sig.trust.yours",
+            "sig.trust.expiringSoon",
+            "sig.trust.col.expiry",
+            "sig.trust.group.publicCa",
+            "sig.trust.group.govCa",
+            "sig.trust.group.user",
+            "verifyBatch.title",
+            "verifyBatch.description",
+            "verifyBatch.scopeFolder",
+            "verifyBatch.noFolder",
+            "verifyBatch.noReport",
+            "verifyBatch.recursive",
+            "verifyBatch.format",
+            "verifyBatch.reportPath",
+            "verifyBatch.summary",
+            "verifyBatch.totals",
+            "verifyBatch.openReport",
+            "verifyBatch.run",
+            "verifyBatch.badResult",
+            "verifyBatch.cancelled",
+            "verifyBatch.status.other",
+        ]
+        .iter()
+        .map(|k| k.to_string())
+        .collect();
+        for problem in [
+            BatchProblem::NoInput,
+            BatchProblem::NoReport,
+            BatchProblem::Extension,
+        ] {
+            keys.push(problem_key(problem).to_string());
+        }
+        for status in vb::STATUS_ORDER {
+            keys.push(status_key(status));
+        }
+        for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
+            let catalog = chef_ui::i18n::catalog(lang);
+            for key in &keys {
+                assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_batch_status_falls_back_to_other() {
+        assert_eq!(status_key("valid"), "verifyBatch.status.valid");
+        assert_eq!(status_key("weird"), "verifyBatch.status.other");
     }
 }
