@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   E2E cho hộp thoại Cài đặt (TASKS_RUST R2.14, BLUEPRINT_RUST §7.1): Ctrl+, mở hộp thoại, đổi giao
   diện, ngôn ngữ và thư mục lưu mặc định (ghi ngay vào settings.json), Esc đóng; khởi động lại vẫn giữ
@@ -121,6 +121,32 @@ try {
     Expect "Enter in the folder field stores the folder" (State).settings.defaultSaveDir "D:\Out"
     $f = ReadFile
     ExpectTrue "folder is written to settings.json" ($null -ne $f -and $f.defaultSaveDir -eq "D:\Out") "file không có thư mục"
+
+    # R9.01 / R1.33: trần cache đổi ngay, không cần khởi động lại; giá trị sai không ghi
+    Expect "default cache budget is 256 MB" (State).split.sharedCacheBudget (256 * 1024 * 1024)
+    ClickCtrl (Ctrl "settings-cache")
+    Start-Sleep -Milliseconds 300
+    Send "action selectall" | Out-Null
+    Start-Sleep -Milliseconds 200
+    Send "char 128" | Out-Null
+    Start-Sleep -Milliseconds 300
+    ExpectTrue "cache field shows the typed number" ([string](Ctrl "settings-cache").value -eq '128') "value=$((Ctrl 'settings-cache').value)"
+    Key 13
+    Start-Sleep -Milliseconds 400
+    Expect "cache budget changes at once (no restart)" (State).split.sharedCacheBudget (128 * 1024 * 1024)
+    $f = ReadFile
+    ExpectTrue "cache budget is written to settings.json" ($null -ne $f -and [int]$f.cacheBudgetMb -eq 128) "file: $($f.cacheBudgetMb)"
+    ClickCtrl (Ctrl "settings-cache")
+    Start-Sleep -Milliseconds 300
+    Send "action selectall" | Out-Null
+    Start-Sleep -Milliseconds 200
+    Send "char 5" | Out-Null
+    Start-Sleep -Milliseconds 300
+    Key 13
+    Start-Sleep -Milliseconds 400
+    Expect "an out-of-range value keeps the old budget" (State).split.sharedCacheBudget (128 * 1024 * 1024)
+    $f = ReadFile
+    ExpectTrue "an out-of-range value is not written" ($null -ne $f -and [int]$f.cacheBudgetMb -eq 128) "file: $($f.cacheBudgetMb)"
 
     Key 27
     Start-Sleep -Milliseconds 300

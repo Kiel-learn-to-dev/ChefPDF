@@ -1987,6 +1987,12 @@
     "certificatesHint": "Quản lý file .pfx/.p12 đã dùng và token USB, chẩn đoán lỗi token.",
     "signTools": "Công cụ ký số",
     "signToolsHint": "Mẫu chữ ký, thư viện chữ ký và con dấu, kho chứng thư tin cậy.",
+    "cache": {
+      "label": "Bộ nhớ đệm trang (MB)",
+      "hint": "Trần bộ nhớ cho ảnh trang đã vẽ, từ {{min}} đến {{max}} MB. Nhấn Enter để áp dụng ngay.",
+      "saved": "Đã áp dụng trần bộ nhớ đệm.",
+      "invalid": "Nhập số nguyên từ {{min}} đến {{max}} (MB)."
+    },
     "tsa": {
       "label": "Máy chủ TSA (dấu thời gian)",
       "hint": "Tối đa 5 địa chỉ http hoặc https, thử theo thứ tự.",

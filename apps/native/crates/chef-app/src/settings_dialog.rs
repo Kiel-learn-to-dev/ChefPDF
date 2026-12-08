@@ -60,6 +60,10 @@ pub struct SettingsPanel {
     user_input: Entity<TextInput>,
     tsa_input: Entity<TextInput>,
     tsa_message: Option<String>,
+    /// Trần cache bitmap trang, MB (R9.01, R1.33): ô nhập, thông báo; đổi có hiệu lực ngay.
+    cache_input: Entity<TextInput>,
+    cache_message: Option<String>,
+    _cache_subscription: Subscription,
     _user_subscription: Subscription,
     _tsa_subscription: Subscription,
     _subscription: Subscription,
@@ -228,6 +232,16 @@ impl SettingsPanel {
                 }
             },
         );
+        let cache_input = cx.new(|cx| TextInput::new(cx, "256"));
+        let cache_subscription = cx.subscribe(
+            &cache_input,
+            |this: &mut SettingsPanel, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Submit) {
+                    let text = input.read(cx).text().to_string();
+                    this.set_cache_budget(&text, cx);
+                }
+            },
+        );
         SettingsPanel {
             settings,
             read_error,
@@ -250,6 +264,9 @@ impl SettingsPanel {
             user_input,
             tsa_input,
             tsa_message: None,
+            cache_input,
+            cache_message: None,
+            _cache_subscription: cache_subscription,
             _user_subscription: user_subscription,
             _tsa_subscription: tsa_subscription,
             _subscription: subscription,
@@ -378,6 +395,10 @@ impl SettingsPanel {
         self.tsa_input
             .update(cx, |input, cx| input.set_text(&tsa, cx));
         self.tsa_message = None;
+        let cache = self.cache_budget_mb().to_string();
+        self.cache_input
+            .update(cx, |input, cx| input.set_text(&cache, cx));
+        self.cache_message = None;
         self.read_core_version(cx);
         self.return_to = window.focused(cx);
         self.open = true;
@@ -439,6 +460,28 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    /// Trần cache đang lưu, MB; chưa đặt hoặc ngoài khoảng thì là mặc định.
+    pub fn cache_budget_mb(&self) -> u32 {
+        cache_mb_of(&self.value("cacheBudgetMb")).unwrap_or(CACHE_MB_DEFAULT)
+    }
+
+    /// Trần cache theo byte khi người dùng đã đặt; `None` khi dùng mặc định của app.
+    pub fn cache_budget_bytes(&self) -> Option<usize> {
+        cache_mb_of(&self.value("cacheBudgetMb")).map(|mb| mb as usize * 1024 * 1024)
+    }
+
+    /// Đặt trần cache từ ô nhập (Enter): sai thì báo, không ghi; đúng thì ghi và có hiệu lực ngay.
+    fn set_cache_budget(&mut self, text: &str, cx: &mut Context<Self>) {
+        match parse_cache_mb(text) {
+            Ok(mb) => {
+                self.write_key("cacheBudgetMb", serde_json::json!(mb), cx);
+                self.cache_message = Some(t("settings.cache.saved"));
+            }
+            Err(message) => self.cache_message = Some(message),
+        }
+        cx.notify();
+    }
+
     fn write_key(&mut self, key: &'static str, value: serde_json::Value, cx: &mut Context<Self>) {
         if let Some(settings) = self.settings.as_mut() {
             settings.set_value(key, value);
@@ -456,6 +499,33 @@ impl SettingsPanel {
         }
         self.save();
         cx.notify();
+    }
+}
+
+/// Khoảng trần cache cho phép, MB, và giá trị mặc định (khớp `CACHE_BUDGET` 256 MB của viewer).
+pub const CACHE_MB_MIN: u32 = 64;
+pub const CACHE_MB_MAX: u32 = 4096;
+pub const CACHE_MB_DEFAULT: u32 = 256;
+
+/// Trần đã lưu nếu là số nguyên trong khoảng cho phép.
+fn cache_mb_of(value: &serde_json::Value) -> Option<u32> {
+    let n = value.as_u64()?;
+    (u64::from(CACHE_MB_MIN)..=u64::from(CACHE_MB_MAX))
+        .contains(&n)
+        .then_some(n as u32)
+}
+
+/// Đọc ô trần cache (MB). `Err` là thông điệp đã dịch.
+fn parse_cache_mb(text: &str) -> Result<u32, String> {
+    match text.trim().parse::<u32>() {
+        Ok(n) if (CACHE_MB_MIN..=CACHE_MB_MAX).contains(&n) => Ok(n),
+        _ => Err(i18n::t_with(
+            "settings.cache.invalid",
+            &[
+                ("min", &CACHE_MB_MIN.to_string()),
+                ("max", &CACHE_MB_MAX.to_string()),
+            ],
+        )),
     }
 }
 
@@ -591,11 +661,13 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 state.user_input.clone(),
                 state.tsa_input.clone(),
                 state.tsa_message.clone(),
+                state.cache_input.clone(),
+                state.cache_message.clone(),
             ),
             core_version_text(&state.core_version),
         )
     };
-    let (user_input, tsa_input, tsa_message) = extra;
+    let (user_input, tsa_input, tsa_message, cache_input, cache_message) = extra;
     let theme_items: Vec<ToggleItem> = [
         "settings.themeSystem",
         "settings.themeLight",
@@ -645,6 +717,9 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     let user_focus = user_input.read(cx).focus_handle(cx);
     let user_field =
         TextField::new("settings-user-name", t("settings.userName"), user_input).dark(dark);
+    let cache_focus = cache_input.read(cx).focus_handle(cx);
+    let cache_field =
+        TextField::new("settings-cache", t("settings.cache.label"), cache_input).dark(dark);
     let tsa_focus = tsa_input.read(cx).focus_handle(cx);
     let tsa_field = TextField::new("settings-tsa", t("settings.tsa.label"), tsa_input).dark(dark);
 
@@ -678,6 +753,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     tab_order.push(dir_focus);
     tab_order.push(user_focus);
     tab_order.push(tsa_focus);
+    tab_order.push(cache_focus);
     tab_order.extend(about_handles.iter().cloned());
     let [
         logs_handle,
@@ -717,6 +793,14 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 .text_size(px(chef_theme::shared::TEXT_SM))
                 .text_color(rgba(chef_ui::button::pack(hint_color)))
                 .child(tsa_message.unwrap_or_else(|| t("settings.tsa.hint"))),
+        )
+        .child(field(t("settings.cache.label").into(), cache_field, dark))
+        .child(
+            div()
+                .mb(px(8.))
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .text_color(rgba(chef_ui::button::pack(hint_color)))
+                .child(cache_message.unwrap_or_else(|| t("settings.cache.hint"))),
         )
         .child(about_section(
             core_text,
@@ -997,6 +1081,36 @@ mod update_tests {
             update_ui_of(Ok(UpdateStatus::NoReleases)),
             UpdateUi::Done { url: None, .. }
         ));
+    }
+
+    #[test]
+    fn cache_budget_parses_and_rejects_out_of_range() {
+        assert_eq!(parse_cache_mb(" 512 "), Ok(512));
+        assert_eq!(parse_cache_mb("64"), Ok(64));
+        assert_eq!(parse_cache_mb("4096"), Ok(4096));
+        for bad in ["", "63", "4097", "abc", "-5", "1.5", "99999999999"] {
+            assert!(parse_cache_mb(bad).is_err(), "{bad}");
+        }
+        assert_eq!(cache_mb_of(&serde_json::json!(300)), Some(300));
+        assert_eq!(cache_mb_of(&serde_json::json!(10)), None);
+        assert_eq!(cache_mb_of(&serde_json::json!("300")), None);
+        assert_eq!(cache_mb_of(&serde_json::Value::Null), None);
+        assert_eq!(CACHE_MB_DEFAULT as usize * 1024 * 1024, 256 * 1024 * 1024);
+    }
+
+    #[test]
+    fn cache_keys_exist_in_both_languages() {
+        for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
+            let catalog = chef_ui::i18n::catalog(lang);
+            for key in [
+                "settings.cache.label",
+                "settings.cache.hint",
+                "settings.cache.saved",
+                "settings.cache.invalid",
+            ] {
+                assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
+            }
+        }
     }
 
     #[test]

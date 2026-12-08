@@ -2005,6 +2005,12 @@
     "certificatesHint": "Manage the .pfx/.p12 files you used and USB tokens, and diagnose token problems.",
     "signTools": "Signing tools",
     "signToolsHint": "Signature templates, the signature and stamp library, and the trusted certificates.",
+    "cache": {
+      "label": "Page cache (MB)",
+      "hint": "Memory cap for rendered page images, {{min}} to {{max}} MB. Press Enter to apply at once.",
+      "saved": "Page cache cap applied.",
+      "invalid": "Enter a whole number from {{min}} to {{max}} (MB)."
+    },
     "tsa": {
       "label": "Timestamp servers (TSA)",
       "hint": "At most 5 http or https addresses, tried in order.",

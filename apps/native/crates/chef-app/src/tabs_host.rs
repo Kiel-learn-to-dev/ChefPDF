@@ -150,8 +150,25 @@ impl DocumentHost {
         );
         let settings = cx.new(SettingsPanel::new);
         settings.update(cx, |panel, _| panel.set_core(supervisor.clone()));
-        let settings_subscription = cx.observe(&settings, |_, _, cx| cx.notify());
         let shared_cache = viewer::new_shared_cache();
+        // Trần cache bitmap theo cài đặt (R9.01): áp lúc khởi động và mỗi lần cài đặt đổi, không cần khởi
+        // động lại. Chưa đặt thì giữ mặc định của app. Ảnh bị bỏ được giải phóng ở lần vẽ kế tiếp.
+        let apply_cache_budget = {
+            let cache = shared_cache.clone();
+            move |settings: &SettingsPanel| {
+                if let Some(bytes) = settings.cache_budget_bytes() {
+                    let mut cache = viewer::lock_shared_cache(&cache);
+                    if cache.budget() != bytes {
+                        cache.set_budget(bytes);
+                    }
+                }
+            }
+        };
+        apply_cache_budget(settings.read(cx));
+        let settings_subscription = cx.observe(&settings, move |_, settings, cx| {
+            apply_cache_budget(settings.read(cx));
+            cx.notify();
+        });
         let split = SplitState::new();
         let core_events = supervisor
             .as_ref()
