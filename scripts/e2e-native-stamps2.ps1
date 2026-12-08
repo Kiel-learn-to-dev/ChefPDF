@@ -182,7 +182,7 @@ pdf.save(sys.argv[1])
 
     $sizeBefore = Run-Py 'import pikepdf,sys; d=pikepdf.open(sys.argv[1]); print(sum(len(p.Contents.read_bytes()) if not isinstance(p.Contents, pikepdf.Array) else sum(len(c.read_bytes()) for c in p.Contents) for p in d.pages))' @($samplePdf)
     $steps = @(
-        @{ q = 'watermark'; id = 'op-overlay.watermark'; code = 'R5.29'; field = 'schema-OverlayWatermarkParams-text'; value = 'BAN NHAP' }
+        @{ q = 'watermark'; id = 'watermark-dialog'; code = 'R5.29'; field = 'ov-wm-text'; value = 'BAN NHAP' }
     )
     $n = 0
     foreach ($st in $steps) {
