@@ -149,6 +149,8 @@ cv = canvas.Canvas(sys.argv[1], pagesize=(612, 792))
 cv.setFont("Helvetica", 12)
 cv.drawString(72, 700, "Contract to sign")
 cv.showPage()
+cv.drawString(72, 700, "Trang 2")
+cv.showPage()
 cv.save()
 '@
     [void](Run-Py $mkSample @($samplePdf))
@@ -191,8 +193,8 @@ open(sys.argv[1], 'wb').write(data)
 
     WaitFor {
         $s = State
-        return ($null -ne $s.view -and [int]$s.view.pageCount -eq 1)
-    } 'initial 1-page sample.pdf loaded'
+        return ($null -ne $s.view -and [int]$s.view.pageCount -eq 2)
+    } 'initial 2-page sample.pdf loaded'
 
     Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
     $run = Ctrl (State) 'sign-dialog-run'
@@ -220,13 +222,14 @@ open(sys.argv[1], 'wb').write(data)
     $n = Run-Py $verify @($samplePdf)
     Expect 'R6.17 one embedded signature' ($n -eq '1') "count=$n"
 
-    # R6.25: sau khi ký, thao tác làm mất chữ ký bị chặn và báo bằng tiếng Việt
+    # R6.25: sau khi ký, xóa trang bị chặn, báo bằng tiếng Việt, không thêm revision, không mất trang
     $revBefore = Get-CurrentRevisionIndex
-    Send 'action rotatepage' | Out-Null
+    Send 'action deletepages' | Out-Null
     Start-Sleep -Milliseconds 700
     $msg = [string](State).message
-    Expect 'R6.25 a page edit is blocked after signing, in Vietnamese' ($msg -like '*ký số*') "message=$msg"
-    Expect 'R6.25 the blocked edit adds no revision' ((Get-CurrentRevisionIndex) -eq $revBefore) "rev $((Get-CurrentRevisionIndex)) vs $revBefore"
+    Expect 'R6.25 deleting a page is blocked after signing, in Vietnamese' ($msg -like '*ký số*') "message=$msg"
+    Expect 'R6.25 the blocked delete adds no revision' ((Get-CurrentRevisionIndex) -eq $revBefore) "rev $((Get-CurrentRevisionIndex)) vs $revBefore"
+    Expect 'R6.25 the page count stays 2' ([int](State).view.pageCount -eq 2) "pages=$((State).view.pageCount)"
 
     # R6.14: lý do vừa dùng được nhớ và gợi ý lần sau
     $saved = Get-Content -LiteralPath (Join-Path $dataDir 'settings.json') -Raw | ConvertFrom-Json

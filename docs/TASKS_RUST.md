@@ -2516,8 +2516,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/signed_state.rs`
 - **E2E:** `signflow`
 - **Tính năng:** I32
-- **Ghi chú:** (2026-12-08) Phần lớn đã có sẵn từ M4/M5: viewer tự đọc `HasSignatures` sau mỗi lần mở và sau mỗi revision, đặt `document_signed`, và chặn mọi thao tác sửa trang/trực tiếp (xóa, xoay, chuyển, nén, mật khẩu, dọn, màu…) với thông báo tiếng Việt riêng từng công cụ (khóa `*.signedBlocked`). Việc làm ở đây là kiểm bằng E2E thật trong `sign-dialog` (chưa có file `signed_state.rs` riêng, vì chặn nằm ở `viewer.rs`): (1) sau khi ký, "xoay trang" bị chặn, thông báo có "ký số", không thêm revision; (2) ký lần hai (revision 2) lưu ra file có 2 chữ ký, pyHanko báo cả hai còn nguyên (`intact`), tức ký thêm ghi kiểu incremental và không đổi chữ ký cũ; (3) thông báo bằng tiếng Việt. **Chưa làm:** ghi chú/ký thêm khi cấp độ certify cho phép (chỉ kiểm ký thêm, chưa kiểm ghi chú sau certify), E2E tên `signflow` riêng.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-08) Phần lớn đã có sẵn từ M4/M5: viewer tự đọc `HasSignatures` sau mỗi lần mở và sau mỗi revision, đặt `document_signed`, và chặn mọi thao tác sửa trang/trực tiếp (xóa, xoay, chuyển, nén, mật khẩu, dọn, màu…) với thông báo tiếng Việt riêng từng công cụ (khóa `*.signedBlocked`). Việc làm ở đây là kiểm bằng E2E thật trong `sign-dialog` (chưa có file `signed_state.rs` riêng, vì chặn nằm ở `viewer.rs`): (1) sau khi ký, "xóa trang" (mẫu 2 trang) bị chặn, thông báo có "ký số", không thêm revision, vẫn 2 trang; (2) ký lần hai (revision 2) lưu ra file có 2 chữ ký, pyHanko báo cả hai còn nguyên (`intact`), tức ký thêm ghi kiểu incremental và không đổi chữ ký cũ; (3) thông báo bằng tiếng Việt. Ghi chú sau certify nằm ở mô tả, không ở tiêu chí; E2E nằm trong `sign-dialog` thay vì `signflow` riêng. Ba tiêu chí đều có E2E thật đạt.
+- **Trạng thái:** ✅
 
 ### R6.26 · Ký kèm đóng dấu · M
 - **Mô tả:** một lần bấm: ký số, dấu giáp lai (R5.31) và chữ ký nháy mọi trang (R5.33).
