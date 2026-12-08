@@ -65,6 +65,10 @@ pub fn open_images(initial_dir: Option<&Path>) -> Vec<PathBuf> {
 }
 
 #[allow(dead_code)]
+pub fn open_certificate(_initial_dir: Option<&Path>) -> Option<PathBuf> {
+    None
+}
+
 pub fn open_json(_initial_dir: Option<&Path>) -> Option<PathBuf> {
     None
 }

@@ -265,6 +265,47 @@ fn e2e_env_path(name: &str) -> Option<PathBuf> {
     (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
 }
 
+/// Bộ lọc chứng thư (*.cer, *.crt, *.pem, *.der).
+pub fn certificate_filter() -> Vec<u16> {
+    let mut out = Vec::new();
+    for part in [
+        "Chứng thư (*.cer;*.crt;*.pem;*.der)",
+        "*.cer;*.crt;*.pem;*.der",
+        "Tất cả tệp",
+        "*.*",
+    ] {
+        out.extend(part.encode_utf16());
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+/// Mở một file chứng thư (gốc tin cậy). Trả về None khi hủy. Chỉ E2E: `CHEF_E2E_OPEN_CERT`.
+pub fn open_certificate(initial_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = e2e_env_path("CHEF_E2E_OPEN_CERT") {
+        return Some(path);
+    }
+    let mut filter = certificate_filter();
+    let mut file = vec![0u16; 4096];
+    let title = wide("Chọn chứng thư");
+    let dir = initial_dir_wide(initial_dir);
+    let flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    let mut ofn = new_ofn(
+        filter.as_mut_ptr(),
+        file.as_mut_ptr(),
+        file.len() as u32,
+        title.as_ptr(),
+        dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+        std::ptr::null(),
+        flags,
+    );
+    spawn_e2e_closer();
+    // SAFETY: như `open_json`.
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    open_result(ok, &file).into_iter().next()
+}
+
 /// Mở một file JSON (quy trình). Trả về None khi hủy.
 pub fn open_json(initial_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = e2e_env_path("CHEF_E2E_OPEN_JSON") {

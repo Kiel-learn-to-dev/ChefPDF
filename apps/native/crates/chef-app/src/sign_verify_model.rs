@@ -328,6 +328,57 @@ pub fn expires_within(not_after_secs: i64, days: i64, now_secs: i64) -> bool {
     not_after_secs - now_secs <= days * 86_400
 }
 
+/// Số ngày còn lại tới hạn thì báo "sắp hết hạn" ở kho tin cậy.
+pub const TRUST_EXPIRY_DAYS: i64 = 90;
+
+/// Một dòng của kho tin cậy để hiển thị.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustRow {
+    pub entry: TrustEntry,
+    pub fingerprint: String,
+    pub expiring: bool,
+}
+
+/// Đọc `sign.trustList`: bỏ dòng thiếu dấu vân tay, sắp theo `sort_trust`, đánh dấu sắp hết hạn.
+pub fn parse_trust(data: &Value, now_secs: i64) -> Vec<TrustRow> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+    let mut rows: Vec<TrustRow> = data
+        .get("certificates")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|v| {
+                    let fingerprint = s(v, "fingerprintSha256").filter(|f| !f.is_empty())?;
+                    let not_after = s(v, "notAfter").unwrap_or_default();
+                    let expiring = crate::cert_model::parse_iso(&not_after)
+                        .is_some_and(|t| expires_within(t, TRUST_EXPIRY_DAYS, now_secs));
+                    Some(TrustRow {
+                        entry: TrustEntry {
+                            group: TrustGroup::parse(&s(v, "group").unwrap_or_default())
+                                .unwrap_or(TrustGroup::User),
+                            user_added: s(v, "source").as_deref() == Some("user"),
+                            subject: crate::cert_model::common_name(
+                                &s(v, "subject").unwrap_or_default(),
+                            ),
+                            not_after,
+                        },
+                        fingerprint,
+                        expiring,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let order = sort_trust(&rows.iter().map(|r| r.entry.clone()).collect::<Vec<_>>());
+    rows.sort_by_key(|r| {
+        order
+            .iter()
+            .position(|e| *e == r.entry)
+            .unwrap_or(usize::MAX)
+    });
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +512,27 @@ mod tests {
         assert!(expires_within(1_000_000 + 29 * 86_400, 30, 1_000_000));
         assert!(!expires_within(1_000_000 + 31 * 86_400, 30, 1_000_000));
         assert!(expires_within(10, 30, 1_000_000));
+    }
+    #[test]
+    fn trust_rows_are_parsed_sorted_and_flag_expiry() {
+        use serde_json::json;
+        let now = crate::cert_model::parse_iso("2026-12-08T00:00:00+00:00").unwrap();
+        let data = json!({"certificates":[
+            {"subject":"CN=Của tôi","notAfter":"2030-01-01T00:00:00+00:00","fingerprintSha256":"AA","source":"user","group":"user"},
+            {"subject":"CN=Root B","notAfter":"2027-01-01T00:00:00+00:00","fingerprintSha256":"BB","source":"bundled","group":"vn-gov-ca"},
+            {"subject":"CN=Root A","notAfter":"2040-01-01T00:00:00+00:00","fingerprintSha256":"CC","source":"bundled","group":"vn-public-ca"},
+            {"subject":"CN=Thiếu vân tay","notAfter":"2040-01-01T00:00:00+00:00","source":"bundled","group":"vn-public-ca"}
+        ]});
+        let rows = parse_trust(&data, now);
+        let names: Vec<&str> = rows.iter().map(|r| r.entry.subject.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Root A", "Root B", "Của tôi"],
+            "đóng gói trước, rồi của bạn"
+        );
+        assert!(!rows[0].expiring && rows[1].expiring && !rows[2].expiring);
+        assert!(!can_remove(&rows[0].entry) && can_remove(&rows[2].entry));
+        assert_eq!(rows[2].fingerprint, "AA");
+        assert!(parse_trust(&json!({}), now).is_empty());
     }
 }

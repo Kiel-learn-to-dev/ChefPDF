@@ -20,7 +20,8 @@ use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
 };
 use crate::sign_verify_model::{
-    Icon, Lang, SigItem, Tone, parse_items, signer_of, sort_by_severity, status_style, summary_of,
+    Icon, Lang, SigItem, Tone, TrustRow, can_remove, parse_items, parse_trust, signer_of,
+    sort_by_severity, status_style, summary_of,
 };
 use crate::viewer::Viewer;
 
@@ -240,7 +241,263 @@ impl Render for VerifyDialog {
     }
 }
 
-/// Mở panel kiểm tra chữ ký. Chỉ `Custom::VerifyPanel` do module này xử lý.
+// ---------------------------------------------------------------------------------------------
+// Kho chứng thư tin cậy (R6.28; FEATURES I35)
+// ---------------------------------------------------------------------------------------------
+
+/// Hộp thoại kho tin cậy: liệt kê gốc đóng gói và chứng thư của bạn, thêm từ file, xóa của bạn.
+pub struct TrustDialog {
+    ctx: ProcessContext,
+    /// None: đang đọc lần đầu.
+    rows: Option<Vec<TrustRow>>,
+    error: Option<String>,
+    need_scan: bool,
+    add_focus: FocusHandle,
+    /// Một nút Xóa cho mỗi dòng (chỉ dòng của bạn bật).
+    remove_focus: Vec<FocusHandle>,
+    return_to: FocusHandle,
+    runner: Runner,
+}
+
+impl EventEmitter<ProcessEvent> for TrustDialog {}
+
+impl ProcessView for TrustDialog {
+    fn runner(&self) -> &Runner {
+        &self.runner
+    }
+
+    fn runner_mut(&mut self) -> &mut Runner {
+        &mut self.runner
+    }
+
+    fn context(&self) -> &ProcessContext {
+        &self.ctx
+    }
+}
+
+impl TrustDialog {
+    fn new(ctx: ProcessContext, return_to: FocusHandle, cx: &mut Context<Self>) -> Self {
+        Self {
+            ctx,
+            rows: None,
+            error: None,
+            need_scan: true,
+            add_focus: cx.focus_handle(),
+            remove_focus: Vec::new(),
+            return_to,
+            runner: Runner::default(),
+        }
+    }
+
+    fn apply_rows(&mut self, mut rows: Vec<TrustRow>, cx: &mut Context<Self>) {
+        // Chứng thư của bạn lên đầu: đó là những dòng có thao tác, không bị đẩy xuống sau danh sách gốc dài.
+        rows.sort_by_key(|r| !r.entry.user_added);
+        self.remove_focus = rows.iter().map(|_| cx.focus_handle()).collect();
+        self.rows = Some(rows);
+    }
+
+    /// Chạy một op của kho tin cậy; xong thì đọc lại danh sách (kể cả khi lỗi, để thấy trạng thái thật).
+    fn run_op(&mut self, op: &'static str, params: serde_json::Value, cx: &mut Context<Self>) {
+        if self.runner.running {
+            return;
+        }
+        self.error = None;
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            op,
+            params,
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(_) => {}
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(message)) => me.error = Some(message),
+                }
+                me.need_scan = true;
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn scan(&mut self, cx: &mut Context<Self>) {
+        if self.runner.running {
+            return;
+        }
+        let keep_error = self.error.clone();
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.trustList",
+            json!({}),
+            move |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0);
+                        me.apply_rows(parse_trust(&ok.data, now), cx);
+                        me.error = keep_error;
+                    }
+                    Err(JobFail::Cancelled) => me.apply_rows(Vec::new(), cx),
+                    Err(JobFail::Failed(message)) => {
+                        me.apply_rows(Vec::new(), cx);
+                        me.error = Some(message);
+                    }
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn add(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = crate::dialogs::open_certificate(self.ctx.initial_dir.as_deref()) else {
+            return;
+        };
+        self.run_op(
+            "sign.trustAdd",
+            json!({"path": path.display().to_string(), "group": "user"}),
+            cx,
+        );
+    }
+
+    fn remove(&mut self, fingerprint: &str, cx: &mut Context<Self>) {
+        self.run_op(
+            "sign.trustRemove",
+            json!({"fingerprintSha256": fingerprint}),
+            cx,
+        );
+    }
+}
+
+impl Render for TrustDialog {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.need_scan && !self.runner.running {
+            self.need_scan = false;
+            self.scan(cx);
+        }
+        let dark = self.ctx.dark;
+        let colors = Colors::of(dark);
+        let entity = cx.entity();
+        let small = chef_theme::shared::TEXT_SM;
+
+        let mut main = div().flex().flex_col().w_full().gap(px(8.));
+        match &self.rows {
+            None => {
+                main = main.child(div().text_size(px(small)).child(t("sig.trust.loading")));
+            }
+            Some(rows) if rows.is_empty() => {
+                main = main.child(div().text_size(px(small)).child(t("sig.trust.empty")));
+            }
+            Some(rows) => {
+                for (index, row) in rows.iter().enumerate() {
+                    let owner = if row.entry.user_added {
+                        t("sig.trust.yours")
+                    } else {
+                        t("sig.trust.bundled")
+                    };
+                    let mut meta = format!(
+                        "{} · {} · {}: {}",
+                        t(row.entry.group.label_key()),
+                        owner,
+                        t("sig.trust.col.expiry"),
+                        crate::cert_model::format_date(&row.entry.not_after, 0)
+                    );
+                    if row.expiring {
+                        meta = format!("! {meta} · {}", t("sig.trust.expiringSoon"));
+                    }
+                    let mut line = div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.))
+                        .p(px(8.))
+                        .border_1()
+                        .border_color(rgba(colors.border))
+                        .rounded(px(8.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .child(row.entry.subject.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(small))
+                                        .text_color(rgba(colors.muted))
+                                        .child(meta),
+                                ),
+                        );
+                    if can_remove(&row.entry)
+                        && let Some(focus) = self.remove_focus.get(index).cloned()
+                    {
+                        let on = entity.clone();
+                        let fingerprint = row.fingerprint.clone();
+                        line = line.child(
+                            Button::new(format!("trust-remove-{index}"), focus)
+                                .label(t("sig.trust.remove"))
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .disabled(self.runner.running)
+                                .on_click(move |_, _, cx| {
+                                    on.update(cx, |me, cx| me.remove(&fingerprint, cx));
+                                }),
+                        );
+                    }
+                    main = main.child(line);
+                }
+            }
+        }
+        if let Some(message) = self.error.clone() {
+            main = main.child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.danger))
+                    .child(message),
+            );
+        }
+        let on_add = entity;
+        main = main.child(
+            div().flex().child(
+                Button::new("trust-add", self.add_focus.clone())
+                    .label(t("sig.trust.add"))
+                    .size(Size::Sm)
+                    .dark(dark)
+                    .disabled(self.runner.running)
+                    .on_click(move |_, _, cx| {
+                        on_add.update(cx, |me, cx| me.add(cx));
+                    }),
+            ),
+        );
+        let mut order = vec![self.add_focus.clone()];
+        order.extend(self.remove_focus.iter().cloned());
+        let dialog = TaskDialog::new("trust-dialog", t("sig.trust.title"), dark)
+            .icon("icons/shield-check.svg")
+            .size(Width::Lg)
+            .return_focus(self.return_to.clone())
+            .description(t("sig.trust.description"))
+            .child(main)
+            .run_label(t("sig.trust.add"))
+            .can_run(!self.runner.running)
+            .tab_order(order);
+        wire(dialog, self, cx, |me, cx| me.add(cx))
+    }
+}
+
+/// Mở panel kiểm tra chữ ký hoặc kho tin cậy; mã khác rơi về hộp thoại schema.
 pub fn open(
     kind: Custom,
     ctx: ProcessContext,
@@ -248,10 +505,15 @@ pub fn open(
     window: &mut Window,
     cx: &mut Context<Viewer>,
 ) -> Option<(AnyView, Subscription)> {
-    if kind != Custom::VerifyPanel {
-        return None;
+    match kind {
+        Custom::VerifyPanel => {
+            custom_dialogs::mount(window, cx, |cx| VerifyDialog::new(ctx, return_to, cx))
+        }
+        Custom::Trust => {
+            custom_dialogs::mount(window, cx, |cx| TrustDialog::new(ctx, return_to, cx))
+        }
+        _ => None,
     }
-    custom_dialogs::mount(window, cx, |cx| VerifyDialog::new(ctx, return_to, cx))
 }
 
 #[cfg(test)]

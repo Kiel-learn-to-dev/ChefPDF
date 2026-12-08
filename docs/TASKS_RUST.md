@@ -54,7 +54,8 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 5. **MAN-5:** xem ảnh ui-audit và thư viện hộp thoại (`D:\ChefPDF-visual-captures\R5.gallery`) cho các task 🔄 chỉ còn thiếu duyệt hình.
 6. **R9.02:** mục Giới thiệu trong Cài đặt: "Đăng ký Mở bằng", chuột phải PDF, đặt mặc định, gỡ đăng ký.
 7. **R9.04:** bộ cài NSIS chưa có; cài và gỡ thử khi có.
-8. **MAN-6 (R9.12), R9.14–R9.16:** dùng hằng ngày một tuần, quyết định và gỡ Electron. **Không làm khi chưa có xác nhận của chủ dự án.**
+8. **R6.28 (dữ liệu):** cung cấp hoặc xác minh file chứng thư gốc NEAC và Ban Cơ yếu Chính phủ để nạp sẵn vào `core/chef_core/resources/certs/` (hiện chỉ có README).
+9. **MAN-6 (R9.12), R9.14–R9.16:** dùng hằng ngày một tuần, quyết định và gỡ Electron. **Không làm khi chưa có xác nhận của chủ dự án.**
 
 **Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.14, R6.16, R6.20, R6.23, R6.25; R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
 
@@ -2541,6 +2542,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I35
 - **Ghi chú:** (2026-11-24) `sign.trustList`, `sign.trustAdd`, `sign.trustRemove` (nhóm CA công cộng/chính phủ/người dùng). Chỉ kiểm dạng tham số cho add/remove (cần chứng thư). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-08) `verify_dialogs.rs` (`TrustDialog`): hộp thoại viết tay thay hộp thoại schema của `sign.trustList/Add/Remove`; liệt kê (chứng thư của bạn lên đầu, nhóm, "Có sẵn"/"Của bạn", cảnh báo "!" sắp hết hạn ≤ 90 ngày), thêm từ file chứng thư (`dialogs::open_certificate`, lọc .cer/.crt/.pem/.der), xóa chứng thư của bạn; gốc có sẵn không có nút Xóa. `parse_trust` có test. E2E `scripts/e2e-native-trust-dialog.ps1` 3/3 PASS với lõi thật (tạo gốc thử, thêm, xóa; dùng userData tạm). **Phát hiện:** `core/chef_core/resources/certs/` chỉ có README, **chưa nạp sẵn hai hệ Root CA Việt Nam** (NEAC, Ban Cơ yếu) nên tiêu chí 1 chưa đạt; cần file chứng thư gốc chính thức do chủ dự án cung cấp hoặc xác minh tải từ nguồn chính thức (không tự tải và tin vào file chưa kiểm). **Chưa làm:** tiêu chí 3 (báo "không tin cậy" cho chứng thư ngoài kho) qua E2E, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.29 · Kiểm tra chữ ký hàng loạt · M
