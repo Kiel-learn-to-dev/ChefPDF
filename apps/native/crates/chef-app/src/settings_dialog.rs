@@ -53,6 +53,8 @@ pub struct SettingsPanel {
     /// Lõi xử lý để đọc phiên bản (`system.ping`, R9.06); đặt bởi cửa sổ chính.
     core: Option<std::sync::Arc<std::sync::Mutex<chef_rpc::supervisor::Supervisor>>>,
     core_version: CoreVersion,
+    /// Ghi chú di chuyển từ Electron (R9.09): có `secrets.json` thì phải nhập lại mật khẩu PFX.
+    migration_note: Option<String>,
     /// Phần tử có tiêu điểm lúc mở hộp thoại; tiêu điểm trả về đó khi đóng.
     return_to: Option<FocusHandle>,
     dir_input: Entity<TextInput>,
@@ -124,6 +126,20 @@ pub fn core_version_of(reply: &serde_json::Value) -> Option<CoreVersion> {
         version: field("version")?,
         python: field("python")?,
     })
+}
+
+/// Gợi ý có khoảng giá trị `{{min}}`–`{{max}}` điền sẵn.
+fn range_hint(key: &str, min: u32, max: u32) -> String {
+    i18n::t_with(key, &[("min", &min.to_string()), ("max", &max.to_string())])
+}
+
+/// Ghi chú cho người dùng từ báo cáo di chuyển; `None` khi không có gì cần nói.
+fn migration_text(report: &crate::migrate::MigrationReport) -> Option<String> {
+    report
+        .notice()
+        .map(|crate::migrate::MigrationNotice::SecretsReenter| {
+            t("about.migrationSecrets").to_string()
+        })
 }
 
 /// Dòng hiển thị của phiên bản lõi.
@@ -272,6 +288,7 @@ impl SettingsPanel {
             update: UpdateUi::Idle,
             core: None,
             core_version: CoreVersion::Unknown,
+            migration_note: None,
             update_handles: [cx.focus_handle(), cx.focus_handle()],
             return_to: None,
             dir_input,
@@ -420,6 +437,7 @@ impl SettingsPanel {
         self.idle_input
             .update(cx, |input, cx| input.set_text(&idle, cx));
         self.idle_message = None;
+        self.migration_note = migration_text(&crate::migrate::inspect(&settings::user_data_dir()));
         self.read_core_version(cx);
         self.return_to = window.focused(cx);
         self.open = true;
@@ -702,6 +720,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         update,
         extra,
         core_text,
+        migration_note,
     ) = {
         let state = panel.read(cx);
         if !state.open {
@@ -735,6 +754,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 state.idle_message.clone(),
             ),
             core_version_text(&state.core_version),
+            state.migration_note.clone(),
         )
     };
     let (user_input, tsa_input, tsa_message, cache_input, cache_message, idle_input, idle_message) =
@@ -840,6 +860,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         release_handle,
     ] = about_handles;
     let mut dialog = Dialog::new("settings", t("settings.title"), Width::Md, dark)
+        .scrollable(true)
         .close("settings-close", close_handle.clone(), t("common.close"))
         .tab_order(tab_order)
         .on_dismiss(move |window, cx| {
@@ -875,7 +896,9 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 .mb(px(8.))
                 .text_size(px(chef_theme::shared::TEXT_SM))
                 .text_color(rgba(chef_ui::button::pack(hint_color)))
-                .child(cache_message.unwrap_or_else(|| t("settings.cache.hint"))),
+                .child(cache_message.unwrap_or_else(|| {
+                    range_hint("settings.cache.hint", CACHE_MB_MIN, CACHE_MB_MAX)
+                })),
         )
         .child(field(t("settings.idle.label").into(), idle_field, dark))
         .child(
@@ -883,10 +906,14 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 .mb(px(8.))
                 .text_size(px(chef_theme::shared::TEXT_SM))
                 .text_color(rgba(chef_ui::button::pack(hint_color)))
-                .child(idle_message.unwrap_or_else(|| t("settings.idle.hint"))),
+                .child(
+                    idle_message
+                        .unwrap_or_else(|| range_hint("settings.idle.hint", IDLE_MIN, IDLE_MAX)),
+                ),
         )
         .child(about_section(
             core_text,
+            migration_note,
             logs_handle,
             data_handle,
             [reg_handle, unreg_handle, default_handle],
@@ -933,6 +960,7 @@ fn open_folder(path: &Path) {
 /// Mục Giới thiệu (R9.06): phiên bản, môi trường, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục.
 fn about_section(
     core_text: String,
+    migration_note: Option<String>,
     logs: FocusHandle,
     data: FocusHandle,
     assoc: [FocusHandle; 3],
@@ -1000,6 +1028,15 @@ fn about_section(
             t("about.licences").to_string(),
             t("about.licencesValue").to_string(),
         ))
+        .when_some(migration_note, |d, note| {
+            d.child(
+                div()
+                    .id("about-migration-note")
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .text_color(rgba(chef_ui::button::pack(text)))
+                    .child(note),
+            )
+        })
         .child(
             div()
                 .text_size(px(chef_theme::shared::TEXT_SM))
@@ -1167,6 +1204,29 @@ mod update_tests {
     }
 
     #[test]
+    fn range_hints_fill_their_placeholders() {
+        for key in ["settings.cache.hint", "settings.idle.hint"] {
+            let text = range_hint(key, 3, 99);
+            assert!(!text.contains("{{"), "{key}: {text}");
+            assert!(text.contains('3') && text.contains("99"), "{key}: {text}");
+        }
+    }
+
+    #[test]
+    fn migration_note_only_when_secrets_need_reentry() {
+        let mut report = crate::migrate::MigrationReport {
+            has_settings: true,
+            has_unclosed_sessions: false,
+            has_library: true,
+            needs_secret_reentry: false,
+        };
+        assert_eq!(migration_text(&report), None);
+        report.needs_secret_reentry = true;
+        let text = migration_text(&report).expect("có ghi chú");
+        assert!(text.contains("PFX"), "{text}");
+    }
+
+    #[test]
     fn cache_budget_parses_and_rejects_out_of_range() {
         assert_eq!(parse_cache_mb(" 512 "), Ok(512));
         assert_eq!(parse_cache_mb("64"), Ok(64));
@@ -1209,6 +1269,7 @@ mod update_tests {
                 "settings.idle.hint",
                 "settings.idle.saved",
                 "settings.idle.invalid",
+                "about.migrationSecrets",
             ] {
                 assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
             }

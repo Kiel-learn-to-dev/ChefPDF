@@ -4874,6 +4874,7 @@
     "core": "PDF core",
     "coreValue": "Version {{version}} (Python {{python}})",
     "coreError": "The core version could not be read.",
+    "migrationSecrets": "Data from the Electron version is in use. PFX passwords and the signature-library key are encrypted separately, so enter them again once.",
     "coreLoading": "Reading…",
     "runtime": "Runtime",
     "runtimeValue": "Electron {{electron}} · Chrome {{chrome}} · Node {{node}}",

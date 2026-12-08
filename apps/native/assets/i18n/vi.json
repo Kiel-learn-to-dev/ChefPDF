@@ -4854,6 +4854,7 @@
     "core": "Lõi xử lý PDF",
     "coreValue": "Phiên bản {{version}} (Python {{python}})",
     "coreError": "Không đọc được phiên bản lõi.",
+    "migrationSecrets": "Dữ liệu từ bản Electron đã dùng được. Mật khẩu file PFX và khóa thư viện chữ ký được mã hóa riêng nên cần nhập lại một lần.",
     "coreLoading": "Đang đọc…",
     "runtime": "Môi trường",
     "runtimeValue": "Electron {{electron}} · Chrome {{chrome}} · Node {{node}}",

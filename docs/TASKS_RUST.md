@@ -3047,7 +3047,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/about.rs`
 - **E2E:** `about-menu`
 - **Tính năng:** —
-- **Ghi chú:** (2026-12-08) Làm thành mục "Giới thiệu" cuối hộp thoại Cài đặt (không phải tab riêng): phiên bản app (`CARGO_PKG_VERSION` = 1.4.0), môi trường Rust/GPUI/PDFium, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục nhật ký và dữ liệu. (2026-12-08, bổ sung) Phiên bản lõi: mục Giới thiệu gọi `system.ping` một lần mỗi lần mở Cài đặt (luồng nền, qua lõi đang chạy), hiện "Phiên bản X (Python Y)"; chưa đọc được thì báo "Không đọc được phiên bản lõi". Kiểm bằng ảnh chụp: lõi trả 1.3.0, Python 3.14.3 (số của lõi nằm riêng với số của app 1.4.0). 1 test thuần đọc kết quả `system.ping`. **Chưa làm:** tab riêng theo D68, E2E `about-menu`, ảnh ui-audit.
+- **Ghi chú:** (2026-12-08) Làm thành mục "Giới thiệu" cuối hộp thoại Cài đặt (không phải tab riêng): phiên bản app (`CARGO_PKG_VERSION` = 1.4.0), môi trường Rust/GPUI/PDFium, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục nhật ký và dữ liệu. (2026-12-08, bổ sung) Phiên bản lõi: mục Giới thiệu gọi `system.ping` một lần mỗi lần mở Cài đặt (luồng nền, qua lõi đang chạy), hiện "Phiên bản X (Python Y)"; chưa đọc được thì báo "Không đọc được phiên bản lõi". Kiểm bằng ảnh chụp: lõi trả 1.3.0, Python 3.14.3 (số của lõi nằm riêng với số của app 1.4.0). 1 test thuần đọc kết quả `system.ping`. (2026-12-08, sửa lỗi) Hộp thoại Cài đặt trước đây không cuộn: khi thêm ô mới thì phần Giới thiệu và các nút bị tràn ra ngoài khung và nút "Đóng" đè lên chữ; nay thân hộp thoại cuộn được (`scrollable`), kiểm bằng ảnh chụp. Hai gợi ý "Bộ nhớ đệm", "Tự tắt lõi" từng hiện nguyên `{{min}}`, đã điền số và có test. Mục Giới thiệu còn hiện ghi chú di chuyển từ Electron khi có `secrets.json` (R9.09). **Chưa làm:** tab riêng theo D68, E2E `about-menu`, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R9.07 · Không có thanh menu, giữ phím tắt · XS
@@ -3078,7 +3078,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R2.14, R3.13, R6.02
 - **File:** `apps/native/crates/chef-app/src/migrate.rs`
 - **Tính năng:** A4
-- **Ghi chú:** (2026-11-24, phiên cloud) Có `chef-app/src/migrate.rs`: `inspect(userData)` trả `MigrationReport` (settings, phiên chưa đóng, library, `secrets.json`); `secrets.json` chỉ kiểm bằng `metadata`, không bao giờ mở (tiêu chí 3, có test). Còn: nối thông báo vào giao diện lần đầu, chuỗi i18n, và kiểm với userData thật của Electron trên Windows (tiêu chí 1–2).
+- **Ghi chú:** (2026-11-24, phiên cloud) Có `chef-app/src/migrate.rs`: `inspect(userData)` trả `MigrationReport` (settings, phiên chưa đóng, library, `secrets.json`); `secrets.json` chỉ kiểm bằng `metadata`, không bao giờ mở (tiêu chí 3, có test). (2026-12-08) Đã nối vào giao diện: mục Giới thiệu trong Cài đặt hiện ghi chú "Dữ liệu từ bản Electron đã dùng được; mật khẩu PFX và khóa thư viện chữ ký cần nhập lại một lần" khi `secrets.json` tồn tại (chuỗi vi/en, 1 test, kiểm bằng ảnh chụp với `secrets.json` giả). Còn: kiểm với userData thật của Electron trên Windows (tiêu chí 1–2).
 - **Trạng thái:** 🔄
 
 ### R9.10 · Nhật ký có trần và thư mục dữ liệu · S
