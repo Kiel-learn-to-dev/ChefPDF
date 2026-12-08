@@ -149,6 +149,7 @@ impl DocumentHost {
             },
         );
         let settings = cx.new(SettingsPanel::new);
+        settings.update(cx, |panel, _| panel.set_core(supervisor.clone()));
         let settings_subscription = cx.observe(&settings, |_, _, cx| cx.notify());
         let shared_cache = viewer::new_shared_cache();
         let split = SplitState::new();

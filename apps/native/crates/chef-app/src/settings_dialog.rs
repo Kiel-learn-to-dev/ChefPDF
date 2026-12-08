@@ -50,6 +50,9 @@ pub struct SettingsPanel {
     /// Kiểm tra bản mới thủ công (R9.08): trạng thái và hai nút (kiểm tra, mở trang tải).
     update: UpdateUi,
     update_handles: [FocusHandle; 2],
+    /// Lõi xử lý để đọc phiên bản (`system.ping`, R9.06); đặt bởi cửa sổ chính.
+    core: Option<std::sync::Arc<std::sync::Mutex<chef_rpc::supervisor::Supervisor>>>,
+    core_version: CoreVersion,
     /// Phần tử có tiêu điểm lúc mở hộp thoại; tiêu điểm trả về đó khi đóng.
     return_to: Option<FocusHandle>,
     dir_input: Entity<TextInput>,
@@ -97,7 +100,68 @@ fn update_ui_of(result: Result<crate::update_check::UpdateStatus, String>) -> Up
     }
 }
 
+/// Phiên bản lõi hiện trong mục Giới thiệu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreVersion {
+    Unknown,
+    Loading,
+    Known { version: String, python: String },
+    Failed,
+}
+
+/// Đọc kết quả `system.ping` (`{"version", "python"}`); thiếu trường thì `None`.
+pub fn core_version_of(reply: &serde_json::Value) -> Option<CoreVersion> {
+    let field = |k: &str| reply.get(k)?.as_str().map(str::to_string);
+    Some(CoreVersion::Known {
+        version: field("version")?,
+        python: field("python")?,
+    })
+}
+
+/// Dòng hiển thị của phiên bản lõi.
+fn core_version_text(v: &CoreVersion) -> String {
+    match v {
+        CoreVersion::Unknown | CoreVersion::Loading => t("about.coreLoading").to_string(),
+        CoreVersion::Known { version, python } => i18n::t_with(
+            "about.coreValue",
+            &[("version", version.as_str()), ("python", python.as_str())],
+        ),
+        CoreVersion::Failed => t("about.coreError").to_string(),
+    }
+}
+
 impl SettingsPanel {
+    /// Cửa sổ chính trao lõi cho Cài đặt để đọc phiên bản.
+    pub fn set_core(
+        &mut self,
+        core: Option<std::sync::Arc<std::sync::Mutex<chef_rpc::supervisor::Supervisor>>>,
+    ) {
+        self.core = core;
+    }
+
+    /// Hỏi lõi `system.ping` trong luồng nền (một lần mỗi lần mở Cài đặt).
+    fn read_core_version(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else {
+            self.core_version = CoreVersion::Failed;
+            return;
+        };
+        self.core_version = CoreVersion::Loading;
+        let task = cx.background_executor().spawn(async move {
+            core.lock()
+                .ok()
+                .and_then(|sup| sup.request("system.ping", &serde_json::json!({})).ok())
+                .and_then(|reply| core_version_of(&reply))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.core_version = result.unwrap_or(CoreVersion::Failed);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Kiểm tra bản mới trong luồng nền; không tự tải hay cập nhật (D36).
     pub fn check_update(&mut self, cx: &mut Context<Self>) {
         if self.update == UpdateUi::Checking {
@@ -178,6 +242,8 @@ impl SettingsPanel {
             open_data_handle: cx.focus_handle(),
             assoc_handles: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             update: UpdateUi::Idle,
+            core: None,
+            core_version: CoreVersion::Unknown,
             update_handles: [cx.focus_handle(), cx.focus_handle()],
             return_to: None,
             dir_input,
@@ -312,6 +378,7 @@ impl SettingsPanel {
         self.tsa_input
             .update(cx, |input, cx| input.set_text(&tsa, cx));
         self.tsa_message = None;
+        self.read_core_version(cx);
         self.return_to = window.focused(cx);
         self.open = true;
         window.focus(&self.theme_handles[theme_index(self.theme)], cx);
@@ -496,6 +563,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         about_handles,
         update,
         extra,
+        core_text,
     ) = {
         let state = panel.read(cx);
         if !state.open {
@@ -524,6 +592,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 state.tsa_input.clone(),
                 state.tsa_message.clone(),
             ),
+            core_version_text(&state.core_version),
         )
     };
     let (user_input, tsa_input, tsa_message) = extra;
@@ -650,6 +719,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 .child(tsa_message.unwrap_or_else(|| t("settings.tsa.hint"))),
         )
         .child(about_section(
+            core_text,
             logs_handle,
             data_handle,
             [reg_handle, unreg_handle, default_handle],
@@ -695,6 +765,7 @@ fn open_folder(path: &Path) {
 
 /// Mục Giới thiệu (R9.06): phiên bản, môi trường, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục.
 fn about_section(
+    core_text: String,
     logs: FocusHandle,
     data: FocusHandle,
     assoc: [FocusHandle; 3],
@@ -757,6 +828,7 @@ fn about_section(
             t("about.runtime").to_string(),
             "Rust · GPUI · PDFium".to_string(),
         ))
+        .child(line(t("about.core").to_string(), core_text))
         .child(line(
             t("about.licences").to_string(),
             t("about.licencesValue").to_string(),
@@ -925,6 +997,23 @@ mod update_tests {
             update_ui_of(Ok(UpdateStatus::NoReleases)),
             UpdateUi::Done { url: None, .. }
         ));
+    }
+
+    #[test]
+    fn core_version_reads_the_ping_reply() {
+        let ok = serde_json::json!({"version": "0.9.1", "python": "3.12.4"});
+        assert_eq!(
+            core_version_of(&ok),
+            Some(CoreVersion::Known {
+                version: "0.9.1".into(),
+                python: "3.12.4".into()
+            })
+        );
+        assert_eq!(core_version_of(&serde_json::json!({"version": "1"})), None);
+        assert_eq!(core_version_of(&serde_json::json!("ok")), None);
+        let shown = core_version_text(&core_version_of(&ok).unwrap());
+        assert!(shown.contains("0.9.1") && shown.contains("3.12.4"));
+        assert!(!core_version_text(&CoreVersion::Failed).is_empty());
     }
 
     #[test]

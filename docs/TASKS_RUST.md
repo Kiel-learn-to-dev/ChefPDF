@@ -3044,7 +3044,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/about.rs`
 - **E2E:** `about-menu`
 - **Tính năng:** —
-- **Ghi chú:** (2026-12-08) Làm thành mục "Giới thiệu" cuối hộp thoại Cài đặt (không phải tab riêng): phiên bản app (`CARGO_PKG_VERSION` = 1.4.0), môi trường Rust/GPUI/PDFium, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục nhật ký và dữ liệu. **Chưa làm:** phiên bản lõi (`system.ping`), tab riêng theo D68, E2E `about-menu`, ảnh ui-audit.
+- **Ghi chú:** (2026-12-08) Làm thành mục "Giới thiệu" cuối hộp thoại Cài đặt (không phải tab riêng): phiên bản app (`CARGO_PKG_VERSION` = 1.4.0), môi trường Rust/GPUI/PDFium, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục nhật ký và dữ liệu. (2026-12-08, bổ sung) Phiên bản lõi: mục Giới thiệu gọi `system.ping` một lần mỗi lần mở Cài đặt (luồng nền, qua lõi đang chạy), hiện "Phiên bản X (Python Y)"; chưa đọc được thì báo "Không đọc được phiên bản lõi". Kiểm bằng ảnh chụp: lõi trả 1.3.0, Python 3.14.3 (số của lõi nằm riêng với số của app 1.4.0). 1 test thuần đọc kết quả `system.ping`. **Chưa làm:** tab riêng theo D68, E2E `about-menu`, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R9.07 · Không có thanh menu, giữ phím tắt · XS
