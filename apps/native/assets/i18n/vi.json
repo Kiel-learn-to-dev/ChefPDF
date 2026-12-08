@@ -4900,6 +4900,13 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "image": "Ảnh trong khung chữ ký",
+    "imageNone": "Không ảnh",
+    "imageLeft": "Ảnh bên trái",
+    "imageRight": "Ảnh bên phải",
+    "imageBackground": "Ảnh làm nền",
+    "imagePick": "Chọn ảnh chữ ký…",
+    "imageNeeded": "Hãy chọn ảnh cho khung chữ ký, hoặc chọn \"Không ảnh\".",
     "reasonAgree": "Tôi đồng ý với nội dung tài liệu",
     "reasonAuthor": "Tôi là tác giả của tài liệu",
     "reasonApprove": "Tôi phê duyệt tài liệu",

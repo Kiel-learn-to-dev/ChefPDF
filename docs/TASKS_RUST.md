@@ -2407,6 +2407,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I15
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: `layout_box` (bố cục xem thử, tự co chữ theo bề rộng và chiều cao).
+- **Ghi chú:** (2026-12-08) Mới có ở hộp thoại ký: khi chữ ký nhìn thấy, chọn cách đặt ảnh (không ảnh, ảnh trái, ảnh phải, ảnh làm nền) và file ảnh PNG/JPG; gửi cho lõi qua `template` (`layout` + `image.path`, giữ mặc định còn lại). E2E `sign-image` ký thật bằng .pfx: tùy chọn ảnh ẩn khi chữ ký ẩn, chọn bố cục mà thiếu ảnh thì bị từ chối, PDF lưu ra có khung nhìn thấy và có đối tượng ảnh trong hình thức chữ ký. Chưa làm: bố cục "chỉ ảnh", chỉnh tỉ lệ ảnh/lề/căn lề, ảnh từ thư viện mã hóa, xem trước khớp kết quả (tiêu chí 1–3).
 - **Trạng thái:** 🔄
 
 ### R6.16 · Kiểu chữ, màu, biểu tượng hợp lệ, logo · M

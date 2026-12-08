@@ -4920,6 +4920,13 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "image": "Image in the signature box",
+    "imageNone": "No image",
+    "imageLeft": "Image on the left",
+    "imageRight": "Image on the right",
+    "imageBackground": "Image as background",
+    "imagePick": "Choose a signature image…",
+    "imageNeeded": "Choose an image for the signature box, or pick \"No image\".",
     "reasonAgree": "I agree with the content of this document",
     "reasonAuthor": "I am the author of this document",
     "reasonApprove": "I approve this document",

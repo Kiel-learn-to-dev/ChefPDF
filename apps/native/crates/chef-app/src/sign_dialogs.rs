@@ -88,6 +88,24 @@ pub fn remember_reason(remembered: &[String], reason: &str) -> Option<Vec<String
     Some(out)
 }
 
+/// Cách đặt ảnh trong khung chữ ký nhìn thấy: (`layout` của lõi, khóa i18n). Chỉ số 0 là không dùng ảnh.
+pub const IMAGE_LAYOUTS: [(&str, &str); 4] = [
+    ("text-only", "signDoc.imageNone"),
+    ("image-left", "signDoc.imageLeft"),
+    ("image-right", "signDoc.imageRight"),
+    ("image-background", "signDoc.imageBackground"),
+];
+
+/// Mẫu hiển thị gửi cho lõi khi có ảnh: `None` khi không dùng ảnh (khung chữ mặc định của lõi).
+pub fn appearance_template(layout: usize, image: Option<&str>) -> Option<Value> {
+    let (name, _) = IMAGE_LAYOUTS.get(layout).copied()?;
+    let path = image?.trim();
+    if name == "text-only" || path.is_empty() {
+        return None;
+    }
+    Some(json!({"layout": name, "image": {"path": path}}))
+}
+
 /// Hộp chữ ký nhìn thấy: 50 × 20 mm, lề 36 pt.
 const BOX_W_PT: f64 = 50.0 * 72.0 / 25.4;
 const BOX_H_PT: f64 = 20.0 * 72.0 / 25.4;
@@ -169,6 +187,11 @@ pub struct SignDocDialog {
     pick_focus: FocusHandle,
     placement_focus: Vec<FocusHandle>,
     level_focus: Vec<FocusHandle>,
+    /// Ảnh trong khung chữ ký nhìn thấy (R6.15 một phần): cách đặt, file ảnh và tiêu điểm.
+    img_layout: usize,
+    img_path: Option<String>,
+    img_focus: Vec<FocusHandle>,
+    img_pick_focus: FocusHandle,
     return_to: FocusHandle,
     runner: Runner,
     _subs: Vec<Subscription>,
@@ -236,6 +259,12 @@ impl SignDocDialog {
             pick_focus: cx.focus_handle(),
             placement_focus: (0..3).map(|_| cx.focus_handle()).collect(),
             level_focus: (0..2).map(|_| cx.focus_handle()).collect(),
+            img_layout: 0,
+            img_path: None,
+            img_focus: (0..IMAGE_LAYOUTS.len())
+                .map(|_| cx.focus_handle())
+                .collect(),
+            img_pick_focus: cx.focus_handle(),
             return_to,
             runner: Runner::default(),
             _subs: Vec::new(),
@@ -245,6 +274,17 @@ impl SignDocDialog {
     fn pick(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = crate::dialogs::open_pfx(self.ctx.initial_dir.as_deref()) {
             self.pfx_path = Some(path.display().to_string());
+            self.error = None;
+            cx.notify();
+        }
+    }
+
+    fn pick_appearance_image(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = crate::dialogs::open_image(self.ctx.initial_dir.as_deref()) {
+            self.img_path = Some(path.display().to_string());
+            if self.img_layout == 0 {
+                self.img_layout = 1;
+            }
             self.error = None;
             cx.notify();
         }
@@ -348,8 +388,17 @@ impl SignDocDialog {
             location: self.location.read(cx).text().to_string(),
             contact: String::new(),
             certify: CERTIFY.get(self.certify).map_or(CertifyMode::None, |c| c.0),
-            template: None,
+            template: if self.placement == 0 {
+                None
+            } else {
+                appearance_template(self.img_layout, self.img_path.as_deref())
+            },
         };
+        if self.placement != 0 && self.img_layout > 0 && self.img_path.is_none() {
+            self.error = Some(t("signDoc.imageNeeded"));
+            cx.notify();
+            return;
+        }
         let page = self.ctx.target_pages.first().copied().unwrap_or(0);
         let signer = if self.signer == 1 {
             let Some(row) = self
@@ -728,6 +777,56 @@ impl Render for SignDocDialog {
             .when(self.placement == 2, |d| {
                 d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
             })
+            .when(self.placement != 0, |d| {
+                let layout_entity = cx.entity();
+                let pick_entity = cx.entity();
+                let items: Vec<ToggleItem> = IMAGE_LAYOUTS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, key))| {
+                        ToggleItem::new(("sign-image", i as u32), self.img_focus[i].clone(), t(key))
+                    })
+                    .collect();
+                d.child(
+                    ToggleGroup::new("sign-image", t("signDoc.image"), items)
+                        .selected(self.img_layout)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            layout_entity.update(cx, |me, cx| {
+                                me.img_layout = i;
+                                cx.notify();
+                            });
+                        }),
+                )
+                .when(self.img_layout > 0, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                Button::new("sign-image-pick", self.img_pick_focus.clone())
+                                    .label(t("signDoc.imagePick"))
+                                    .size(Size::Sm)
+                                    .dark(dark)
+                                    .on_click(move |_, _, cx| {
+                                        pick_entity
+                                            .update(cx, |me, cx| me.pick_appearance_image(cx));
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(small))
+                                    .text_color(rgba(colors.muted))
+                                    .child(
+                                        self.img_path
+                                            .clone()
+                                            .unwrap_or_else(|| t("signDoc.noImage")),
+                                    ),
+                            ),
+                    )
+                })
+            })
             .child(
                 ToggleGroup::new("sign-level", t("signDoc.level"), level_items)
                     .selected(self.level)
@@ -872,6 +971,12 @@ impl Render for SignDocDialog {
         if self.placement == 2 {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }
+        if self.placement != 0 {
+            order.extend(self.img_focus.iter().cloned());
+            if self.img_layout > 0 {
+                order.push(self.img_pick_focus.clone());
+            }
+        }
         order.extend(self.level_focus.iter().cloned());
         order.extend(self.certify_focus.iter().cloned());
         order.push(self.seam_focus.clone());
@@ -933,6 +1038,22 @@ pub fn open(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn appearance_template_needs_a_layout_and_an_image() {
+        assert_eq!(appearance_template(0, Some("a.png")), None);
+        assert_eq!(appearance_template(1, None), None);
+        assert_eq!(appearance_template(1, Some("  ")), None);
+        assert_eq!(appearance_template(9, Some("a.png")), None);
+        assert_eq!(
+            appearance_template(2, Some("C:\\x\\a.png")),
+            Some(json!({"layout": "image-right", "image": {"path": "C:\\x\\a.png"}}))
+        );
+        assert_eq!(
+            appearance_template(3, Some("a.png")).unwrap()["layout"],
+            "image-background"
+        );
+    }
 
     #[test]
     fn remembered_reasons_skip_blank_duplicate_and_cap() {
@@ -1127,6 +1248,13 @@ mod tests {
             "signDoc.levelBT",
             "signDoc.needsTsa",
             "signDoc.noFileError",
+            "signDoc.image",
+            "signDoc.imageNone",
+            "signDoc.imageLeft",
+            "signDoc.imageRight",
+            "signDoc.imageBackground",
+            "signDoc.imagePick",
+            "signDoc.imageNeeded",
             "signDoc.sign",
             "signDoc.signer",
             "signDoc.signerFile",
