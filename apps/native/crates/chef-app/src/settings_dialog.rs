@@ -42,6 +42,9 @@ pub struct SettingsPanel {
     /// Ba nút chọn giao diện: hệ thống, sáng, tối.
     theme_handles: Vec<FocusHandle>,
     close_handle: FocusHandle,
+    /// Hai nút của mục Giới thiệu: mở thư mục nhật ký và thư mục dữ liệu (R9.06).
+    open_logs_handle: FocusHandle,
+    open_data_handle: FocusHandle,
     /// Phần tử có tiêu điểm lúc mở hộp thoại; tiêu điểm trả về đó khi đóng.
     return_to: Option<FocusHandle>,
     dir_input: Entity<TextInput>,
@@ -84,6 +87,8 @@ impl SettingsPanel {
             open: false,
             theme_handles: (0..3).map(|_| cx.focus_handle()).collect(),
             close_handle: cx.focus_handle(),
+            open_logs_handle: cx.focus_handle(),
+            open_data_handle: cx.focus_handle(),
             return_to: None,
             dir_input,
             _subscription: subscription,
@@ -313,7 +318,7 @@ fn field(label: SharedString, control: impl IntoElement, dark: bool) -> impl Int
 
 /// Dựng hộp thoại nếu đang mở. Mọi thay đổi đi qua `panel`, nơi duy nhất ghi file.
 pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -> Option<Dialog> {
-    let (theme, language, dark, errors, theme_handles, close_handle, dir_input) = {
+    let (theme, language, dark, errors, theme_handles, close_handle, dir_input, about_handles) = {
         let state = panel.read(cx);
         if !state.open {
             return None;
@@ -326,6 +331,10 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
             state.theme_handles.clone(),
             state.close_handle.clone(),
             state.dir_input.clone(),
+            [
+                state.open_logs_handle.clone(),
+                state.open_data_handle.clone(),
+            ],
         )
     };
     let theme_items: Vec<ToggleItem> = [
@@ -402,6 +411,8 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     let mut tab_order = theme_handles;
     tab_order.push(language_focus);
     tab_order.push(dir_focus);
+    tab_order.extend(about_handles.iter().cloned());
+    let [logs_handle, data_handle] = about_handles;
     let mut dialog = Dialog::new("settings", t("settings.title"), Width::Md, dark)
         .close("settings-close", close_handle.clone(), t("common.close"))
         .tab_order(tab_order)
@@ -416,6 +427,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         .child(field(t("settings.language").into(), language_select, dark))
         .child(field(t("settings.defaultSaveDir").into(), dir_field, dark))
         .child(hint)
+        .child(about_section(logs_handle, data_handle, dark))
         .action(
             Button::new("settings-done", close_handle)
                 .variant(Variant::Primary)
@@ -426,4 +438,113 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 }),
         );
     Some(dialog)
+}
+
+/// Phiên bản của app (khớp `version` trong Cargo workspace).
+pub fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Mở một thư mục trong Explorer. Lỗi (không có thư mục, không chạy được Explorer) chỉ ghi nhật ký.
+fn open_folder(path: &Path) {
+    let _ = std::fs::create_dir_all(path);
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(not(windows))]
+    let program = "xdg-open";
+    if let Err(error) = std::process::Command::new(program).arg(path).spawn() {
+        crate::logging::info(&format!(
+            "không mở được thư mục {}: {error}",
+            path.display()
+        ));
+    }
+}
+
+/// Mục Giới thiệu (R9.06): phiên bản, môi trường, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục.
+fn about_section(logs: FocusHandle, data: FocusHandle, dark: bool) -> impl IntoElement {
+    let (text, muted, border) = if dark {
+        (
+            chef_theme::dark::C_TEXT,
+            chef_theme::dark::C_TEXT_2,
+            chef_theme::dark::C_BORDER,
+        )
+    } else {
+        (
+            chef_theme::light::C_TEXT,
+            chef_theme::light::C_TEXT_2,
+            chef_theme::light::C_BORDER,
+        )
+    };
+    let line = move |label: String, value: String| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgba(chef_ui::button::pack(muted)))
+                    .child(label),
+            )
+            .child(
+                div()
+                    .text_size(px(chef_theme::shared::TEXT_MD))
+                    .text_color(rgba(chef_ui::button::pack(text)))
+                    .child(value),
+            )
+    };
+    let data_dir = settings::user_data_dir();
+    let logs_dir = data_dir.join("logs");
+    div()
+        .mt(px(20.))
+        .pt(px(16.))
+        .border_t_1()
+        .border_color(rgba(chef_ui::button::pack(border)))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(
+            div()
+                .text_size(px(chef_theme::shared::TEXT_MD))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgba(chef_ui::button::pack(text)))
+                .child(format!(
+                    "{} · {}",
+                    t("about.tab"),
+                    format_args!("Chef PDF {}", app_version())
+                )),
+        )
+        .child(line(
+            t("about.runtime").to_string(),
+            "Rust · GPUI · PDFium".to_string(),
+        ))
+        .child(line(
+            t("about.licences").to_string(),
+            t("about.licencesValue").to_string(),
+        ))
+        .child(
+            div()
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .text_color(rgba(chef_ui::button::pack(muted)))
+                .child(t("about.personal")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(px(8.))
+                .child(
+                    Button::new("about-open-logs", logs)
+                        .label(t("about.openLogs"))
+                        .dark(dark)
+                        .on_click(move |_, _, _| open_folder(&logs_dir)),
+                )
+                .child(
+                    Button::new("about-open-data", data)
+                        .label(t("about.openDataDir"))
+                        .dark(dark)
+                        .on_click(move |_, _, _| open_folder(&data_dir)),
+                ),
+        )
 }

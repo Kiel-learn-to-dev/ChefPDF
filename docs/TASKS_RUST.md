@@ -2985,7 +2985,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R9.05, R3.02
 - **File:** `apps/native/packaging/installer.nsi`
 - **Tính năng:** A8 (Windows)
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Đã có bản portable: `scripts/package-native.ps1` ra `ChefPDF-1.4.0-portable.zip` (138 MB nén, 333 MB giải nén, lõi 303 MB). Bản release tìm lõi ở `<exe>/core/chef-core.exe` (`core_command` trong `main.rs`), không mở console (`windows_subsystem`). E2E `page-ops` chạy trên exe release trong thư mục ghép: 0 lỗi, thao tác qua lõi đóng gói. **Chưa làm:** bộ cài NSIS (cần `makensis`), lối tắt, gỡ cài đặt; chủ dự án cài/gỡ thử (MAN).
+- **Trạng thái:** 🔄
 
 ### R9.05 · Chọn công cụ đóng gói · S
 - **Mô tả:** chọn giữa NSIS trực tiếp và cargo-packager (BLUEPRINT_RUST §11). Ghi quyết định và lý do.
@@ -2994,7 +2995,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R1.03
 - **File:** `docs/BLUEPRINT_RUST.md`, `docs/NOTES.md`
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Chốt: bản phát hành đầu là thư mục portable + zip do `scripts/package-native.ps1` dựng (PyInstaller cho lõi, `cargo build --release`, ghép `ChefPDF.exe`, `pdfium.dll`, `core/`, `NOTICE`). Không dùng cargo-packager. Bộ cài NSIS (R9.04) làm sau: máy này chưa có `makensis`. Ghi D99 ở NOTES.
+- **Trạng thái:** ✅
 
 ### R9.06 · Tab Giới thiệu · S
 - **Mô tả:** nút tab sau các tài liệu, màn hình thay Start hoặc tài liệu. Hiện phiên bản app và lõi (`system.ping`), môi trường (Rust, pdfium, GPUI theo commit ghim), ghi chú dùng cá nhân, NOTICE, hai nút mở thư mục nhật ký và dữ liệu (D68).
@@ -3004,7 +3006,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/about.rs`
 - **E2E:** `about-menu`
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Làm thành mục "Giới thiệu" cuối hộp thoại Cài đặt (không phải tab riêng): phiên bản app (`CARGO_PKG_VERSION` = 1.4.0), môi trường Rust/GPUI/PDFium, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục nhật ký và dữ liệu. **Chưa làm:** phiên bản lõi (`system.ping`), tab riêng theo D68, E2E `about-menu`, ảnh ui-audit.
+- **Trạng thái:** 🔄
 
 ### R9.07 · Không có thanh menu, giữ phím tắt · XS
 - **Mô tả:** không có thanh menu trên Windows (D67). Các phím của mục menu cũ vẫn có: Ctrl+O, Ctrl+=, Ctrl+−, Ctrl+0, F11 (đã làm ở R2.31); Ctrl+Shift+I và Ctrl+R chỉ khi phát triển.
@@ -3014,7 +3017,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/keys.rs`
 - **E2E:** `keyboard`
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Bản release không có thanh menu; `windows_subsystem="windows"` cho bản release. Ctrl+R là xoay trang (tính năng), không phải phím phát triển; kênh debug chỉ bật khi `CHEF_E2E=1`. Chưa chạy lại E2E `keyboard` trên exe release.
+- **Trạng thái:** 🔄
 
 ### R9.08 · Kiểm tra bản mới thủ công · M
 - **Mô tả:** thay electron-updater. Không tự cập nhật (CH2 đã trả lời: chưa cần, D36). App kiểm tra phiên bản mới khi người dùng bấm, và mở link tải. Đường đọc release của repo private xử lý sau (TASKS CH2).

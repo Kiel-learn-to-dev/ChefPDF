@@ -8,7 +8,10 @@
 //!   nhận tọa độ âm qua WindowOptions: nó thay bằng vị trí giữa màn hình chính). Kênh debug bật.
 //!   Riêng probe hình họa có thể hiện cửa sổ khi đặt thêm `CHEF_E2E_PROBE_VISIBLE=1` để đo cursor thật.
 
-use std::path::PathBuf;
+// Bản phát hành không mở cửa sổ console; bản debug giữ console để xem log khi chạy từ terminal.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -523,6 +526,32 @@ fn dispatch_instance_requests(
     .detach();
 }
 
+/// Lệnh khởi động lõi. Bản phát hành: `<thư mục exe>/core/chef-core.exe` (PyInstaller, đóng gói cùng
+/// exe). Bản dev: Python trong `core/.venv` của repo.
+#[cfg(windows)]
+fn core_command(exe_dir: &Path, data: &Path) -> chef_rpc::CoreCommand {
+    let bundled_dir = exe_dir.join("core");
+    let bundled = bundled_dir.join("chef-core.exe");
+    if bundled.is_file() {
+        return chef_rpc::CoreCommand {
+            program: bundled,
+            args: vec!["--data-dir".into(), data.display().to_string()],
+            cwd: bundled_dir,
+        };
+    }
+    let core = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../core");
+    chef_rpc::CoreCommand {
+        program: core.join(".venv/Scripts/python.exe"),
+        args: vec![
+            "-m".into(),
+            "chef_core".into(),
+            "--data-dir".into(),
+            data.display().to_string(),
+        ],
+        cwd: core,
+    }
+}
+
 fn main() {
     logging::init(&settings::user_data_dir());
     logging::info("khởi động");
@@ -568,20 +597,10 @@ fn main() {
             };
             #[cfg(windows)]
             let supervisor = {
-                use chef_rpc::{CoreCommand, Supervisor, SupervisorConfig};
+                use chef_rpc::{Supervisor, SupervisorConfig};
                 use std::sync::{Arc, Mutex};
-                let core = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../core");
                 let data = settings::user_data_dir();
-                let command = CoreCommand {
-                    program: core.join(".venv/Scripts/python.exe"),
-                    args: vec![
-                        "-m".into(),
-                        "chef_core".into(),
-                        "--data-dir".into(),
-                        data.display().to_string(),
-                    ],
-                    cwd: core,
-                };
+                let command = core_command(&exe_dir(), &data);
                 let log = Arc::new(|line: &str| logging::info(line));
                 let mut config = SupervisorConfig::new(command, log);
                 if e2e && let Ok(raw) = std::env::var("CHEF_E2E_IDLE_STOP_MS") {
