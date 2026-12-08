@@ -246,6 +246,7 @@ for pg in d.pages:
 print("signed" if sig else "unsigned", "kn=%d" % kn, "img=%d" % imgs)
 '@
     WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match '^signed') } 'saved file carries a signature' 60
+    Start-Sleep -Seconds 1
     $o = Run-Py $probe @($samplePdf)
     Expect 'R6.26 signed, initials and seam image on both pages' ($o -eq 'signed kn=2 img=2') "probe=$o"
     $verify = 'import sys,warnings; warnings.simplefilter("ignore"); from pyhanko.pdf_utils.reader import PdfFileReader; print(len(PdfFileReader(open(sys.argv[1],"rb")).embedded_signatures))'

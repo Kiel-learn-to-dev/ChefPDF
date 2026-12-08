@@ -219,6 +219,7 @@ open(sys.argv[1], 'wb').write(data)
     Send 'action saveedit' | Out-Null
     $probe = 'import pikepdf,sys; d=pikepdf.open(sys.argv[1]); f=d.Root.AcroForm.Fields; s=[x for x in f if x.get("/FT")=="/Sig"]; v=s[0].V if s else None; r=[float(x) for x in s[0].Rect] if s else [0,0,0,0]; vis=(r[2]-r[0]>1); below=(r[3]<=300 and r[0]<=330<=r[2]); print("signed" if v is not None else "unsigned", str(v.get("/Reason")) if v is not None else "", "visible" if vis else "hidden", "below" if (vis and below) else "misplaced")'
     WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match '^signed') } 'saved file carries a signature' 60
+    Start-Sleep -Seconds 1
     $o = Run-Py $probe @($samplePdf)
     Expect 'R6.20 visible signature box sits below the anchor text' ($o -eq 'signed Duyet hop dong visible below') "probe=$o"
     $verify = 'import sys,warnings; warnings.simplefilter("ignore"); from pyhanko.pdf_utils.reader import PdfFileReader; r=PdfFileReader(open(sys.argv[1],"rb")); print(len(r.embedded_signatures))'
