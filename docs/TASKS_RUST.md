@@ -2280,6 +2280,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `certs`
 - **Tính năng:** I4
 - **Ghi chú:** (2026-11-24, phiên cloud) `cert_lists.rs`: sắp xếp driver (có trên máy, độ tin cậy, tên) và tóm tắt kết quả dò.
+- **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có chế độ "Kho chứng thư Windows": đọc kho cá nhân bằng `sign.listStoreCertificates`, chỉ liệt kê chứng thư có khóa riêng, chưa hết hạn, có dấu vân tay SHA-1; chọn một chứng thư rồi ký bằng `sign.padesStore`. 2 test thuần mới (lọc chứng thư ký được, tham số thumbprint). E2E `e2e-native-sign-store.ps1` trên lõi thật, 6/6 PASS: nhập chứng thư thử vào `Cert:\CurrentUser\My`, ký, file lưu có chữ ký nhúng đọc được, rồi xóa chứng thư khỏi kho. **Chưa làm (phần token):** nhận USB token, chọn driver PKCS#11, nhập PIN (R6.04 tiêu chí token, R6.05, R6.06, R6.18 cần người kiểm bằng token thật).
 - **Trạng thái:** 🔄
 
 ### R6.05 · Quét driver và kho chứng thư hệ điều hành · M

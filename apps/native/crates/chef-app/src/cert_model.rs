@@ -237,6 +237,8 @@ pub struct StoreRow {
     /// Âm khi đã hết hạn; None khi không đọc được `notAfter`.
     pub days_left: Option<i64>,
     pub has_private_key: bool,
+    /// SHA-1 (40 ký tự hex) như Windows hiển thị; rỗng khi lõi không trả.
+    pub thumbprint: String,
 }
 
 /// Tên chung (CN) của chuỗi RFC 4514 "CN=An,O=X"; nếu không có CN thì trả nguyên chuỗi.
@@ -272,6 +274,7 @@ pub fn store_rows(data: &Value, now_secs: i64, local_offset_min: i64) -> Vec<Sto
                             .get("hasPrivateKey")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        thumbprint: text(c, "thumbprint"),
                     }
                 })
                 .collect()

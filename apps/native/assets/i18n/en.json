@@ -4877,6 +4877,12 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "signer": "Signing certificate",
+    "signerFile": ".pfx/.p12 file",
+    "signerStore": "Windows certificate store",
+    "storeLoading": "Reading the certificate store…",
+    "storeNone": "The personal Windows store has no unexpired certificate with a private key to sign with.",
+    "noCertError": "Choose a certificate from the store.",
     "description": "Sign “{{name}}” with a .pfx/.p12 certificate. The signature is written as a new step, then the document is locked by the signature.",
     "pickPfx": "Choose certificate file…",
     "noFile": "No .pfx/.p12 file chosen",

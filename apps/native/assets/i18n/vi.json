@@ -4857,6 +4857,12 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "signer": "Chứng thư ký",
+    "signerFile": "File .pfx/.p12",
+    "signerStore": "Kho chứng thư Windows",
+    "storeLoading": "Đang đọc kho chứng thư…",
+    "storeNone": "Kho cá nhân của Windows chưa có chứng thư còn hạn có khóa riêng để ký.",
+    "noCertError": "Hãy chọn một chứng thư trong kho.",
     "description": "Ký “{{name}}” bằng chứng thư số .pfx/.p12. Chữ ký được ghi thành một bước mới và sau đó tài liệu bị khóa theo chữ ký.",
     "pickPfx": "Chọn file chứng thư…",
     "noFile": "Chưa chọn file .pfx/.p12",

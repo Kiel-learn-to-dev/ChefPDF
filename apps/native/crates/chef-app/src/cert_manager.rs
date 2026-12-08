@@ -62,7 +62,7 @@ impl ProcessView for CertsDialog {
     }
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -535,6 +535,7 @@ mod tests {
             expiry,
             days_left,
             has_private_key: true,
+            thumbprint: String::new(),
         };
         assert!(expiry_note(&row(Expiry::None, Some(400))).is_none());
         assert!(

@@ -18,10 +18,13 @@ use gpui::{
     AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
     Subscription, Window, div, prelude::*, px, rgba,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::cert_model::{Expiry, StoreRow, store_rows};
 use crate::custom_dialogs::{self, Custom};
-use crate::process::{Colors, ProcessContext, ProcessEvent, ProcessView, Runner, wire};
+use crate::process::{
+    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
+};
 use crate::sign_request::{
     CertifyMode, DigestName, ResolvedPlacement, SignLevel, SignOptionsDraft, SignRequestError,
     SignerChoice, build_sign_request,
@@ -56,8 +59,23 @@ pub fn tsa_urls_of(value: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Chứng thư của kho Windows dùng để ký được: có khóa riêng, chưa hết hạn, có dấu vân tay.
+pub fn signable(rows: &[StoreRow]) -> Vec<StoreRow> {
+    rows.iter()
+        .filter(|r| r.has_private_key && r.expiry != Expiry::Expired && r.thumbprint.len() == 40)
+        .cloned()
+        .collect()
+}
+
 pub struct SignDocDialog {
     ctx: ProcessContext,
+    /// 0 = file .pfx/.p12, 1 = kho chứng thư Windows.
+    signer: usize,
+    /// Chứng thư ký được của kho Windows; None khi chưa đọc.
+    store: Option<Vec<StoreRow>>,
+    store_choice: Option<usize>,
+    store_focus: Vec<FocusHandle>,
+    signer_focus: Vec<FocusHandle>,
     pfx_path: Option<String>,
     password: Entity<TextInput>,
     reason: Entity<TextInput>,
@@ -101,6 +119,11 @@ impl SignDocDialog {
     ) -> Self {
         Self {
             ctx,
+            signer: 0,
+            store: None,
+            store_choice: None,
+            store_focus: Vec::new(),
+            signer_focus: (0..2).map(|_| cx.focus_handle()).collect(),
             pfx_path: None,
             password: cx.new(|cx| {
                 let mut input = TextInput::new(cx, t("signDoc.password"));
@@ -130,8 +153,53 @@ impl SignDocDialog {
         }
     }
 
+    /// Đọc kho cá nhân của Windows (`sign.listStoreCertificates`); không đổi tài liệu.
+    fn load_store(&mut self, cx: &mut Context<Self>) {
+        if self.runner.running || self.store.is_some() {
+            return;
+        }
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.listStoreCertificates",
+            json!({"store": "MY"}),
+            |me, outcome, cx| {
+                let rows = match outcome {
+                    Ok(ok) => signable(&store_rows(&ok.data, crate::cert_manager::now_secs(), 0)),
+                    Err(JobFail::Cancelled) => Vec::new(),
+                    Err(JobFail::Failed(message)) => {
+                        me.error = Some(message);
+                        Vec::new()
+                    }
+                };
+                me.store_focus = rows.iter().map(|_| cx.focus_handle()).collect();
+                me.store_choice = (!rows.is_empty()).then_some(0);
+                me.store = Some(rows);
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_signer(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.signer = index;
+        self.error = None;
+        if index == 1 {
+            self.load_store(cx);
+        }
+        cx.notify();
+    }
+
     fn can_run(&self) -> bool {
-        !self.runner.running && self.pfx_path.is_some()
+        if self.runner.running {
+            return false;
+        }
+        match self.signer {
+            1 => self.store_choice.is_some(),
+            _ => self.pfx_path.is_some(),
+        }
     }
 
     /// Mật khẩu chỉ nằm trong tham số của bước ký; ô nhập được xóa ngay khi gửi.
@@ -139,11 +207,6 @@ impl SignDocDialog {
         if !self.can_run() {
             return;
         }
-        let Some(pfx_path) = self.pfx_path.clone() else {
-            self.error = Some(t("signDoc.noFileError"));
-            cx.notify();
-            return;
-        };
         let password = self.password.read(cx).text().to_string();
         let level = if self.level == 1 {
             SignLevel::BT
@@ -174,9 +237,30 @@ impl SignDocDialog {
                 field_name: None,
             }
         });
-        let signer = SignerChoice::Pfx {
-            pfx_path,
-            password: (!password.is_empty()).then_some(password),
+        let signer = if self.signer == 1 {
+            let Some(row) = self
+                .store
+                .as_ref()
+                .zip(self.store_choice)
+                .and_then(|(rows, i)| rows.get(i))
+            else {
+                self.error = Some(t("signDoc.noCertError"));
+                cx.notify();
+                return;
+            };
+            SignerChoice::Store {
+                thumbprint: row.thumbprint.clone(),
+            }
+        } else {
+            let Some(pfx_path) = self.pfx_path.clone() else {
+                self.error = Some(t("signDoc.noFileError"));
+                cx.notify();
+                return;
+            };
+            SignerChoice::Pfx {
+                pfx_path,
+                password: (!password.is_empty()).then_some(password),
+            }
         };
         match build_sign_request(&signer, &options, placement.as_ref()) {
             Ok(request) => {
@@ -231,40 +315,97 @@ impl Render for SignDocDialog {
             })
             .collect::<Vec<_>>();
 
-        let mut main = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        Button::new("sign-pick", self.pick_focus.clone())
-                            .label(t("signDoc.pickPfx"))
+        let signer_entity = entity.clone();
+        let signer_items = ["signDoc.signerFile", "signDoc.signerStore"]
+            .iter()
+            .enumerate()
+            .map(|(i, key)| {
+                ToggleItem::new(
+                    ("sign-signer", i as u32),
+                    self.signer_focus[i].clone(),
+                    t(key),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut main = div().flex().flex_col().w_full().gap(px(12.)).child(
+            ToggleGroup::new("sign-signer", t("signDoc.signer"), signer_items)
+                .selected(self.signer)
+                .dark(dark)
+                .on_change(move |i, _, cx| {
+                    signer_entity.update(cx, |me, cx| me.set_signer(i, cx));
+                }),
+        );
+        if self.signer == 1 {
+            match &self.store {
+                None => {
+                    main = main.child(div().text_size(px(small)).child(t("signDoc.storeLoading")));
+                }
+                Some(rows) if rows.is_empty() => {
+                    main = main.child(div().text_size(px(small)).child(t("signDoc.storeNone")));
+                }
+                Some(rows) => {
+                    let mut list = div().flex().flex_col().gap(px(4.));
+                    for (index, row) in rows.iter().enumerate() {
+                        let on = entity.clone();
+                        list = list.child(
+                            Button::new(
+                                format!("sign-cert-{index}"),
+                                self.store_focus[index].clone(),
+                            )
+                            .label(format!("{} · {} · {}", row.title, row.issuer, row.valid_to))
+                            .variant(if self.store_choice == Some(index) {
+                                chef_ui::button::Variant::Primary
+                            } else {
+                                chef_ui::button::Variant::Ghost
+                            })
                             .size(Size::Sm)
                             .dark(dark)
                             .on_click(move |_, _, cx| {
-                                pick_entity.update(cx, |me, cx| me.pick(cx));
+                                on.update(cx, |me, cx| {
+                                    me.store_choice = Some(index);
+                                    cx.notify();
+                                });
                             }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(small))
-                            .text_color(rgba(colors.muted))
-                            .child(self.pfx_path.clone().unwrap_or_else(|| t("signDoc.noFile"))),
-                    ),
-            )
-            .child(
-                TextField::new(
-                    "sign-password",
-                    t("signDoc.password"),
-                    self.password.clone(),
+                        );
+                    }
+                    main = main.child(list);
+                }
+            }
+        } else {
+            main = main
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            Button::new("sign-pick", self.pick_focus.clone())
+                                .label(t("signDoc.pickPfx"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .on_click(move |_, _, cx| {
+                                    pick_entity.update(cx, |me, cx| me.pick(cx));
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(small))
+                                .text_color(rgba(colors.muted))
+                                .child(
+                                    self.pfx_path.clone().unwrap_or_else(|| t("signDoc.noFile")),
+                                ),
+                        ),
                 )
-                .dark(dark),
-            )
+                .child(
+                    TextField::new(
+                        "sign-password",
+                        t("signDoc.password"),
+                        self.password.clone(),
+                    )
+                    .dark(dark),
+                );
+        }
+        main = main
             .child(
                 TextField::new("sign-reason", t("signDoc.reason"), self.reason.clone()).dark(dark),
             )
@@ -308,16 +449,17 @@ impl Render for SignDocDialog {
             );
         }
 
-        let order = vec![
-            self.pick_focus.clone(),
-            self.password.read(cx).focus_handle(cx),
-            self.reason.read(cx).focus_handle(cx),
-            self.location.read(cx).focus_handle(cx),
-        ]
-        .into_iter()
-        .chain(self.placement_focus.iter().cloned())
-        .chain(self.level_focus.iter().cloned())
-        .collect::<Vec<_>>();
+        let mut order: Vec<FocusHandle> = self.signer_focus.clone();
+        if self.signer == 1 {
+            order.extend(self.store_focus.iter().cloned());
+        } else {
+            order.push(self.pick_focus.clone());
+            order.push(self.password.read(cx).focus_handle(cx));
+        }
+        order.push(self.reason.read(cx).focus_handle(cx));
+        order.push(self.location.read(cx).focus_handle(cx));
+        order.extend(self.placement_focus.iter().cloned());
+        order.extend(self.level_focus.iter().cloned());
         let dialog = TaskDialog::new("sign-dialog", t("sign.doc.title"), dark)
             .icon("icons/file-signature.svg")
             .size(Width::Lg)
@@ -439,6 +581,53 @@ mod tests {
         );
     }
 
+    fn store_row(thumb: &str, key: bool, expiry: Expiry) -> StoreRow {
+        StoreRow {
+            title: "A".into(),
+            issuer: "B".into(),
+            valid_to: "01/01/2030".into(),
+            expiry,
+            days_left: Some(100),
+            has_private_key: key,
+            thumbprint: thumb.into(),
+        }
+    }
+
+    #[test]
+    fn only_certificates_that_can_sign_are_offered() {
+        let good = "A".repeat(40);
+        let rows = vec![
+            store_row(&good, true, Expiry::None),
+            store_row(&good, false, Expiry::None),
+            store_row(&good, true, Expiry::Expired),
+            store_row("short", true, Expiry::None),
+            store_row(&good, true, Expiry::Soon),
+        ];
+        let list = signable(&rows);
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|r| r.has_private_key));
+    }
+
+    #[test]
+    fn store_request_uses_the_thumbprint_op() {
+        let options = SignOptionsDraft {
+            level: SignLevel::BB,
+            digest: DigestName::Sha256,
+            tsa_urls: Vec::new(),
+            reason: String::new(),
+            location: String::new(),
+            contact: String::new(),
+            certify: CertifyMode::None,
+            template: None,
+        };
+        let signer = SignerChoice::Store {
+            thumbprint: "a".repeat(40),
+        };
+        let request = build_sign_request(&signer, &options, None).unwrap();
+        assert_eq!(request.op_id, "sign.padesStore");
+        assert_eq!(request.params["thumbprint"], "a".repeat(40));
+    }
+
     #[test]
     fn text_keys_exist_in_both_languages() {
         let keys = [
@@ -458,6 +647,12 @@ mod tests {
             "signDoc.needsTsa",
             "signDoc.noFileError",
             "signDoc.sign",
+            "signDoc.signer",
+            "signDoc.signerFile",
+            "signDoc.signerStore",
+            "signDoc.storeLoading",
+            "signDoc.storeNone",
+            "signDoc.noCertError",
         ];
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);
