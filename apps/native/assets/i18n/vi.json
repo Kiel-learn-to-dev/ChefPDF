@@ -4900,6 +4900,12 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "dateFormat": "Định dạng ngày giờ",
+    "dateDefault": "31/10/2026 14:05:09",
+    "dateShort": "31/10/2026",
+    "dateWords": "Ngày 31 tháng 10 năm 2026",
+    "dateIso": "2026-10-31 14:05",
+    "showTimezone": "Kèm múi giờ (UTC+07:00)",
     "image": "Ảnh trong khung chữ ký",
     "imageNone": "Không ảnh",
     "imageLeft": "Ảnh bên trái",

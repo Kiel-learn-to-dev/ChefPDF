@@ -4920,6 +4920,12 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "dateFormat": "Date and time format",
+    "dateDefault": "31/10/2026 14:05:09",
+    "dateShort": "31/10/2026",
+    "dateWords": "31 October 2026 (Vietnamese words)",
+    "dateIso": "2026-10-31 14:05",
+    "showTimezone": "Include the time zone (UTC+07:00)",
     "image": "Image in the signature box",
     "imageNone": "No image",
     "imageLeft": "Image on the left",

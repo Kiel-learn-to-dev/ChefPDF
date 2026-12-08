@@ -96,14 +96,39 @@ pub const IMAGE_LAYOUTS: [(&str, &str); 4] = [
     ("image-background", "signDoc.imageBackground"),
 ];
 
-/// Mẫu hiển thị gửi cho lõi khi có ảnh: `None` khi không dùng ảnh (khung chữ mặc định của lõi).
-pub fn appearance_template(layout: usize, image: Option<&str>) -> Option<Value> {
-    let (name, _) = IMAGE_LAYOUTS.get(layout).copied()?;
-    let path = image?.trim();
-    if name == "text-only" || path.is_empty() {
-        return None;
+/// Định dạng ngày giờ trong khung chữ ký (R6.14): (mẫu của lõi, khóa i18n). Chỉ số 0 là mặc định của lõi.
+pub const DATE_FORMATS: [(&str, &str); 4] = [
+    ("dd/MM/yyyy HH:mm:ss", "signDoc.dateDefault"),
+    ("dd/MM/yyyy", "signDoc.dateShort"),
+    ("'Ngày' dd 'tháng' MM 'năm' yyyy", "signDoc.dateWords"),
+    ("yyyy-MM-dd HH:mm", "signDoc.dateIso"),
+];
+
+/// Mẫu hiển thị gửi cho lõi: chỉ ghi những gì khác mặc định (cách đặt ảnh + file ảnh, định dạng ngày giờ,
+/// múi giờ). `None` khi mọi thứ là mặc định (lõi dùng khung chữ mặc định).
+pub fn appearance_template(
+    layout: usize,
+    image: Option<&str>,
+    date_format: usize,
+    show_timezone: bool,
+) -> Option<Value> {
+    let mut template = serde_json::Map::new();
+    if let Some((name, _)) = IMAGE_LAYOUTS.get(layout).copied()
+        && name != "text-only"
+        && let Some(path) = image.map(str::trim).filter(|p| !p.is_empty())
+    {
+        template.insert("layout".into(), json!(name));
+        template.insert("image".into(), json!({"path": path}));
     }
-    Some(json!({"layout": name, "image": {"path": path}}))
+    if date_format > 0
+        && let Some((pattern, _)) = DATE_FORMATS.get(date_format)
+    {
+        template.insert("dateFormat".into(), json!(pattern));
+    }
+    if show_timezone {
+        template.insert("showTimezone".into(), json!(true));
+    }
+    (!template.is_empty()).then(|| Value::Object(template))
 }
 
 /// Hộp chữ ký nhìn thấy: 50 × 20 mm, lề 36 pt.
@@ -192,6 +217,11 @@ pub struct SignDocDialog {
     img_path: Option<String>,
     img_focus: Vec<FocusHandle>,
     img_pick_focus: FocusHandle,
+    /// Định dạng ngày giờ (chỉ số trong `DATE_FORMATS`) và có kèm múi giờ không.
+    date_format: usize,
+    show_tz: bool,
+    date_focus: Vec<FocusHandle>,
+    tz_focus: FocusHandle,
     return_to: FocusHandle,
     runner: Runner,
     _subs: Vec<Subscription>,
@@ -265,6 +295,10 @@ impl SignDocDialog {
                 .map(|_| cx.focus_handle())
                 .collect(),
             img_pick_focus: cx.focus_handle(),
+            date_format: 0,
+            show_tz: false,
+            date_focus: (0..DATE_FORMATS.len()).map(|_| cx.focus_handle()).collect(),
+            tz_focus: cx.focus_handle(),
             return_to,
             runner: Runner::default(),
             _subs: Vec::new(),
@@ -391,7 +425,12 @@ impl SignDocDialog {
             template: if self.placement == 0 {
                 None
             } else {
-                appearance_template(self.img_layout, self.img_path.as_deref())
+                appearance_template(
+                    self.img_layout,
+                    self.img_path.as_deref(),
+                    self.date_format,
+                    self.show_tz,
+                )
             },
         };
         if self.placement != 0 && self.img_layout > 0 && self.img_path.is_none() {
@@ -798,6 +837,50 @@ impl Render for SignDocDialog {
                             });
                         }),
                 )
+                .child({
+                    let date_entity = cx.entity();
+                    let date_items: Vec<ToggleItem> = DATE_FORMATS
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (_, key))| {
+                            ToggleItem::new(
+                                ("sign-date", i as u32),
+                                self.date_focus[i].clone(),
+                                t(key),
+                            )
+                        })
+                        .collect();
+                    ToggleGroup::new("sign-date", t("signDoc.dateFormat"), date_items)
+                        .selected(self.date_format)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            date_entity.update(cx, |me, cx| {
+                                me.date_format = i;
+                                cx.notify();
+                            });
+                        })
+                })
+                .child({
+                    let tz_entity = cx.entity();
+                    Checkbox::new(
+                        "sign-tz",
+                        self.tz_focus.clone(),
+                        t("signDoc.showTimezone"),
+                        if self.show_tz {
+                            CheckState::Checked
+                        } else {
+                            CheckState::Unchecked
+                        },
+                    )
+                    .dark(dark)
+                    .on_change(move |state, _, cx| {
+                        let on = *state == CheckState::Checked;
+                        tz_entity.update(cx, |me, cx| {
+                            me.show_tz = on;
+                            cx.notify();
+                        });
+                    })
+                })
                 .when(self.img_layout > 0, |d| {
                     d.child(
                         div()
@@ -972,6 +1055,8 @@ impl Render for SignDocDialog {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }
         if self.placement != 0 {
+            order.extend(self.date_focus.iter().cloned());
+            order.push(self.tz_focus.clone());
             order.extend(self.img_focus.iter().cloned());
             if self.img_layout > 0 {
                 order.push(self.img_pick_focus.clone());
@@ -1040,18 +1125,31 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn appearance_template_needs_a_layout_and_an_image() {
-        assert_eq!(appearance_template(0, Some("a.png")), None);
-        assert_eq!(appearance_template(1, None), None);
-        assert_eq!(appearance_template(1, Some("  ")), None);
-        assert_eq!(appearance_template(9, Some("a.png")), None);
+    fn appearance_template_only_carries_non_default_choices() {
+        assert_eq!(appearance_template(0, Some("a.png"), 0, false), None);
+        assert_eq!(appearance_template(1, None, 0, false), None);
+        assert_eq!(appearance_template(1, Some("  "), 0, false), None);
+        assert_eq!(appearance_template(9, Some("a.png"), 9, false), None);
         assert_eq!(
-            appearance_template(2, Some("C:\\x\\a.png")),
+            appearance_template(2, Some("C:\\x\\a.png"), 0, false),
             Some(json!({"layout": "image-right", "image": {"path": "C:\\x\\a.png"}}))
         );
         assert_eq!(
-            appearance_template(3, Some("a.png")).unwrap()["layout"],
+            appearance_template(3, Some("a.png"), 0, false).unwrap()["layout"],
             "image-background"
+        );
+        // Chỉ đổi ngày giờ: không có ảnh trong mẫu.
+        assert_eq!(
+            appearance_template(0, None, 2, true),
+            Some(json!({"dateFormat": "'Ngày' dd 'tháng' MM 'năm' yyyy", "showTimezone": true}))
+        );
+        assert_eq!(
+            appearance_template(0, None, 1, false),
+            Some(json!({"dateFormat": "dd/MM/yyyy"}))
+        );
+        assert_eq!(
+            DATE_FORMATS[0].0, "dd/MM/yyyy HH:mm:ss",
+            "mặc định khớp lõi"
         );
     }
 
@@ -1255,6 +1353,12 @@ mod tests {
             "signDoc.imageBackground",
             "signDoc.imagePick",
             "signDoc.imageNeeded",
+            "signDoc.dateFormat",
+            "signDoc.dateDefault",
+            "signDoc.dateShort",
+            "signDoc.dateWords",
+            "signDoc.dateIso",
+            "signDoc.showTimezone",
             "signDoc.sign",
             "signDoc.signer",
             "signDoc.signerFile",

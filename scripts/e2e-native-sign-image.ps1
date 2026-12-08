@@ -214,6 +214,9 @@ open(sys.argv[1], 'wb').write(data)
     ClickControl 'sign-dialog-run'
     Start-Sleep -Milliseconds 800
     Expect 'R6.15 signing with an image layout but no image is refused' (($null -ne (Ctrl (State) 'sign-dialog')) -and ((Get-CurrentRevisionIndex) -ne 1)) 'signed without an image'
+    ClickControl 'NamedInteger("sign-date", 2)'
+    ClickControl 'sign-tz'
+    Start-Sleep -Milliseconds 300
     ClickControl 'sign-image-pick'
     Start-Sleep -Milliseconds 400
     ClickControl 'sign-dialog-run'
@@ -245,6 +248,69 @@ else:
     Start-Sleep -Seconds 1
     $o = Run-Py $probe @($samplePdf)
     Expect 'R6.15 the signature box is visible and carries the chosen image' ($o -eq 'sig visible image') "probe=$o"
+    $textProbe = @'
+import sys, re, pikepdf
+d = pikepdf.open(sys.argv[1])
+f = [x for x in d.Root.AcroForm.Fields if x.get("/FT") == "/Sig"][0]
+def cmap_of(font):
+    tu = font.get("/ToUnicode")
+    if tu is None: return {}
+    txt = tu.read_bytes().decode("latin1")
+    m = {}
+    for blk in re.findall(r"beginbfchar(.*?)endbfchar", txt, re.S):
+        for a, b in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", blk):
+            m[int(a, 16)] = bytes.fromhex(b).decode("utf-16-be", "replace")
+    for blk in re.findall(r"beginbfrange(.*?)endbfrange", txt, re.S):
+        for a, b, c in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", blk):
+            base = int(c, 16)
+            for i, code in enumerate(range(int(a, 16), int(b, 16) + 1)):
+                m[code] = chr(base + i)
+    return m
+def unescape(lit):
+    out = []; i = 0
+    while i < len(lit):
+        c = lit[i]
+        if c == "\\" and i + 1 < len(lit):
+            n = lit[i + 1]
+            if n.isdigit():
+                j = i + 1; oct_ = ""
+                while j < len(lit) and len(oct_) < 3 and lit[j] in "01234567":
+                    oct_ += lit[j]; j += 1
+                out.append(int(oct_, 8)); i = j; continue
+            out.append(ord(n)); i += 2; continue
+        out.append(ord(c)); i += 1
+    return out
+def text_of(form, depth=0):
+    out = []
+    res = form.get("/Resources")
+    fonts = {}; xobjs = {}
+    if res is not None:
+        if "/Font" in res:
+            for k in res.Font.keys(): fonts[str(k)] = cmap_of(res.Font[k])
+        if "/XObject" in res:
+            for k in res.XObject.keys(): xobjs[str(k)] = res.XObject[k]
+    data = form.read_bytes().decode("latin1")
+    cur = {}
+    for m in re.finditer(r"(/[^\s/]+)\s+[-\d.]+\s+Tf|(/[^\s/]+)\s+Do|\(", data):
+        if m.group(1): cur = fonts.get(m.group(1), {})
+        elif m.group(2):
+            if depth < 4 and m.group(2) in xobjs and xobjs[m.group(2)].get("/Subtype") == "/Form":
+                out.append(text_of(xobjs[m.group(2)], depth + 1))
+        else:
+            i = m.end(); lit = ""
+            while i < len(data) and data[i] != ")":
+                if data[i] == "\\" and i + 1 < len(data):
+                    lit += data[i:i + 2]; i += 2
+                else:
+                    lit += data[i]; i += 1
+            if data[i + 1:].lstrip().startswith("Tj"):
+                out.append("".join(cur.get(code, chr(code)) for code in unescape(lit)) + " ")
+    return "".join(out)
+print(text_of(f.AP.N))
+'@
+    $shown = Run-Py $textProbe @($samplePdf)
+    Expect 'R6.14 the box shows the date in words, with the time zone' ($shown -match '\d{2}\s+\S+\s+\d{2}\s+\S+\s+\d{4}' -and $shown -notmatch '\d{2}/\d{2}/\d{4}' -and $shown -match 'UTC[+-]\d{2}:\d{2}') "text=$shown"
+    Expect 'R6.14 the box also shows the signer organization' ($shown -match 'Chef E2E Org') "text=$shown"
 }
 
 catch {

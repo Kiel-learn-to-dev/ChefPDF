@@ -2396,6 +2396,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I13, I14
 - **Ghi chú:** (2026-12-08) Mới có ô lý do và nơi ký trong hộp thoại ký .pfx (chưa có định dạng ngày giờ). (2026-12-08, bổ sung) **Lý do (tiêu chí 3):** dưới ô lý do có nút gợi ý: lý do đã nhập gần đây (tối đa 5, mới nhất trước, bỏ trùng, cắt 200 ký tự, khóa `signReasons`) rồi 3 lý do có sẵn ("Tôi đồng ý…", "Tôi là tác giả…", "Tôi phê duyệt…"); bấm nút điền vào ô. Lý do được nhớ khi gửi lệnh ký. 3 test thuần; E2E `sign-dialog` kiểm lý do vào settings.json, nút đầu là lý do vừa dùng, bấm nút điền ô. **Chưa làm:** định dạng ngày giờ, giờ TSA (tiêu chí 1, 2), nơi ký mặc định, `sig_datetime.rs`.
+- **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại ký có chọn định dạng ngày giờ trong khung chữ ký (4 mẫu, gồm "Ngày dd tháng MM năm yyyy") và tùy chọn kèm múi giờ, gửi qua `template.dateFormat/showTimezone`. E2E `sign-image` ký thật bằng .pfx rồi giải mã chữ trong hình thức chữ ký của PDF: có ngày dạng chữ tiếng Việt, có `UTC+07:00`, không còn dạng `dd/mm/yyyy`, có tên tổ chức. Chưa làm: chỉnh dòng nào hiện (R6.14 đầy đủ), mẫu tự đặt tên.
 - **Trạng thái:** 🔄
 
 ### R6.15 · Bố cục mẫu chữ ký · M
