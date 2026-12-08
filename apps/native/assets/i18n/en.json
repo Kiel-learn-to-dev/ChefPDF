@@ -4865,6 +4865,13 @@
     "licencesValue": "Third-party libraries and their licences: see the NOTICE file in the install folder.",
     "openLogs": "Open logs folder",
     "openDataDir": "Open data folder",
+    "checkUpdate": "Check for updates",
+    "updateChecking": "Checking…",
+    "updateUpToDate": "You have the latest version ({{version}}).",
+    "updateNewer": "New version {{version}} is available.",
+    "updateNone": "No release to compare with yet.",
+    "updateError": "Could not check: {{message}}",
+    "openRelease": "Open download page",
     "registerOpenWith": "Register “Open with Chef PDF”",
     "unregisterOpenWith": "Remove “Open with” registration",
     "defaultApps": "Set Chef PDF as default…"

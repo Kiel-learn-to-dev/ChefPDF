@@ -47,13 +47,72 @@ pub struct SettingsPanel {
     open_data_handle: FocusHandle,
     /// Ba nút "Mở bằng" (R9.02): đăng ký, gỡ, mở cài đặt ứng dụng mặc định của Windows.
     assoc_handles: [FocusHandle; 3],
+    /// Kiểm tra bản mới thủ công (R9.08): trạng thái và hai nút (kiểm tra, mở trang tải).
+    update: UpdateUi,
+    update_handles: [FocusHandle; 2],
     /// Phần tử có tiêu điểm lúc mở hộp thoại; tiêu điểm trả về đó khi đóng.
     return_to: Option<FocusHandle>,
     dir_input: Entity<TextInput>,
     _subscription: Subscription,
 }
 
+/// Trạng thái kiểm tra bản mới hiện trong mục Giới thiệu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateUi {
+    Idle,
+    Checking,
+    /// Thông điệp đã dịch và, khi có bản mới, đường dẫn trang tải.
+    Done {
+        message: String,
+        url: Option<String>,
+    },
+}
+
+/// Chuyển kết quả kiểm tra thành thông điệp hiển thị.
+fn update_ui_of(result: Result<crate::update_check::UpdateStatus, String>) -> UpdateUi {
+    use crate::update_check::UpdateStatus;
+    match result {
+        Ok(UpdateStatus::UpToDate) => UpdateUi::Done {
+            message: i18n::t_with("about.updateUpToDate", &[("version", app_version())]),
+            url: None,
+        },
+        Ok(UpdateStatus::Newer { version, url }) => UpdateUi::Done {
+            message: i18n::t_with("about.updateNewer", &[("version", &version)]),
+            url: Some(url),
+        },
+        Ok(UpdateStatus::NoReleases) => UpdateUi::Done {
+            message: t("about.updateNone"),
+            url: None,
+        },
+        Err(message) => UpdateUi::Done {
+            message: i18n::t_with("about.updateError", &[("message", &message)]),
+            url: None,
+        },
+    }
+}
+
 impl SettingsPanel {
+    /// Kiểm tra bản mới trong luồng nền; không tự tải hay cập nhật (D36).
+    pub fn check_update(&mut self, cx: &mut Context<Self>) {
+        if self.update == UpdateUi::Checking {
+            return;
+        }
+        self.update = UpdateUi::Checking;
+        cx.notify();
+        let task = cx.background_executor().spawn(async move {
+            crate::update_check::fetch(crate::update_check::RELEASES_API)
+                .and_then(|json| crate::update_check::interpret(app_version(), &json))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.update = update_ui_of(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Đọc settings.json trong userData (hoặc thư mục thử nghiệm). Lỗi đọc không làm sập app.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (settings, read_error) = match Settings::load(&settings::user_data_dir()) {
@@ -92,6 +151,8 @@ impl SettingsPanel {
             open_logs_handle: cx.focus_handle(),
             open_data_handle: cx.focus_handle(),
             assoc_handles: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            update: UpdateUi::Idle,
+            update_handles: [cx.focus_handle(), cx.focus_handle()],
             return_to: None,
             dir_input,
             _subscription: subscription,
@@ -321,7 +382,17 @@ fn field(label: SharedString, control: impl IntoElement, dark: bool) -> impl Int
 
 /// Dựng hộp thoại nếu đang mở. Mọi thay đổi đi qua `panel`, nơi duy nhất ghi file.
 pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -> Option<Dialog> {
-    let (theme, language, dark, errors, theme_handles, close_handle, dir_input, about_handles) = {
+    let (
+        theme,
+        language,
+        dark,
+        errors,
+        theme_handles,
+        close_handle,
+        dir_input,
+        about_handles,
+        update,
+    ) = {
         let state = panel.read(cx);
         if !state.open {
             return None;
@@ -340,7 +411,10 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 state.assoc_handles[0].clone(),
                 state.assoc_handles[1].clone(),
                 state.assoc_handles[2].clone(),
+                state.update_handles[0].clone(),
+                state.update_handles[1].clone(),
             ],
+            state.update.clone(),
         )
     };
     let theme_items: Vec<ToggleItem> = [
@@ -424,6 +498,8 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         reg_handle,
         unreg_handle,
         default_handle,
+        check_handle,
+        release_handle,
     ] = about_handles;
     let mut dialog = Dialog::new("settings", t("settings.title"), Width::Md, dark)
         .close("settings-close", close_handle.clone(), t("common.close"))
@@ -443,6 +519,12 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
             logs_handle,
             data_handle,
             [reg_handle, unreg_handle, default_handle],
+            dark,
+        ))
+        .child(update_row(
+            panel,
+            update,
+            [check_handle, release_handle],
             dark,
         ))
         .action(
@@ -615,4 +697,128 @@ fn assoc_row(handles: [FocusHandle; 3], dark: bool) -> Option<impl IntoElement> 
 #[cfg(not(windows))]
 fn assoc_row(_handles: [FocusHandle; 3], _dark: bool) -> Option<gpui::Empty> {
     None
+}
+
+/// Hàng kiểm tra bản mới (R9.08): nút kiểm tra, kết quả và, khi có bản mới, nút mở trang tải.
+fn update_row(
+    panel: &Entity<SettingsPanel>,
+    state: UpdateUi,
+    handles: [FocusHandle; 2],
+    dark: bool,
+) -> impl IntoElement {
+    let muted = if dark {
+        chef_theme::dark::C_TEXT_2
+    } else {
+        chef_theme::light::C_TEXT_2
+    };
+    let [check, release] = handles;
+    let busy = state == UpdateUi::Checking;
+    let check_panel = panel.clone();
+    let mut row = div().mt(px(10.)).flex().flex_col().gap(px(8.)).child(
+        div().flex().child(
+            Button::new("about-check-update", check)
+                .label(if busy {
+                    t("about.updateChecking")
+                } else {
+                    t("about.checkUpdate")
+                })
+                .dark(dark)
+                .disabled(busy)
+                .on_click(move |_, _, cx| {
+                    check_panel.update(cx, |this, cx| this.check_update(cx));
+                }),
+        ),
+    );
+    if let UpdateUi::Done { message, url } = state {
+        row = row.child(
+            div()
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .text_color(rgba(chef_ui::button::pack(muted)))
+                .child(message),
+        );
+        if let Some(url) = url {
+            row = row.child(
+                div().flex().child(
+                    Button::new("about-open-release", release)
+                        .label(t("about.openRelease"))
+                        .dark(dark)
+                        .on_click(move |_, _, _| open_url(&url)),
+                ),
+            );
+        }
+    }
+    row
+}
+
+/// Mở một địa chỉ web bằng trình duyệt mặc định. Chỉ nhận http(s).
+fn open_url(url: &str) {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return;
+    }
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(not(windows))]
+    let result = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Err(error) = result {
+        crate::logging::info(&format!("không mở được {url}: {error}"));
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    use crate::update_check::UpdateStatus;
+
+    #[test]
+    fn update_messages_cover_every_outcome_without_a_token() {
+        let UpdateUi::Done { message, url } = update_ui_of(Ok(UpdateStatus::UpToDate)) else {
+            panic!("UpToDate")
+        };
+        assert!(message.contains(app_version()) && url.is_none());
+        let UpdateUi::Done { message, url } = update_ui_of(Ok(UpdateStatus::Newer {
+            version: "9.9.9".into(),
+            url: "https://example.test/r".into(),
+        })) else {
+            panic!("Newer")
+        };
+        assert!(message.contains("9.9.9"));
+        assert_eq!(url.as_deref(), Some("https://example.test/r"));
+        let UpdateUi::Done { message, .. } = update_ui_of(Err("mất mạng".into())) else {
+            panic!("Err")
+        };
+        assert!(message.contains("mất mạng"), "lỗi mạng báo rõ: {message}");
+        assert!(matches!(
+            update_ui_of(Ok(UpdateStatus::NoReleases)),
+            UpdateUi::Done { url: None, .. }
+        ));
+    }
+
+    #[test]
+    fn about_and_update_keys_exist_in_both_languages() {
+        let keys = [
+            "about.checkUpdate",
+            "about.updateChecking",
+            "about.updateUpToDate",
+            "about.updateNewer",
+            "about.updateNone",
+            "about.updateError",
+            "about.openRelease",
+            "about.registerOpenWith",
+            "about.unregisterOpenWith",
+            "about.defaultApps",
+        ];
+        for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
+            let catalog = chef_ui::i18n::catalog(lang);
+            for key in keys {
+                assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn open_url_ignores_non_http_schemes() {
+        // Không panic và không chạy gì với đường dẫn lạ (file:, ms-settings:, chuỗi rỗng).
+        open_url("");
+        open_url("file:///C:/Windows/System32/calc.exe");
+    }
 }

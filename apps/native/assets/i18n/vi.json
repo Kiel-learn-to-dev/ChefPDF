@@ -4845,6 +4845,13 @@
     "licencesValue": "Thư viện bên thứ ba và giấy phép: xem tệp NOTICE trong thư mục cài đặt.",
     "openLogs": "Mở thư mục nhật ký",
     "openDataDir": "Mở thư mục dữ liệu",
+    "checkUpdate": "Kiểm tra bản mới",
+    "updateChecking": "Đang kiểm tra…",
+    "updateUpToDate": "Bạn đang dùng bản mới nhất ({{version}}).",
+    "updateNewer": "Có bản mới {{version}}.",
+    "updateNone": "Chưa có bản phát hành nào để so sánh.",
+    "updateError": "Không kiểm tra được: {{message}}",
+    "openRelease": "Mở trang tải",
     "registerOpenWith": "Đăng ký “Mở bằng Chef PDF”",
     "unregisterOpenWith": "Gỡ đăng ký “Mở bằng”",
     "defaultApps": "Chọn Chef PDF làm mặc định…"

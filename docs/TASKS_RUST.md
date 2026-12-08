@@ -3046,7 +3046,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R9.06
 - **File:** `apps/native/crates/chef-app/src/update_check.rs`
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) `update_check.rs`: `interpret` đọc danh sách release GitHub (bỏ bản nháp và bản thử, so số phiên bản), `fetch` gọi `curl.exe` tối đa 10 giây, không token, không gửi dữ liệu người dùng. Nút "Kiểm tra bản mới" trong mục Giới thiệu của Cài đặt: báo "đã mới nhất", "có bản mới" kèm nút mở trang tải, "chưa có bản phát hành", hoặc lỗi mạng bằng tiếng Việt (test đơn vị cho từng kết quả). **Chưa kiểm:** gọi mạng thật (repo chưa có release; chủ dự án thử khi đã đăng release), thử khi mất mạng, E2E.
+- **Trạng thái:** 🔄
 
 ### R9.09 · Di chuyển dữ liệu từ Electron · M
 - **Mô tả:** dùng chung thư mục userData (D73). Đọc `settings.json`, giữ `sessions/` (rev file là PDF thường, mở được), `library/`. Không đọc `secrets.json` (ciphertext của safeStorage): báo người dùng nhập lại mật khẩu PFX và khóa thư viện chữ ký.
