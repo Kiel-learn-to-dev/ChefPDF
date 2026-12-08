@@ -2967,7 +2967,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R9.04
 - **File:** `apps/native/crates/chef-app/src/file_assoc.rs`
 - **Tính năng:** A5
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) `file_assoc.rs`: `register`/`unregister` ghi `HKCU\Software\Classes` (ProgID `ChefPDF.Document`, `.pdf\OpenWithProgids`, `Applications\ChefPDF.exe`), test trên khóa tạm `HKCU\Software\ChefPDFTest`; ba nút trong mục Giới thiệu của Cài đặt (đăng ký, gỡ, mở trang ứng dụng mặc định của Windows). **Chủ dự án kiểm:** chuột phải PDF có "Mở bằng Chef PDF", đặt mặc định, gỡ đăng ký (tiêu chí 1–3, thao tác thật). Gỡ tự động khi gỡ cài đặt chờ bộ cài (R9.04).
+- **Trạng thái:** 🔄
 
 ### R9.03 · In ra máy in · M
 - **Mô tả:** hộp thoại in của Windows, chọn trang, in từ app bất kỳ ra PDF (qua máy in PDF của Windows). Giữ phạm vi như A7.

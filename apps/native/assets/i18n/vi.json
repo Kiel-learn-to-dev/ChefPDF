@@ -4838,7 +4838,10 @@
     "licences": "Giấy phép",
     "licencesValue": "Thư viện bên thứ ba và giấy phép: xem tệp NOTICE trong thư mục cài đặt.",
     "openLogs": "Mở thư mục nhật ký",
-    "openDataDir": "Mở thư mục dữ liệu"
+    "openDataDir": "Mở thư mục dữ liệu",
+    "registerOpenWith": "Đăng ký “Mở bằng Chef PDF”",
+    "unregisterOpenWith": "Gỡ đăng ký “Mở bằng”",
+    "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "findReplace": {
     "title": "Tìm & thay thế",

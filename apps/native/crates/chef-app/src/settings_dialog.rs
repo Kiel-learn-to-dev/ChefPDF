@@ -45,6 +45,8 @@ pub struct SettingsPanel {
     /// Hai nút của mục Giới thiệu: mở thư mục nhật ký và thư mục dữ liệu (R9.06).
     open_logs_handle: FocusHandle,
     open_data_handle: FocusHandle,
+    /// Ba nút "Mở bằng" (R9.02): đăng ký, gỡ, mở cài đặt ứng dụng mặc định của Windows.
+    assoc_handles: [FocusHandle; 3],
     /// Phần tử có tiêu điểm lúc mở hộp thoại; tiêu điểm trả về đó khi đóng.
     return_to: Option<FocusHandle>,
     dir_input: Entity<TextInput>,
@@ -89,6 +91,7 @@ impl SettingsPanel {
             close_handle: cx.focus_handle(),
             open_logs_handle: cx.focus_handle(),
             open_data_handle: cx.focus_handle(),
+            assoc_handles: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             return_to: None,
             dir_input,
             _subscription: subscription,
@@ -334,6 +337,9 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
             [
                 state.open_logs_handle.clone(),
                 state.open_data_handle.clone(),
+                state.assoc_handles[0].clone(),
+                state.assoc_handles[1].clone(),
+                state.assoc_handles[2].clone(),
             ],
         )
     };
@@ -412,7 +418,13 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     tab_order.push(language_focus);
     tab_order.push(dir_focus);
     tab_order.extend(about_handles.iter().cloned());
-    let [logs_handle, data_handle] = about_handles;
+    let [
+        logs_handle,
+        data_handle,
+        reg_handle,
+        unreg_handle,
+        default_handle,
+    ] = about_handles;
     let mut dialog = Dialog::new("settings", t("settings.title"), Width::Md, dark)
         .close("settings-close", close_handle.clone(), t("common.close"))
         .tab_order(tab_order)
@@ -427,7 +439,12 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         .child(field(t("settings.language").into(), language_select, dark))
         .child(field(t("settings.defaultSaveDir").into(), dir_field, dark))
         .child(hint)
-        .child(about_section(logs_handle, data_handle, dark))
+        .child(about_section(
+            logs_handle,
+            data_handle,
+            [reg_handle, unreg_handle, default_handle],
+            dark,
+        ))
         .action(
             Button::new("settings-done", close_handle)
                 .variant(Variant::Primary)
@@ -461,7 +478,12 @@ fn open_folder(path: &Path) {
 }
 
 /// Mục Giới thiệu (R9.06): phiên bản, môi trường, ghi chú dùng cá nhân, giấy phép, hai nút mở thư mục.
-fn about_section(logs: FocusHandle, data: FocusHandle, dark: bool) -> impl IntoElement {
+fn about_section(
+    logs: FocusHandle,
+    data: FocusHandle,
+    assoc: [FocusHandle; 3],
+    dark: bool,
+) -> impl IntoElement {
     let (text, muted, border) = if dark {
         (
             chef_theme::dark::C_TEXT,
@@ -547,4 +569,50 @@ fn about_section(logs: FocusHandle, data: FocusHandle, dark: bool) -> impl IntoE
                         .on_click(move |_, _, _| open_folder(&data_dir)),
                 ),
         )
+        .children(assoc_row(assoc, dark))
+}
+
+/// Hàng nút "Mở bằng Chef PDF" (R9.02). Chỉ có trên Windows.
+#[cfg(windows)]
+fn assoc_row(handles: [FocusHandle; 3], dark: bool) -> Option<impl IntoElement> {
+    let [register, unregister, defaults] = handles;
+    let exe = std::env::current_exe().ok()?;
+    Some(
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(8.))
+            .child(
+                Button::new("about-assoc-register", register)
+                    .label(t("about.registerOpenWith"))
+                    .dark(dark)
+                    .on_click(move |_, _, _| {
+                        if let Err(error) =
+                            crate::file_assoc::register(&exe, crate::file_assoc::CLASSES_ROOT)
+                        {
+                            crate::logging::info(&error);
+                        }
+                    }),
+            )
+            .child(
+                Button::new("about-assoc-unregister", unregister)
+                    .label(t("about.unregisterOpenWith"))
+                    .dark(dark)
+                    .on_click(move |_, _, _| {
+                        crate::file_assoc::unregister(crate::file_assoc::CLASSES_ROOT)
+                    }),
+            )
+            .child(
+                Button::new("about-assoc-default", defaults)
+                    .label(t("about.defaultApps"))
+                    .dark(dark)
+                    .on_click(move |_, _, _| crate::file_assoc::open_default_apps_settings()),
+            ),
+    )
+}
+
+#[cfg(not(windows))]
+fn assoc_row(_handles: [FocusHandle; 3], _dark: bool) -> Option<gpui::Empty> {
+    None
 }

@@ -62,6 +62,8 @@ mod draw;
 mod drop;
 mod drop_workflow;
 mod export_model;
+#[cfg(windows)]
+mod file_assoc;
 mod find;
 mod find_replace_model;
 mod forms_create;

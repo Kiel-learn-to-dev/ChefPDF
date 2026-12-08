@@ -4858,7 +4858,10 @@
     "licences": "Licences",
     "licencesValue": "Third-party libraries and their licences: see the NOTICE file in the install folder.",
     "openLogs": "Open logs folder",
-    "openDataDir": "Open data folder"
+    "openDataDir": "Open data folder",
+    "registerOpenWith": "Register “Open with Chef PDF”",
+    "unregisterOpenWith": "Remove “Open with” registration",
+    "defaultApps": "Set Chef PDF as default…"
   },
   "findReplace": {
     "title": "Find & replace",
