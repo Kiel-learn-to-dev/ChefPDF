@@ -564,7 +564,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         NO_DOC,
         &[],
         true,
-        crate::sign_dialogs::open,
+        crate::sign_batch_dialog::open,
     ),
     spec(
         C::VerifyPanel,

@@ -131,6 +131,7 @@ mod sig_separate_model;
 mod sig_vault;
 mod sign_anchor;
 mod sign_batch;
+mod sign_batch_dialog;
 mod sign_dialogs;
 mod sign_placement;
 mod sign_request;

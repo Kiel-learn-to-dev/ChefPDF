@@ -2505,6 +2505,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I31
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: `batch_problem` và `build_batch_params` cho `sign.batch`.
+- **Ghi chú:** (2026-12-08) Hộp thoại "Ký hàng loạt" viết tay `sign_batch_dialog.rs` (`Custom::BatchSign`, lệnh "Ký hàng loạt"): thêm nhiều PDF (chống trùng, tối đa 200), một chứng thư .pfx và mật khẩu (xóa khỏi ô khi chạy), lý do, vị trí ẩn / góc phải dưới trang cuối / dưới chữ mốc, tick kiểm tra từng file và dừng khi lỗi đầu tiên; chạy `sign.batch` như việc độc lập; file ra thêm hậu tố `_da-ky`, không ghi đè bản gốc. Bảng kết quả từng file (đã ký kèm kết quả kiểm tra chữ ký, lỗi kèm lý do, bỏ qua), tổng kết và nút "Thử lại file lỗi". 2 test thuần mới (dòng kết quả, tham số) và test khóa i18n. E2E `e2e-native-sign-batch-dialog.ps1` trên lõi thật, 5/5 PASS: hai file đúng ký ra `_da-ky` có chữ ký nhúng, file hỏng báo lỗi và không có file ra, bản gốc nguyên vẹn. **Chưa làm:** ký bằng token và nhập PIN một lần (R6.05, cần token thật), chọn thư mục đích và ghi đè bản gốc, thêm cả thư mục, mật khẩu từng file mã hóa, vùng ký tự đặt, kéo thả file, nối với quy trình (R6.26), hủy giữa chừng, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.25 · Sau khi ký · S
