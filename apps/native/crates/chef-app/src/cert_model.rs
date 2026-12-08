@@ -224,6 +224,63 @@ pub fn cert_card(info: &Value, local_offset_min: i64) -> CertCard {
     }
 }
 
+/// Số ngày còn lại tới hạn thì nhắc "sắp hết hạn" (R6.03).
+pub const EXPIRY_WARN_DAYS: i64 = 30;
+
+/// Một dòng chứng thư của kho Windows (`sign.listStoreCertificates`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoreRow {
+    pub title: String,
+    pub issuer: String,
+    pub valid_to: String,
+    pub expiry: Expiry,
+    /// Âm khi đã hết hạn; None khi không đọc được `notAfter`.
+    pub days_left: Option<i64>,
+    pub has_private_key: bool,
+}
+
+/// Tên chung (CN) của chuỗi RFC 4514 "CN=An,O=X"; nếu không có CN thì trả nguyên chuỗi.
+pub fn common_name(dn: &str) -> String {
+    dn.split([',', '+'])
+        .map(str::trim)
+        .find_map(|part| part.strip_prefix("CN="))
+        .map(str::to_string)
+        .unwrap_or_else(|| dn.to_string())
+}
+
+/// Đọc danh sách chứng thư của kho. `now_secs` là giây UNIX hiện tại. Hết hạn rồi lên đầu danh sách
+/// mức cảnh báo, chứng thư có khóa riêng lên trước chứng thư không ký được.
+pub fn store_rows(data: &Value, now_secs: i64, local_offset_min: i64) -> Vec<StoreRow> {
+    let mut rows: Vec<StoreRow> = data
+        .get("certificates")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .map(|c| {
+                    let not_after = text(c, "notAfter");
+                    let secs = parse_iso(&not_after);
+                    let days_left = secs.map(|s| (s - now_secs).div_euclid(86_400));
+                    let expired = secs.is_some_and(|s| s < now_secs);
+                    let soon = days_left.is_some_and(|d| d <= EXPIRY_WARN_DAYS);
+                    StoreRow {
+                        title: common_name(&text(c, "subject")),
+                        issuer: common_name(&text(c, "issuer")),
+                        valid_to: format_date(&not_after, local_offset_min),
+                        expiry: expiry_level(expired, soon),
+                        days_left,
+                        has_private_key: c
+                            .get("hasPrivateKey")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    rows.sort_by_key(|r| !r.has_private_key);
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +351,36 @@ mod tests {
         assert_eq!(c.valid_to, "01/01/2028 00:00");
         assert_eq!(c.identity.len(), 1);
         assert_eq!(c.key_usage, ["digitalSignature"]);
+    }
+    #[test]
+    fn store_rows_flag_expired_and_soon_and_put_signable_first() {
+        let now = parse_iso("2026-12-08T00:00:00+00:00").unwrap();
+        let data = json!({"certificates":[
+            {"subject":"CN=Cũ,O=X","issuer":"CN=CA","notAfter":"2026-12-01T00:00:00+00:00","hasPrivateKey":false},
+            {"subject":"CN=Sắp","issuer":"CN=CA","notAfter":"2026-12-20T00:00:00+00:00","hasPrivateKey":true},
+            {"subject":"CN=Tốt","issuer":"CN=CA","notAfter":"2028-01-01T00:00:00+00:00","hasPrivateKey":true},
+            {"subject":"CN=Hỏng","issuer":"","notAfter":"không phải ngày","hasPrivateKey":true}
+        ]});
+        let rows = store_rows(&data, now, 0);
+        let by = |name: &str| rows.iter().find(|r| r.title == name).unwrap().clone();
+        assert_eq!(
+            (by("Cũ").expiry, by("Cũ").days_left),
+            (Expiry::Expired, Some(-7))
+        );
+        assert_eq!(
+            (by("Sắp").expiry, by("Sắp").days_left),
+            (Expiry::Soon, Some(12))
+        );
+        assert_eq!(by("Tốt").expiry, Expiry::None);
+        assert_eq!(
+            (by("Hỏng").expiry, by("Hỏng").days_left),
+            (Expiry::None, None)
+        );
+        assert!(
+            !rows[3].has_private_key,
+            "chứng thư không có khóa riêng xuống cuối"
+        );
+        assert_eq!(common_name("O=X, CN=An Nguyen ,C=VN"), "An Nguyen");
+        assert_eq!(common_name("không có cn"), "không có cn");
     }
 }

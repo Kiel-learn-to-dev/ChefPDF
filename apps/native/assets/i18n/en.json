@@ -2424,6 +2424,12 @@
     }
   },
   "certs": {
+    "storeTitle": "Certificates in Windows (personal store)",
+    "storeLoading": "Reading the certificate store…",
+    "storeEmpty": "The Windows personal store has no certificates.",
+    "storeError": "Could not read the certificate store: {{message}}",
+    "noPrivateKey": "No private key, cannot sign",
+    "refresh": "Refresh",
     "title": "Certificates & tokens",
     "description": "Sign with a .pfx/.p12 certificate file or a USB token.",
     "sectionFile": "Certificate file (.pfx / .p12)",

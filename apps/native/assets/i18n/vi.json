@@ -2404,6 +2404,12 @@
     }
   },
   "certs": {
+    "storeTitle": "Chứng thư trong Windows (kho cá nhân)",
+    "storeLoading": "Đang đọc kho chứng thư…",
+    "storeEmpty": "Kho cá nhân của Windows chưa có chứng thư nào.",
+    "storeError": "Không đọc được kho chứng thư: {{message}}",
+    "noPrivateKey": "Không có khóa riêng, không ký được",
+    "refresh": "Đọc lại",
     "title": "Chứng thư & token",
     "description": "Ký bằng file chứng thư .pfx/.p12 hoặc bằng USB token.",
     "sectionFile": "File .pfx / .p12",

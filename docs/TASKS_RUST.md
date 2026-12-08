@@ -2239,6 +2239,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `certs`
 - **Tính năng:** I1
 - **Ghi chú:** (2026-11-24) `sign.listTokens` (kết quả dạng dòng); chỉ kiểm dạng tham số (cần token thật). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-08) `cert_manager.rs`: hộp thoại "Chứng thư & token" viết tay (lệnh `sign.certs`) đọc kho cá nhân Windows qua `sign.listStoreCertificates` với lõi thật, thẻ từng chứng thư (tên chung, đơn vị cấp, hạn), đánh dấu không có khóa riêng, nút Đọc lại, trạng thái rỗng/lỗi. E2E `scripts/e2e-native-certs-dialog.ps1` 2/2 PASS. **Chưa làm:** liệt kê token (`sign.listTokens`), phần file .pfx (R6.02), ảnh ui-audit. Ngày hạn hiện theo UTC (chưa có múi giờ cục bộ).
 - **Trạng thái:** 🔄
 
 ### R6.02 · Chứng thư file .pfx và .p12 · S
@@ -2261,7 +2262,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/cert_info.rs`
 - **E2E:** `certs`
 - **Tính năng:** I3
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Nhắc hạn trong danh sách chứng thư Windows: còn ≤ 30 ngày hiện "!" kèm số ngày còn lại và lời nhắc, đã hết hạn hiện "✕" viền và chữ đỏ (`cert_model::store_rows`, 1 test; màu không phải tín hiệu duy nhất). **Chưa làm:** thẻ chi tiết MST/CCCD/công dụng từ `sign.certInfo` (đã có `cert_card`), nhắc cho chứng thư .pfx và token; E2E `certs` với chứng thư hạn giả.
+- **Trạng thái:** 🔄
 
 ### R6.04 · Danh bạ driver token · M
 - **Mô tả:** file dữ liệu CA → đời token → hệ điều hành → đường dẫn thư viện PKCS#11. Cập nhật được mà không cần bản app mới (`sign_trust` và `docs/TOKENS.md` làm nguồn).
