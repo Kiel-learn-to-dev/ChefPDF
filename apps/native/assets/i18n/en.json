@@ -4937,6 +4937,9 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "byField": "Existing field",
+    "addField": "Add an empty signature field for someone else",
+    "noEmptyField": "The document has no empty signature field. Use “Add an empty signature field” first.",
     "tpl": "Signature template",
     "tplNone": "Core default",
     "libPick": "Choose from the library…",

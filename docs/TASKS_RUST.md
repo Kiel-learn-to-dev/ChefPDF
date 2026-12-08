@@ -2443,6 +2443,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_placement.rs`: hình học ba khung tọa độ, góc cố định, kéo, dời, đổi cỡ hộp (test mọi góc xoay). Còn lớp vẽ giao diện.
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_state.rs`: `PlacementStore` (hộp ký, xem trước chữ mốc, chọn hộp) và `SignDraft`.
 - **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" viết tay `sign_dialogs.rs` (`Custom::SignDoc`, lệnh "Ký tài liệu"): ký bằng file .pfx/.p12 qua `sign.pades` bằng `ApplyRevision` (một bước mới); chọn file, mật khẩu ẩn (xóa khỏi ô khi gửi, lõi không ghi vào nhật ký), lý do, nơi ký, cấp độ B-B hoặc B-T (TSA lấy từ Cài đặt, thiếu thì báo), vị trí ẩn hoặc góc phải dưới trang đang xem; tham số do `build_sign_request` dựng. 6 test thuần. E2E `e2e-native-sign-dialog.ps1` trên lõi thật, 4/4 PASS: nút Ký tắt khi chưa chọn file, tạo revision 1, file lưu có trường chữ ký với lý do đúng và chữ ký nhúng đọc được bằng pyHanko. **Chưa làm:** chứng thư kho Windows và token, kéo khung lên trang, ô ký sẵn, chữ mốc, mẫu chữ ký, certify, lý do có sẵn và nhớ lý do, kiểm bước thời gian B-T thật (cần mạng), ảnh ui-audit, bấm từng nút căn trong E2E.
+- **Ghi chú:** (2026-12-08, bổ sung) Ký vào ô có sẵn bằng tên ô (lõi vẽ khung trong ô; không gửi page/rect vì lõi từ chối khi ô đã tồn tại) và thêm ô ký trống: E2E `sign-flow` (xem R6.23). Còn thiếu: kéo thả khung ký lên trang, vị trí cố định theo tọa độ, chọn ô cụ thể.
 - **Trạng thái:** 🔄
 
 ### R6.18 · Ký thật bằng token qua lõi · L
@@ -2507,6 +2508,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/sig_multi.rs`
 - **E2E:** `signflow`
 - **Tính năng:** I30
+- **Ghi chú:** (2026-12-08) Hộp thoại ký có nút "Thêm ô ký trống cho người khác" (`sign.addField`, có hoàn tác; tên người cần ký lấy từ ô "Lý do" nếu có) và vị trí "Ô ký có sẵn" (`sign.listFields`, ký vào ô trống đầu tiên). E2E `sign-flow` trên lõi thật với file .pfx: ô trống tạo ở góc trái dưới; ký vào ô có sẵn không tạo thêm ô; người thứ hai ký tiếp, hai chữ ký đều hợp lệ (pyHanko), chữ ký trước kết thúc trước chữ ký sau (thứ tự ký ghi trong file). **Chưa làm:** chọn ô cụ thể khi có nhiều ô trống (hiện lấy ô đầu), danh sách người cần ký, E2E trên Adobe/Foxit (R6.19).
 - **Trạng thái:** ⬜
 
 ### R6.24 · Ký hàng loạt · M
