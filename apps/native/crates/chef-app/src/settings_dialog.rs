@@ -53,6 +53,12 @@ pub struct SettingsPanel {
     /// Phần tử có tiêu điểm lúc mở hộp thoại; tiêu điểm trả về đó khi đóng.
     return_to: Option<FocusHandle>,
     dir_input: Entity<TextInput>,
+    /// Tên người dùng cho biến {user} của con dấu (F2) và danh sách máy chủ TSA (I28), R9.01.
+    user_input: Entity<TextInput>,
+    tsa_input: Entity<TextInput>,
+    tsa_message: Option<String>,
+    _user_subscription: Subscription,
+    _tsa_subscription: Subscription,
     _subscription: Subscription,
 }
 
@@ -138,6 +144,26 @@ impl SettingsPanel {
                 }
             },
         );
+        let user_input = cx.new(|cx| TextInput::new(cx, t("settings.userName")));
+        let user_subscription = cx.subscribe(
+            &user_input,
+            |this: &mut SettingsPanel, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Submit) {
+                    let text = input.read(cx).text().to_string();
+                    this.set_user_name(&text, cx);
+                }
+            },
+        );
+        let tsa_input = cx.new(|cx| TextInput::new(cx, "https://…"));
+        let tsa_subscription = cx.subscribe(
+            &tsa_input,
+            |this: &mut SettingsPanel, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Submit) {
+                    let text = input.read(cx).text().to_string();
+                    this.set_tsa_urls(&text, cx);
+                }
+            },
+        );
         SettingsPanel {
             settings,
             read_error,
@@ -155,6 +181,11 @@ impl SettingsPanel {
             update_handles: [cx.focus_handle(), cx.focus_handle()],
             return_to: None,
             dir_input,
+            user_input,
+            tsa_input,
+            tsa_message: None,
+            _user_subscription: user_subscription,
+            _tsa_subscription: tsa_subscription,
             _subscription: subscription,
         }
     }
@@ -274,6 +305,13 @@ impl SettingsPanel {
         let text = self.save_dir.clone().unwrap_or_default();
         self.dir_input
             .update(cx, |input, cx| input.set_text(&text, cx));
+        let user = self.value("userName").as_str().unwrap_or("").to_string();
+        self.user_input
+            .update(cx, |input, cx| input.set_text(&user, cx));
+        let tsa = tsa_text(&self.value("tsaUrls"));
+        self.tsa_input
+            .update(cx, |input, cx| input.set_text(&tsa, cx));
+        self.tsa_message = None;
         self.return_to = window.focused(cx);
         self.open = true;
         window.focus(&self.theme_handles[theme_index(self.theme)], cx);
@@ -316,6 +354,32 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    /// Đặt tên người dùng (tối đa 80 ký tự) cho biến {user}; ghi ngay.
+    fn set_user_name(&mut self, text: &str, cx: &mut Context<Self>) {
+        let name: String = text.trim().chars().take(USER_NAME_MAX).collect();
+        self.write_key("userName", serde_json::Value::String(name), cx);
+    }
+
+    /// Đặt danh sách máy chủ TSA từ ô nhập (Enter): kiểm, bỏ trùng, tối đa 5; sai thì báo và không ghi.
+    fn set_tsa_urls(&mut self, text: &str, cx: &mut Context<Self>) {
+        match parse_tsa_input(text) {
+            Ok(urls) => {
+                self.write_key("tsaUrls", serde_json::json!(urls), cx);
+                self.tsa_message = Some(t("settings.tsa.saved"));
+            }
+            Err(message) => self.tsa_message = Some(message),
+        }
+        cx.notify();
+    }
+
+    fn write_key(&mut self, key: &'static str, value: serde_json::Value, cx: &mut Context<Self>) {
+        if let Some(settings) = self.settings.as_mut() {
+            settings.set_value(key, value);
+        }
+        self.save();
+        cx.notify();
+    }
+
     /// Đặt thư mục lưu mặc định từ ô nhập (Enter). Chuỗi rỗng là bỏ thư mục mặc định.
     fn set_save_dir(&mut self, text: &str, cx: &mut Context<Self>) {
         let dir = text.trim();
@@ -326,6 +390,45 @@ impl SettingsPanel {
         self.save();
         cx.notify();
     }
+}
+
+/// Độ dài tối đa của tên người dùng (khớp Electron).
+const USER_NAME_MAX: usize = 80;
+
+/// Danh sách TSA đang lưu thành một dòng, ngăn cách bằng "; ".
+fn tsa_text(value: &serde_json::Value) -> String {
+    value
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|v| v.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+        .unwrap_or_default()
+}
+
+/// Đọc ô TSA (ngăn cách bằng `;`, `,` hoặc xuống dòng). `Err` là thông điệp đã dịch, không ghi gì.
+fn parse_tsa_input(text: &str) -> Result<Vec<String>, String> {
+    let parts: Vec<&str> = text
+        .split([';', ',', '\n'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let cleaned = crate::sign_request::clean_tsa_urls(&parts);
+    if !cleaned.invalid.is_empty() {
+        return Err(i18n::t_with(
+            "settings.tsa.invalid",
+            &[("list", &cleaned.invalid.join(", "))],
+        ));
+    }
+    if cleaned.too_many {
+        return Err(i18n::t_with(
+            "settings.tsa.tooMany",
+            &[("max", &crate::sign_request::MAX_TSA_URLS.to_string())],
+        ));
+    }
+    Ok(cleaned.urls)
 }
 
 fn theme_index(theme: Theme) -> usize {
@@ -392,6 +495,7 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         dir_input,
         about_handles,
         update,
+        extra,
     ) = {
         let state = panel.read(cx);
         if !state.open {
@@ -415,8 +519,14 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
                 state.update_handles[1].clone(),
             ],
             state.update.clone(),
+            (
+                state.user_input.clone(),
+                state.tsa_input.clone(),
+                state.tsa_message.clone(),
+            ),
         )
     };
+    let (user_input, tsa_input, tsa_message) = extra;
     let theme_items: Vec<ToggleItem> = [
         "settings.themeSystem",
         "settings.themeLight",
@@ -463,6 +573,12 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     let dir_field =
         TextField::new("settings-save-dir", t("settings.defaultSaveDir"), dir_input).dark(dark);
 
+    let user_focus = user_input.read(cx).focus_handle(cx);
+    let user_field =
+        TextField::new("settings-user-name", t("settings.userName"), user_input).dark(dark);
+    let tsa_focus = tsa_input.read(cx).focus_handle(cx);
+    let tsa_field = TextField::new("settings-tsa", t("settings.tsa.label"), tsa_input).dark(dark);
+
     let hint_color = if dark {
         chef_theme::dark::C_TEXT_3
     } else {
@@ -491,6 +607,8 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     let mut tab_order = theme_handles;
     tab_order.push(language_focus);
     tab_order.push(dir_focus);
+    tab_order.push(user_focus);
+    tab_order.push(tsa_focus);
     tab_order.extend(about_handles.iter().cloned());
     let [
         logs_handle,
@@ -515,6 +633,22 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         .child(field(t("settings.language").into(), language_select, dark))
         .child(field(t("settings.defaultSaveDir").into(), dir_field, dark))
         .child(hint)
+        .child(field(t("settings.userName").into(), user_field, dark))
+        .child(
+            div()
+                .mb(px(8.))
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .text_color(rgba(chef_ui::button::pack(hint_color)))
+                .child(t("settings.userNameHint")),
+        )
+        .child(field(t("settings.tsa.label").into(), tsa_field, dark))
+        .child(
+            div()
+                .mb(px(8.))
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .text_color(rgba(chef_ui::button::pack(hint_color)))
+                .child(tsa_message.unwrap_or_else(|| t("settings.tsa.hint"))),
+        )
         .child(about_section(
             logs_handle,
             data_handle,
@@ -820,5 +954,64 @@ mod update_tests {
         // Không panic và không chạy gì với đường dẫn lạ (file:, ms-settings:, chuỗi rỗng).
         open_url("");
         open_url("file:///C:/Windows/System32/calc.exe");
+    }
+}
+
+#[cfg(test)]
+mod tsa_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn tsa_text_round_trips_and_validates() {
+        assert_eq!(tsa_text(&json!([])), "");
+        assert_eq!(tsa_text(&serde_json::Value::Null), "");
+        assert_eq!(
+            tsa_text(&json!(["https://a.com/", "http://b.com/ts"])),
+            "https://a.com/; http://b.com/ts"
+        );
+        // Ngăn cách bằng ; , hoặc xuống dòng; bỏ trùng; chuẩn hóa như Electron.
+        assert_eq!(
+            parse_tsa_input("HTTPS://A.com ; https://a.com/,\nhttp://b.com/ts"),
+            Ok(vec![
+                "https://a.com/".to_string(),
+                "http://b.com/ts".to_string()
+            ])
+        );
+        assert_eq!(parse_tsa_input("   "), Ok(vec![]));
+    }
+
+    #[test]
+    fn tsa_input_rejects_bad_or_too_many_without_partial_result() {
+        let err = parse_tsa_input("https://a.com; ftp://x; khong-phai-url").unwrap_err();
+        assert!(
+            err.contains("ftp://x") && err.contains("khong-phai-url"),
+            "{err}"
+        );
+        let many = (0..6)
+            .map(|i| format!("https://t{i}.com"))
+            .collect::<Vec<_>>()
+            .join(";");
+        let err = parse_tsa_input(&many).unwrap_err();
+        assert!(err.contains('5'), "{err}");
+    }
+
+    #[test]
+    fn tsa_and_user_keys_exist_in_both_languages() {
+        let keys = [
+            "settings.userName",
+            "settings.userNameHint",
+            "settings.tsa.label",
+            "settings.tsa.hint",
+            "settings.tsa.invalid",
+            "settings.tsa.tooMany",
+            "settings.tsa.saved",
+        ];
+        for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
+            let catalog = chef_ui::i18n::catalog(lang);
+            for key in keys {
+                assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
+            }
+        }
     }
 }

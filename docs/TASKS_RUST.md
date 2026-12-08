@@ -2976,7 +2976,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R2.14
 - **File:** `apps/native/crates/chef-app/src/settings.rs`
 - **Tính năng:** A4
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Cài đặt đã có đủ các khóa của `Settings` Electron: giao diện, ngôn ngữ, thư mục lưu, file gần đây, preset nén/scan/watermark (qua `Settings::value`/`set_value`, giữ khóa lạ khi ghi). Thêm vào hộp thoại: **Tên người dùng** (`userName`, biến `{user}`, tối đa 80 ký tự) và **máy chủ TSA** (`tsaUrls`, tối đa 5 địa chỉ http/https, bỏ trùng, địa chỉ sai báo rõ và không ghi), ghi bằng Enter; 3 test đơn vị; `e2e-native-settings` vẫn 0 lỗi. **Chưa làm:** ô trần cache (R1.33) và thời gian tự tắt lõi (R3.03) trong Cài đặt, preset mặc định cho nén/scan/đóng dấu chọn từ Cài đặt, test đọc file settings mẫu của Electron, ảnh ui-audit.
+- **Trạng thái:** 🔄
 
 ### R9.02 · Mở bằng app PDF và đặt làm mặc định · M
 - **Mô tả:** đăng ký ProgID và "Open with" trong `HKCU\Software\Classes` (không cần quyền quản trị). Đặt làm app PDF mặc định qua cơ chế của Windows (hộp thoại chọn ứng dụng).
