@@ -68,6 +68,14 @@ pub fn signable(rows: &[StoreRow]) -> Vec<StoreRow> {
         .collect()
 }
 
+/// Chế độ chứng nhận theo thứ tự nút và khóa i18n của nhãn.
+const CERTIFY: [(CertifyMode, &str); 4] = [
+    (CertifyMode::None, "sign.certify.none"),
+    (CertifyMode::NoChanges, "sign.certify.noChanges"),
+    (CertifyMode::FormFill, "sign.certify.formFill"),
+    (CertifyMode::Annotate, "sign.certify.annotate"),
+];
+
 pub struct SignDocDialog {
     ctx: ProcessContext,
     /// 0 = file .pfx/.p12, 1 = kho chứng thư Windows.
@@ -86,6 +94,9 @@ pub struct SignDocDialog {
     anchor: Entity<TextInput>,
     /// 0 = B-B, 1 = B-T.
     level: usize,
+    /// Thứ tự trong `CERTIFY`: không, khóa mọi thay đổi, điền form, điền form và chú thích.
+    certify: usize,
+    certify_focus: Vec<FocusHandle>,
     tsa_urls: Vec<String>,
     error: Option<String>,
     pick_focus: FocusHandle,
@@ -137,6 +148,8 @@ impl SignDocDialog {
             placement: 0,
             anchor: cx.new(|cx| TextInput::new(cx, t("signDoc.anchor"))),
             level: 0,
+            certify: 0,
+            certify_focus: (0..CERTIFY.len()).map(|_| cx.focus_handle()).collect(),
             tsa_urls,
             error: None,
             pick_focus: cx.focus_handle(),
@@ -223,7 +236,7 @@ impl SignDocDialog {
             reason: self.reason.read(cx).text().to_string(),
             location: self.location.read(cx).text().to_string(),
             contact: String::new(),
-            certify: CertifyMode::None,
+            certify: CERTIFY.get(self.certify).map_or(CertifyMode::None, |c| c.0),
             template: None,
         };
         let page = self.ctx.target_pages.first().copied().unwrap_or(0);
@@ -408,6 +421,18 @@ impl Render for SignDocDialog {
         let placement_entity = entity.clone();
         let level_entity = entity.clone();
         let anchor_input = self.anchor.clone();
+        let certify_entity = entity.clone();
+        let certify_items = CERTIFY
+            .iter()
+            .enumerate()
+            .map(|(i, (_, key))| {
+                ToggleItem::new(
+                    ("sign-certify", i as u32),
+                    self.certify_focus[i].clone(),
+                    t(key),
+                )
+            })
+            .collect::<Vec<_>>();
         let placement_items = ["signDoc.hidden", "signDoc.bottomRight", "signDoc.byAnchor"]
             .iter()
             .enumerate()
@@ -558,7 +583,26 @@ impl Render for SignDocDialog {
                             cx.notify();
                         });
                     }),
-            );
+            )
+            .child(
+                ToggleGroup::new("sign-certify", t("sign.certify.title"), certify_items)
+                    .selected(self.certify)
+                    .dark(dark)
+                    .on_change(move |i, _, cx| {
+                        certify_entity.update(cx, |me, cx| {
+                            me.certify = i;
+                            cx.notify();
+                        });
+                    }),
+            )
+            .when(self.certify != 0, |d| {
+                d.child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(t("sign.certify.warning")),
+                )
+            });
         if let Some(message) = self.error.clone() {
             main = main.child(
                 div()
@@ -582,6 +626,7 @@ impl Render for SignDocDialog {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }
         order.extend(self.level_focus.iter().cloned());
+        order.extend(self.certify_focus.iter().cloned());
         let dialog = TaskDialog::new("sign-dialog", t("sign.doc.title"), dark)
             .icon("icons/file-signature.svg")
             .size(Width::Lg)
@@ -791,6 +836,12 @@ mod tests {
             "signDoc.anchorEmpty",
             "signDoc.anchorMissing",
             "signDoc.anchorOffPage",
+            "sign.certify.title",
+            "sign.certify.none",
+            "sign.certify.noChanges",
+            "sign.certify.formFill",
+            "sign.certify.annotate",
+            "sign.certify.warning",
         ];
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);

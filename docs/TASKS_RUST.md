@@ -2483,6 +2483,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I29
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: tham số `certify` của yêu cầu ký.
+- **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có nhóm "Chứng nhận tài liệu" (không chứng nhận, khóa mọi thay đổi P=1, cho điền form P=2, cho điền form và chú thích P=3) kèm cảnh báo chỉ dùng cho chữ ký đầu tiên. E2E `e2e-native-sign-certify.ps1` trên lõi thật, 4/4 PASS: chọn P=1, file lưu có `/Perms /DocMDP` với P=1. **Chưa làm:** kiểm P=2 và P=3 trong E2E, chặn chọn chứng nhận khi tài liệu đã có chữ ký (ràng buộc mức quyền I32 trong hộp thoại), ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.23 · Nhiều người ký · M
