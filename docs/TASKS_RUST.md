@@ -3058,8 +3058,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/keys.rs`
 - **E2E:** `keyboard`
 - **Tính năng:** —
-- **Ghi chú:** (2026-12-08) Bản release không có thanh menu; `windows_subsystem="windows"` cho bản release. Ctrl+R là xoay trang (tính năng), không phải phím phát triển; kênh debug chỉ bật khi `CHEF_E2E=1`. Chưa chạy lại E2E `keyboard` trên exe release.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-08) Bản release không có thanh menu; `windows_subsystem="windows"` cho bản release. Ctrl+R là xoay trang (tính năng), không phải phím phát triển; kênh debug chỉ bật khi `CHEF_E2E=1`. (2026-12-08) Đã chạy E2E `keyboard` và `keymap` trên exe release `ChefPDF.exe` đóng gói: đạt (Ctrl+K, Ctrl+O, Ctrl+Tab, ma trận phím R2.31; kiểm phím vật lý cần `CHEF_E2E_OS_INPUT=1`, bỏ qua). Phím mới Ctrl+P (in, R9.03).
+- **Trạng thái:** ✅
 
 ### R9.08 · Kiểm tra bản mới thủ công · M
 - **Mô tả:** thay electron-updater. Không tự cập nhật (CH2 đã trả lời: chưa cần, D36). App kiểm tra phiên bản mới khi người dùng bấm, và mở link tải. Đường đọc release của repo private xử lý sau (TASKS CH2).
