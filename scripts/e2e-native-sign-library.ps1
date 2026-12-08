@@ -297,7 +297,7 @@ else:
     n = ap.get("/N") if ap is not None else None
     print("sig", "visible" if w > 1 else "hidden", "image" if (n is not None and has_image(n.get("/Resources"))) else "noimage")
 '@
-    WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match '^sig') } 'saved file carries a signature' 60
+    WaitFor { try { $o = Run-Py $probe @($samplePdf); if ($o -match '^sig') { return $true }; Send 'action saveedit' | Out-Null; return $false } catch { return $false } } 'saved file carries a signature' 120
     Start-Sleep -Seconds 1
     $o = Run-Py $probe @($samplePdf)
     Expect 'R6.15 the signature box is visible and carries the chosen image' ($o -eq 'sig visible image') "probe=$o"

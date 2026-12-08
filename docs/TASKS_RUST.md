@@ -2367,6 +2367,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I10
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: danh sách mẫu (thêm, thay, xóa, nhân bản, tối đa 50).
+- **Ghi chú:** (2026-12-08) Hộp thoại Studio viết tay (`template_studio.rs`, logic `template_studio_model.rs`; lệnh "Mẫu chữ ký", Ctrl+K "mau chu ky"): danh sách mẫu, mẫu mới, nhân bản (mã mới, tên "(bản sao)", giữ cấu hình, không giữ ảnh chung), xóa, đặt/bỏ mẫu mặc định, xóa mẫu mặc định phải bấm hai lần (lần đầu chỉ hỏi), lưu vào `settings.json` (`signTemplates`, `signTemplateDefault`, cùng dạng bản Electron). Hộp thoại ký liệt kê mẫu đã lưu (tối đa 6), tự chọn mẫu mặc định và điền ảnh/ngày giờ/múi giờ từ mẫu. E2E `sig-studio` chạy trên ứng dụng thật: tạo, sửa, lưu, nhân bản, mặc định, xóa có hỏi, xuất, nhập, rồi ký thật bằng .pfx và đọc chữ trong PDF. **Chưa làm:** thư viện ảnh trong mẫu, màu/độ dày viền, kéo thả dòng, bảng thuộc tính đầy đủ, ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.12 · Studio: gắn mẫu với chứng thư, xuất và nhập · S
@@ -2378,6 +2379,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I10
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: `bind_template`/`bound_template` (mỗi chứng thư một mẫu, không phân biệt hoa thường).
+- **Ghi chú:** (2026-12-08) Xuất mẫu ra file `chef-sign-template` (không có đường dẫn ảnh) và nhập lại: E2E `sig-studio` so mẫu nhập với mẫu xuất (tên, đậm, định dạng ngày). **Chưa làm:** gắn mẫu với từng chứng thư trong giao diện (model `bind_template` đã có), đọc chứng thư để mẫu tự đổi.
 - **Trạng thái:** 🔄
 
 ### R6.13 · Nguồn dữ liệu và thông tin hiển thị · M
@@ -2389,6 +2391,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I11, I12
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: giá trị mẫu và giá trị từ chứng thư, `render_rows`.
+- **Ghi chú:** (2026-12-08) Studio có hộp tích bật tắt 8 nguồn dòng (Người ký, Đơn vị, MST, CCCD, Lý do, Nơi ký, Liên hệ, Ngày ký); E2E kiểm dòng "Đơn vị" bật được, lưu vào mẫu và hiện đúng trong khung chữ ký của PDF đã ký. Xem trước gần đúng dùng dữ liệu mẫu. **Chưa làm:** dòng tùy ý (chữ riêng), ghi đè chữ hiển thị, dữ liệu xem trước từ chứng thư thật.
 - **Trạng thái:** 🔄
 
 ### R6.14 · Định dạng ngày giờ, lý do và nơi ký · S
@@ -2414,6 +2417,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: `layout_box` (bố cục xem thử, tự co chữ theo bề rộng và chiều cao).
 - **Ghi chú:** (2026-12-08) Mới có ở hộp thoại ký: khi chữ ký nhìn thấy, chọn cách đặt ảnh (không ảnh, ảnh trái, ảnh phải, ảnh làm nền) và file ảnh PNG/JPG; gửi cho lõi qua `template` (`layout` + `image.path`, giữ mặc định còn lại). E2E `sign-image` ký thật bằng .pfx: tùy chọn ảnh ẩn khi chữ ký ẩn, chọn bố cục mà thiếu ảnh thì bị từ chối, PDF lưu ra có khung nhìn thấy và có đối tượng ảnh trong hình thức chữ ký. Chưa làm: bố cục "chỉ ảnh", chỉnh tỉ lệ ảnh/lề/căn lề, ảnh từ thư viện mã hóa, xem trước khớp kết quả (tiêu chí 1–3).
 - **Ghi chú:** (2026-12-08, bổ sung 2) Hộp thoại ký có nút "Chọn từ thư viện…": hỏi mật khẩu thư viện, liệt kê mục, chọn mục thì giải mã ra file tạm `chef-sigpick-*.png` để lõi đọc khi ký; file bị xóa ngay sau khi lệnh ký chạy xong (viewer) hoặc khi hủy hộp thoại, và kho khóa lại khi hộp thoại đóng. Chỉ xóa file nằm trong thư mục tạm có tiền tố đó, không xóa file người dùng chọn. E2E `sign-library` (tạo thư viện thật, mật khẩu sai không liệt kê, hủy thì file tạm mất, ký xong file tạm mất, PDF có ảnh và ngày dạng chữ). Tên file thay cho đường dẫn đầy đủ để dòng không tràn hộp thoại.
+- **Ghi chú:** (2026-12-08, bổ sung 3) Studio có bố cục ảnh (chỉ chữ, ảnh trái, ảnh phải, ảnh nền), chữ đậm, dấu ✓, viền, căn ngang, cỡ chữ; ảnh vẫn chọn khi ký. Chưa có chọn ảnh trong mẫu.
 - **Trạng thái:** 🔄
 
 ### R6.16 · Kiểu chữ, màu, biểu tượng hợp lệ, logo · M

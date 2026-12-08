@@ -2618,6 +2618,14 @@
     }
   },
   "tpl": {
+    "copySuffix": " (bản sao)",
+    "deleted": "Đã xóa mẫu.",
+    "setDefault": "Đặt làm mặc định",
+    "unsetDefault": "Bỏ mặc định",
+    "defaultSet": "Đã đặt làm mẫu mặc định.",
+    "defaultCleared": "Đã bỏ mẫu mặc định.",
+    "defaultBadge": "mặc định",
+    "confirmDeleteDefault": "Mẫu này đang là mặc định. Bấm Xóa mẫu lần nữa để xác nhận.",
     "title": "Mẫu chữ ký",
     "description": "Tạo và chỉnh mẫu hiển thị của chữ ký số. Bản xem thử là gần đúng; có thể xem thử chính xác bằng lõi.",
     "listLabel": "Danh sách mẫu",
@@ -4909,6 +4917,8 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "tpl": "Mẫu chữ ký",
+    "tplNone": "Mặc định của lõi",
     "libPick": "Chọn từ thư viện…",
     "libNone": "Chưa có thư viện chữ ký. Hãy mở Thư viện chữ ký & con dấu để tạo.",
     "libEmpty": "Thư viện còn trống.",

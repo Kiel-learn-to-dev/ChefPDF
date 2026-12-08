@@ -2638,6 +2638,14 @@
     }
   },
   "tpl": {
+    "copySuffix": " (copy)",
+    "deleted": "Template deleted.",
+    "setDefault": "Make default",
+    "unsetDefault": "Remove default",
+    "defaultSet": "Set as the default template.",
+    "defaultCleared": "Default template cleared.",
+    "defaultBadge": "default",
+    "confirmDeleteDefault": "This template is the default. Press Delete template again to confirm.",
     "title": "Signature templates",
     "description": "Create and edit how a digital signature looks. The preview is approximate; the core can render an exact proof.",
     "listLabel": "Template list",
@@ -4929,6 +4937,8 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "tpl": "Signature template",
+    "tplNone": "Core default",
     "libPick": "Choose from the library…",
     "libNone": "There is no signature library yet. Open the Signature & stamp library to create one.",
     "libEmpty": "The library is empty.",

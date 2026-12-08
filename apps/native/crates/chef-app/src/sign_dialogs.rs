@@ -104,32 +104,70 @@ pub const DATE_FORMATS: [(&str, &str); 4] = [
     ("yyyy-MM-dd HH:mm", "signDoc.dateIso"),
 ];
 
-/// Mẫu hiển thị gửi cho lõi: chỉ ghi những gì khác mặc định (cách đặt ảnh + file ảnh, định dạng ngày giờ,
-/// múi giờ). `None` khi mọi thứ là mặc định (lõi dùng khung chữ mặc định).
+/// Mẫu hiển thị gửi cho lõi. Có `base` (mẫu đã lưu trong Studio) thì lấy nó (bỏ đường dẫn ảnh cũ) rồi áp
+/// các lựa chọn của hộp thoại lên trên; không có thì chỉ ghi những gì khác mặc định (cách đặt ảnh + file ảnh,
+/// định dạng ngày giờ, múi giờ). `None` khi mọi thứ là mặc định (lõi dùng khung chữ mặc định).
 pub fn appearance_template(
+    base: Option<&Value>,
     layout: usize,
     image: Option<&str>,
     date_format: usize,
     show_timezone: bool,
 ) -> Option<Value> {
-    let mut template = serde_json::Map::new();
-    if let Some((name, _)) = IMAGE_LAYOUTS.get(layout).copied()
-        && name != "text-only"
-        && let Some(path) = image.map(str::trim).filter(|p| !p.is_empty())
-    {
-        template.insert("layout".into(), json!(name));
-        template.insert("image".into(), json!({"path": path}));
+    let mut template = match base {
+        Some(b) => match crate::sign_template_model::to_wire(b) {
+            Value::Object(m) => m,
+            _ => serde_json::Map::new(),
+        },
+        None => serde_json::Map::new(),
+    };
+    let had_base = base.is_some();
+    let image_layout = IMAGE_LAYOUTS
+        .get(layout)
+        .copied()
+        .map(|(name, _)| name)
+        .filter(|name| *name != "text-only");
+    match (image_layout, image.map(str::trim).filter(|p| !p.is_empty())) {
+        (Some(name), Some(path)) => {
+            template.insert("layout".into(), json!(name));
+            template.insert("image".into(), json!({"path": path}));
+        }
+        _ if had_base => {
+            template.insert("layout".into(), json!("text-only"));
+        }
+        _ => {}
     }
     if date_format > 0
         && let Some((pattern, _)) = DATE_FORMATS.get(date_format)
     {
         template.insert("dateFormat".into(), json!(pattern));
     }
-    if show_timezone {
-        template.insert("showTimezone".into(), json!(true));
+    if show_timezone || had_base {
+        template.insert("showTimezone".into(), json!(show_timezone));
     }
     (!template.is_empty()).then(|| Value::Object(template))
 }
+
+/// Chỉ số cách đặt ảnh (`IMAGE_LAYOUTS`) của một mẫu.
+fn layout_index_of(template: &Value) -> usize {
+    let name = template.get("layout").and_then(Value::as_str);
+    IMAGE_LAYOUTS
+        .iter()
+        .position(|(n, _)| Some(*n) == name)
+        .unwrap_or(0)
+}
+
+/// Chỉ số định dạng ngày giờ (`DATE_FORMATS`) của một mẫu; 0 khi là mặc định hoặc không có trong danh sách.
+fn date_index_of(template: &Value) -> usize {
+    let pattern = template.get("dateFormat").and_then(Value::as_str);
+    DATE_FORMATS
+        .iter()
+        .position(|(p, _)| Some(*p) == pattern)
+        .unwrap_or(0)
+}
+
+/// Số mẫu đã lưu hiện trong hộp thoại ký.
+const TEMPLATE_CHOICES: usize = 6;
 
 /// Tên file để hiển thị (bỏ thư mục) để dòng không tràn khỏi hộp thoại.
 fn shown_name(path: &str) -> String {
@@ -259,6 +297,10 @@ pub struct SignDocDialog {
     img_focus: Vec<FocusHandle>,
     img_pick_focus: FocusHandle,
     /// Chọn ảnh từ thư viện mã hóa (R6.07, R6.15): kho, danh sách, ô mật khẩu và file tạm đã giải mã.
+    /// Mẫu đã lưu trong Studio: danh sách, lựa chọn (0 là mặc định của lõi) và tiêu điểm.
+    tpl_entries: Vec<Value>,
+    tpl_choice: usize,
+    tpl_focus: Vec<FocusHandle>,
     lib_vault: crate::sig_vault::Vault,
     lib: crate::sig_library::Library,
     lib_open: bool,
@@ -304,7 +346,7 @@ impl SignDocDialog {
         return_to: FocusHandle,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self {
+        let mut me = Self {
             reason_focus: (0..REASON_CHIPS).map(|_| cx.focus_handle()).collect(),
             reasons,
             ctx,
@@ -348,6 +390,9 @@ impl SignDocDialog {
                 .map(|_| cx.focus_handle())
                 .collect(),
             img_pick_focus: cx.focus_handle(),
+            tpl_entries: Vec::new(),
+            tpl_choice: 0,
+            tpl_focus: (0..=TEMPLATE_CHOICES).map(|_| cx.focus_handle()).collect(),
             lib_vault: crate::sig_vault::Vault::new(
                 crate::settings::user_data_dir().join("library"),
             ),
@@ -374,7 +419,58 @@ impl SignDocDialog {
             return_to,
             runner: Runner::default(),
             _subs: Vec::new(),
+        };
+        me.load_templates(cx);
+        me
+    }
+
+    /// Đọc các mẫu đã lưu ở Studio; có mẫu mặc định thì chọn sẵn và điền các lựa chọn từ mẫu đó.
+    fn load_templates(&mut self, cx: &mut Context<Self>) {
+        let Some(settings) = self.ctx.settings.clone() else {
+            return;
+        };
+        let (mut list, default_id) = {
+            let panel = settings.read(cx);
+            (panel.sign_templates(), panel.sign_template_default())
+        };
+        list.truncate(TEMPLATE_CHOICES);
+        let wanted = crate::template_studio_model::default_template_of(&list, &default_id)
+            .map(crate::template_studio_model::entry_id);
+        self.tpl_entries = list;
+        if let Some(id) = wanted
+            && let Some(i) = self
+                .tpl_entries
+                .iter()
+                .position(|e| crate::template_studio_model::entry_id(e) == id)
+        {
+            self.choose_template(i + 1, cx);
         }
+    }
+
+    /// Chọn mẫu đã lưu (`choice` 0 là mặc định của lõi): điền lại cách đặt ảnh, ngày giờ và múi giờ từ mẫu.
+    fn choose_template(&mut self, choice: usize, cx: &mut Context<Self>) {
+        self.tpl_choice = choice.min(self.tpl_entries.len());
+        if let Some(entry) = self
+            .tpl_choice
+            .checked_sub(1)
+            .and_then(|i| self.tpl_entries.get(i))
+        {
+            let template = crate::template_studio_model::entry_template(entry);
+            self.img_layout = layout_index_of(&template);
+            self.date_format = date_index_of(&template);
+            self.show_tz = template.get("showTimezone").and_then(Value::as_bool) == Some(true);
+        }
+        self.error = None;
+        cx.notify();
+    }
+
+    /// Mẫu đã lưu đang chọn (đã chuẩn hóa), nếu có.
+    fn chosen_template(&self) -> Option<Value> {
+        let entry = self
+            .tpl_choice
+            .checked_sub(1)
+            .and_then(|i| self.tpl_entries.get(i))?;
+        Some(crate::template_studio_model::entry_template(entry))
     }
 
     fn pick(&mut self, cx: &mut Context<Self>) {
@@ -574,6 +670,7 @@ impl SignDocDialog {
                 None
             } else {
                 appearance_template(
+                    self.chosen_template().as_ref(),
                     self.img_layout,
                     self.img_path.as_deref(),
                     self.date_format,
@@ -1037,6 +1134,29 @@ impl Render for SignDocDialog {
             .when(self.placement == 2, |d| {
                 d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
             })
+            .when(self.placement != 0 && !self.tpl_entries.is_empty(), |d| {
+                let tpl_entity = cx.entity();
+                let mut items = vec![ToggleItem::new(
+                    ("sign-tpl", 0u32),
+                    self.tpl_focus[0].clone(),
+                    t("signDoc.tplNone"),
+                )];
+                for (i, entry) in self.tpl_entries.iter().enumerate() {
+                    items.push(ToggleItem::new(
+                        ("sign-tpl", i as u32 + 1),
+                        self.tpl_focus[i + 1].clone(),
+                        crate::template_studio_model::entry_name(entry),
+                    ));
+                }
+                d.child(
+                    ToggleGroup::new("sign-tpl", t("signDoc.tpl"), items)
+                        .selected(self.tpl_choice)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            tpl_entity.update(cx, |me, cx| me.choose_template(i, cx));
+                        }),
+                )
+            })
             .when(self.placement != 0, |d| {
                 let layout_entity = cx.entity();
                 let pick_entity = cx.entity();
@@ -1289,6 +1409,14 @@ impl Render for SignDocDialog {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }
         if self.placement != 0 {
+            if !self.tpl_entries.is_empty() {
+                order.extend(
+                    self.tpl_focus
+                        .iter()
+                        .take(self.tpl_entries.len() + 1)
+                        .cloned(),
+                );
+            }
             order.extend(self.date_focus.iter().cloned());
             if self.lib_open {
                 if self.lib_vault.is_unlocked() {
@@ -1391,31 +1519,56 @@ mod tests {
 
     #[test]
     fn appearance_template_only_carries_non_default_choices() {
-        assert_eq!(appearance_template(0, Some("a.png"), 0, false), None);
-        assert_eq!(appearance_template(1, None, 0, false), None);
-        assert_eq!(appearance_template(1, Some("  "), 0, false), None);
-        assert_eq!(appearance_template(9, Some("a.png"), 9, false), None);
+        assert_eq!(appearance_template(None, 0, Some("a.png"), 0, false), None);
+        assert_eq!(appearance_template(None, 1, None, 0, false), None);
+        assert_eq!(appearance_template(None, 1, Some("  "), 0, false), None);
+        assert_eq!(appearance_template(None, 9, Some("a.png"), 9, false), None);
         assert_eq!(
-            appearance_template(2, Some("C:\\x\\a.png"), 0, false),
-            Some(json!({"layout": "image-right", "image": {"path": "C:\\x\\a.png"}}))
+            appearance_template(None, 2, Some(r"C:\x\a.png"), 0, false),
+            Some(json!({"layout": "image-right", "image": {"path": r"C:\x\a.png"}}))
         );
         assert_eq!(
-            appearance_template(3, Some("a.png"), 0, false).unwrap()["layout"],
+            appearance_template(None, 3, Some("a.png"), 0, false).unwrap()["layout"],
             "image-background"
         );
         // Chỉ đổi ngày giờ: không có ảnh trong mẫu.
         assert_eq!(
-            appearance_template(0, None, 2, true),
+            appearance_template(None, 0, None, 2, true),
             Some(json!({"dateFormat": "'Ngày' dd 'tháng' MM 'năm' yyyy", "showTimezone": true}))
         );
         assert_eq!(
-            appearance_template(0, None, 1, false),
+            appearance_template(None, 0, None, 1, false),
             Some(json!({"dateFormat": "dd/MM/yyyy"}))
         );
         assert_eq!(
             DATE_FORMATS[0].0, "dd/MM/yyyy HH:mm:ss",
             "mặc định khớp lõi"
         );
+    }
+
+    #[test]
+    fn a_saved_template_is_the_base_and_dialog_choices_win() {
+        let saved = json!({
+            "name": "Mẫu A", "layout": "image-left", "bold": true, "fontSize": 10,
+            "dateFormat": "dd/MM/yyyy", "showTimezone": true,
+            "lines": [{"source": "signerName", "enabled": true}],
+            "image": {"path": "cu.png"}
+        });
+        // Giữ chữ đậm, cỡ chữ, dòng; ảnh cũ bị bỏ, ảnh của hộp thoại thay vào.
+        let t = appearance_template(Some(&saved), 1, Some("moi.png"), 1, true).unwrap();
+        assert_eq!(t["bold"], true);
+        assert_eq!(t["fontSize"], 10);
+        assert_eq!(t["layout"], "image-left");
+        assert_eq!(t["image"]["path"], "moi.png");
+        assert_eq!(t["dateFormat"], "dd/MM/yyyy");
+        // Không có ảnh thì về chỉ chữ, và bỏ múi giờ khi hộp thoại bỏ chọn.
+        let t = appearance_template(Some(&saved), 0, None, 0, false).unwrap();
+        assert_eq!(t["layout"], "text-only");
+        assert!(t.get("image").is_none());
+        assert_eq!(t["showTimezone"], false);
+        assert_eq!(layout_index_of(&saved), 1);
+        assert_eq!(date_index_of(&saved), 1);
+        assert_eq!(date_index_of(&json!({"dateFormat": "yyyy"})), 0);
     }
 
     #[test]
@@ -1618,6 +1771,8 @@ mod tests {
             "signDoc.imageBackground",
             "signDoc.imagePick",
             "signDoc.imageNeeded",
+            "signDoc.tpl",
+            "signDoc.tplNone",
             "signDoc.libPick",
             "signDoc.libNone",
             "signDoc.libEmpty",

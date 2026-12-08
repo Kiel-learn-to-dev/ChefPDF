@@ -521,6 +521,33 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    /// Danh sách mẫu chữ ký đã lưu (`signTemplates`).
+    pub fn sign_templates(&self) -> Vec<serde_json::Value> {
+        self.value("signTemplates")
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Id mẫu chữ ký mặc định (`signTemplateDefault`), rỗng nếu chưa chọn.
+    pub fn sign_template_default(&self) -> String {
+        self.value("signTemplateDefault")
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// Ghi danh sách mẫu chữ ký và mẫu mặc định (R6.11).
+    pub fn set_sign_templates(
+        &mut self,
+        list: Vec<serde_json::Value>,
+        default_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.write_key("signTemplates", serde_json::Value::Array(list), cx);
+        self.write_key("signTemplateDefault", serde_json::json!(default_id), cx);
+    }
+
     /// Nhớ lý do ký vừa dùng (R6.14): đưa lên đầu danh sách `signReasons`, tối đa 5.
     pub fn remember_sign_reason(&mut self, reason: &str, cx: &mut Context<Self>) {
         let saved = crate::sign_dialogs::remembered_reasons_of(&self.value("signReasons"));
