@@ -2638,6 +2638,7 @@
     }
   },
   "tpl": {
+    "colors": {"black": "Black", "blue": "Blue", "red": "Red", "green": "Green", "gray": "Gray"},
     "copySuffix": " (copy)",
     "deleted": "Template deleted.",
     "setDefault": "Make default",

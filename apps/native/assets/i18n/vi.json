@@ -2618,6 +2618,7 @@
     }
   },
   "tpl": {
+    "colors": {"black": "Đen", "blue": "Xanh dương", "red": "Đỏ", "green": "Xanh lá", "gray": "Xám"},
     "copySuffix": " (bản sao)",
     "deleted": "Đã xóa mẫu.",
     "setDefault": "Đặt làm mặc định",

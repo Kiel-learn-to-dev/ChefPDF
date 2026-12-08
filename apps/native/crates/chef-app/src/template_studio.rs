@@ -30,8 +30,9 @@ use crate::sign_template_view::{
     replace_entry, sample_values,
 };
 use crate::template_studio_model::{
-    FONT_SIZES, STUDIO_SOURCES, entry_id, entry_name, entry_template, fresh_id, line_enabled,
-    new_entry, save_draft, set_line, set_size, size_index,
+    COLOR_CHOICES, FONT_SIZES, STUDIO_SOURCES, color_index, entry_id, entry_name, entry_template,
+    fresh_id, line_enabled, new_entry, save_draft, set_border_color, set_line, set_size,
+    set_text_color, size_index,
 };
 use crate::viewer::Viewer;
 
@@ -59,6 +60,8 @@ pub struct TemplateStudio {
     size_focus: Vec<FocusHandle>,
     align_focus: Vec<FocusHandle>,
     flag_focus: Vec<FocusHandle>,
+    tcolor_focus: Vec<FocusHandle>,
+    bcolor_focus: Vec<FocusHandle>,
     new_focus: FocusHandle,
     dup_focus: FocusHandle,
     del_focus: FocusHandle,
@@ -146,6 +149,8 @@ impl TemplateStudio {
             size_focus: handles(cx, FONT_SIZES.len()),
             align_focus: handles(cx, ALIGNS.len()),
             flag_focus: handles(cx, 4),
+            tcolor_focus: handles(cx, COLOR_CHOICES.len()),
+            bcolor_focus: handles(cx, COLOR_CHOICES.len()),
             new_focus: cx.focus_handle(),
             dup_focus: cx.focus_handle(),
             del_focus: cx.focus_handle(),
@@ -708,6 +713,53 @@ impl Render for TemplateStudio {
             main = main.child(flag_row);
             order.extend(self.flag_focus.iter().cloned());
 
+            // Màu chữ và màu viền.
+            for (name, label, focus, current, border) in [
+                (
+                    "tpl-tcolor",
+                    "tpl.textColor",
+                    &self.tcolor_focus,
+                    color_index(d.get("textColor").and_then(Value::as_str)),
+                    false,
+                ),
+                (
+                    "tpl-bcolor",
+                    "tpl.borderColor",
+                    &self.bcolor_focus,
+                    color_index(d.pointer("/border/color").and_then(Value::as_str)),
+                    true,
+                ),
+            ] {
+                let color_e = entity.clone();
+                let items: Vec<ToggleItem> = COLOR_CHOICES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, key))| {
+                        ToggleItem::new((name, i as u32), focus[i].clone(), t(key))
+                    })
+                    .collect();
+                main = main.child(
+                    ToggleGroup::new(name, t(label), items)
+                        .selected(current)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            color_e.update(cx, |me, cx| {
+                                me.edit(
+                                    |t| {
+                                        if border {
+                                            set_border_color(t, i)
+                                        } else {
+                                            set_text_color(t, i)
+                                        }
+                                    },
+                                    cx,
+                                )
+                            })
+                        }),
+                );
+                order.extend(focus.iter().cloned());
+            }
+
             // Xem trước gần đúng.
             main = main
                 .child(heading(t("tpl.preview.label")))
@@ -826,6 +878,8 @@ mod tests {
             "tpl.defaultCleared",
             "tpl.defaultBadge",
             "tpl.confirmDeleteDefault",
+            "tpl.textColor",
+            "tpl.borderColor",
         ];
         let mut all: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
         for l in LAYOUTS {
@@ -836,6 +890,9 @@ mod tests {
         }
         for s in STUDIO_SOURCES {
             all.push(format!("tpl.sources.{s}"));
+        }
+        for (_, key) in COLOR_CHOICES {
+            all.push(key.to_string());
         }
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);

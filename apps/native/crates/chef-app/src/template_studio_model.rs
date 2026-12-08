@@ -86,6 +86,46 @@ pub fn set_size(template: &Value, index: usize) -> Value {
     t
 }
 
+/// Màu chọn nhanh cho chữ và viền: (mã màu, khóa i18n).
+pub const COLOR_CHOICES: [(&str, &str); 5] = [
+    ("#000000", "tpl.colors.black"),
+    ("#1F3A93", "tpl.colors.blue"),
+    ("#C62828", "tpl.colors.red"),
+    ("#1E8E3E", "tpl.colors.green"),
+    ("#555555", "tpl.colors.gray"),
+];
+
+/// Chỉ số của `hex` trong `COLOR_CHOICES` (không phân biệt hoa thường); 0 khi không có.
+pub fn color_index(hex: Option<&str>) -> usize {
+    hex.and_then(|h| {
+        COLOR_CHOICES
+            .iter()
+            .position(|(c, _)| c.eq_ignore_ascii_case(h))
+    })
+    .unwrap_or(0)
+}
+
+/// Đặt màu chữ theo chỉ số trong `COLOR_CHOICES`.
+pub fn set_text_color(template: &Value, index: usize) -> Value {
+    let mut t = template.clone();
+    if let Some((hex, _)) = COLOR_CHOICES.get(index) {
+        t["textColor"] = (*hex).into();
+    }
+    t
+}
+
+/// Đặt màu viền; mẫu không có viền thì giữ nguyên (bật viền ở hộp "Viền").
+pub fn set_border_color(template: &Value, index: usize) -> Value {
+    let mut t = template.clone();
+    if let (Some((hex, _)), Some(border)) = (
+        COLOR_CHOICES.get(index),
+        t.get_mut("border").filter(|b| b.is_object()),
+    ) {
+        border["color"] = (*hex).into();
+    }
+    t
+}
+
 /// Mục mới với mẫu mặc định của lõi.
 pub fn new_entry(id: &str, name: &str) -> Value {
     json!({"id": id, "name": name, "template": default_template(Some(name))})
@@ -216,6 +256,29 @@ mod tests {
         let kept = save_draft(&entry, &draft, "   ", "Ký bởi");
         assert_eq!(entry_name(&kept), "Cũ", "tên rỗng giữ tên cũ");
         assert_eq!(kept["template"]["header"], "Ký bởi");
+    }
+
+    #[test]
+    fn colour_helpers_pick_presets_and_keep_the_rest() {
+        let t = default_template(None);
+        assert_eq!(color_index(t["textColor"].as_str()), 0);
+        assert_eq!(color_index(t["border"]["color"].as_str()), 1);
+        assert_eq!(
+            color_index(Some("#c62828")),
+            2,
+            "không phân biệt hoa thường"
+        );
+        assert_eq!(color_index(Some("#123456")), 0);
+        let red = set_text_color(&t, 2);
+        assert_eq!(red["textColor"], "#C62828");
+        assert_eq!(red["bold"], t["bold"]);
+        let green_border = set_border_color(&t, 3);
+        assert_eq!(green_border["border"]["color"], "#1E8E3E");
+        assert_eq!(green_border["border"]["width"], t["border"]["width"]);
+        let mut none = t.clone();
+        none["border"] = Value::Null;
+        assert!(set_border_color(&none, 3)["border"].is_null());
+        assert_eq!(set_text_color(&t, 99), t, "chỉ số sai không đổi gì");
     }
 
     #[test]

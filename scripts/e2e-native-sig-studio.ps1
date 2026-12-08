@@ -241,6 +241,8 @@ open(sys.argv[1], 'wb').write(data)
     ClickAt 'NamedInteger("tpl-date", 2)'
     ClickAt 'NamedInteger("tpl-flag", 0)'
     ClickAt 'NamedInteger("tpl-flag", 1)'
+    ClickAt 'NamedInteger("tpl-tcolor", 2)'
+    ClickAt 'NamedInteger("tpl-bcolor", 3)'
     ClickControl 'tpl-dialog-run'
     WaitFor { (@(Entries)[0]).name -eq 'Mau A' } 'template saved with its new name' 20
     $e0 = @(Entries)[0]
@@ -248,6 +250,7 @@ open(sys.argv[1], 'wb').write(data)
     Expect 'R6.13 the organization line was switched on' ($org -eq 1) "lines=$($e0.template.lines | ConvertTo-Json -Compress)"
     Expect 'R6.14 the date format and time zone were saved' (($e0.template.dateFormat -like "*tháng*") -and ($e0.template.showTimezone -eq $true)) "tpl=$($e0.template | ConvertTo-Json -Compress -Depth 5)"
     Expect 'R6.15 bold was saved' ($e0.template.bold -eq $true) 'bold missing'
+    Expect 'R6.16 the text and border colours were saved' (($e0.template.textColor -eq '#C62828') -and ($e0.template.border.color -eq '#1E8E3E')) "tpl=$($e0.template | ConvertTo-Json -Compress -Depth 5)"
     Expect 'R6.11 the entry keeps an id' (([string]$e0.id).Length -gt 5) 'no id'
 
     ClickAt 'tpl-dup'
@@ -383,6 +386,28 @@ print(text_of(f.AP.N).encode('ascii', 'replace').decode('ascii'))
 '@
     $shown = Run-Py $textProbe @($samplePdf)
     Expect 'R6.14 the box shows the date in words, with the time zone' ($shown -match '\d{2}\s+\S+\s+\d{2}\s+\S+\s+\d{4}' -and $shown -notmatch '\d{2}/\d{2}/\d{4}' -and $shown -match 'UTC[+-]\d{2}:\d{2}') "text=$shown"
+    $colorProbe = @'
+import sys, re, pikepdf
+d = pikepdf.open(sys.argv[1])
+f = [x for x in d.Root.AcroForm.Fields if x.get("/FT") == "/Sig"][0]
+streams = []
+def walk(form, depth=0):
+    streams.append(form.read_bytes().decode("latin1"))
+    res = form.get("/Resources")
+    if res is not None and "/XObject" in res and depth < 4:
+        for k in res.XObject.keys():
+            o = res.XObject[k]
+            if o.get("/Subtype") == "/Form": walk(o, depth + 1)
+walk(f.AP.N)
+text = "\n".join(streams)
+fills = re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) rg", text)
+strokes = re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) RG", text)
+red = any(float(a) > 0.7 and float(b) < 0.3 and float(c) < 0.3 for a, b, c in fills)
+green = any(float(a) < 0.3 and float(b) > 0.4 and float(c) < 0.4 for a, b, c in strokes)
+print("red-text" if red else "no-red-text", "green-border" if green else "no-green-border")
+'@
+    $colors = Run-Py $colorProbe @($samplePdf)
+    Expect 'R6.16 the signed box uses the chosen text and border colours' ($colors -eq 'red-text green-border') "probe=$colors"
     Expect 'R6.13 the organization line of the template is in the signed box' ($shown -match 'Chef E2E Org') "text=$shown"
 }
 
