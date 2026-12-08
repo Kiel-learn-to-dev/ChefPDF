@@ -43,6 +43,21 @@ Gom ở đây để không chặn việc tự động. Mỗi việc ghi rõ task
 | MAN-5 | Xem ảnh so sánh ui-audit mỗi checkpoint (R2.02) và chốt "đạt hình họa" | Mỗi checkpoint | Phán đoán thẩm mỹ |
 | MAN-6 | Nghiệm thu dùng hằng ngày: chạy bản Rust thay Electron ít nhất một tuần | R9.12 | Chỉ chủ dự án làm được |
 
+## Chờ chủ dự án kiểm (bản portable 1.4.0, 2026-12-08)
+
+Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1` dựng (giải nén, chạy `ChefPDF.exe`; không ký mã, không cài đặt). Danh sách dưới là những việc cần máy thật hoặc mắt người; tôi đã bỏ qua chúng khi làm tự động.
+
+1. **Chạy exe release:** mở được PDF, thao tác qua lõi (xoay, xóa, tách, ghép) chạy từ thư mục `core/` đi kèm; không hiện cửa sổ console. (E2E `page-ops` đã đạt trên exe release, nhưng chưa ai nhìn cửa sổ thật.)
+2. **MAN-1 (R7.09):** UniKey Telex/VNI trong khung nháp sửa chữ (khi R7.x xong).
+3. **MAN-2 (R6.18, R6.19):** ký thật bằng token Viettel-CA, mở bằng Adobe Reader và Foxit.
+4. **MAN-3 (R8.07, R8.08):** chụp bằng điện thoại qua mã QR.
+5. **MAN-5:** xem ảnh ui-audit và thư viện hộp thoại (`D:\ChefPDF-visual-captures\R5.gallery`) cho các task 🔄 chỉ còn thiếu duyệt hình.
+6. **R9.02:** mục Giới thiệu trong Cài đặt: "Đăng ký Mở bằng", chuột phải PDF, đặt mặc định, gỡ đăng ký.
+7. **R9.04:** bộ cài NSIS chưa có; cài và gỡ thử khi có.
+8. **MAN-6 (R9.12), R9.14–R9.16:** dùng hằng ngày một tuần, quyết định và gỡ Electron. **Không làm khi chưa có xác nhận của chủ dự án.**
+
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.14, R6.16, R6.20, R6.23, R6.25; R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
+
 ## Tổng quan
 
 | Mốc | Tên | Số task | XS | S | M | L | Điểm |
