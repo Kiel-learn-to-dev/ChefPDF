@@ -1,0 +1,275 @@
+﻿#requires -Version 7.0
+<#
+.SYNOPSIS
+  R6.07/R6.10 E2E: the signature library dialog: create the password-protected vault, add an image,
+  check the file on disk is encrypted, rename, lock, wrong then right password, delete.
+.DESCRIPTION
+  Windows only. Requires chef-app.exe, pdfium.dll, and core/.venv.
+#>
+[CmdletBinding()]
+param([string]$Exe)
+
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not $Exe) { $Exe = Join-Path $repo 'apps\native\target\debug\chef-app.exe' }
+if (-not (Test-Path -LiteralPath $Exe)) { throw "chef-app.exe not found: $Exe" }
+
+$py = Join-Path $repo 'core\.venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $py)) { throw "core/.venv python not found: $py" }
+
+$work = Join-Path $env:TEMP ('chef-native-siglib-' + [guid]::NewGuid().ToString('N'))
+$dataDir = Join-Path $work 'userdata'
+$outDir = Join-Path $work 'out'
+$log = Join-Path $work 'app.log'
+$samplePdf = Join-Path $work 'sample.pdf'
+$extractedTxt = Join-Path $work 'sample.txt'
+$compressedPdf = Join-Path $work 'sample-nen.pdf'
+
+$oldE2E = $env:CHEF_E2E
+$oldUserData = $env:CHEF_USER_DATA_DIR
+$proc = $null
+$script:pipe = $null
+$script:token = $null
+$script:fails = 0
+
+function Restore-Env([string]$Name, [AllowNull()][string]$Value) {
+    if ($null -eq $Value) { Remove-Item "Env:$Name" -ErrorAction SilentlyContinue }
+    else { Set-Item "Env:$Name" $Value }
+}
+
+function Expect([string]$Name, [bool]$Condition, [string]$Detail) {
+    if ($Condition) {
+        Write-Output "PASS $Name"
+    } else {
+        $script:fails++
+        Write-Output "FAIL $Name : $Detail"
+    }
+}
+
+function Send([string]$Command) {
+    if (-not $script:pipe -or -not $script:token) { throw 'Debug pipe/token are not ready.' }
+    $client = [System.IO.Pipes.NamedPipeClientStream]::new('.', $script:pipe, [System.IO.Pipes.PipeDirection]::InOut)
+    try {
+        $client.Connect(5000)
+        $writer = [System.IO.StreamWriter]::new($client, [System.Text.UTF8Encoding]::new($false))
+        $writer.AutoFlush = $true
+        $reader = [System.IO.StreamReader]::new($client, [System.Text.UTF8Encoding]::new($false))
+        $writer.WriteLine("$script:token $Command")
+        $line = $reader.ReadLine()
+        if (-not $line -and $Command -eq 'quit') { return $null }
+        if (-not $line) { throw "No response to debug command '$Command'." }
+        $response = $line | ConvertFrom-Json
+        if ($response.PSObject.Properties['ok'] -and $response.ok -eq $false) {
+            throw "Debug command failed: $Command -- $($response.error)"
+        }
+        return $line
+    } finally {
+        $client.Dispose()
+    }
+}
+
+function State() { return (Send 'state' | ConvertFrom-Json) }
+function Ctrl([object]$Snap, [string]$Id) {
+    return ($Snap.controls.controls | Where-Object id -eq $Id | Select-Object -First 1)
+}
+
+function WaitFor([scriptblock]$Predicate, [string]$What, [int]$Seconds = 45) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ($proc -and $proc.HasExited) {
+            $err = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue) } else { '' }
+            throw "chef-app exited ($($proc.ExitCode)) while waiting for $What. Log:`n$err"
+        }
+        if (& $Predicate) { return }
+        Start-Sleep -Milliseconds 120
+    }
+    throw "Timed out waiting for $What"
+}
+
+function ClickControl([string]$Id, [int]$WaitSeconds = 20) {
+    WaitFor {
+        $s = State
+        $c = Ctrl $s $Id
+        return ($null -ne $c -and $null -ne $c.bounds -and (-not $c.disabled))
+    } "enabled control '$Id'" $WaitSeconds
+    $s = State
+    $c = Ctrl $s $Id
+    $scale = [double]$s.controls.scale
+    $x = [int](($c.bounds[0] + $c.bounds[2] / 2.0) * $scale)
+    $y = [int](($c.bounds[1] + $c.bounds[3] / 2.0) * $scale)
+    Send "click $x $y" | Out-Null
+    Start-Sleep -Milliseconds 150
+}
+
+function Open-Command([string]$Query, [string]$ExpectedTitle, [string]$DialogId) {
+    Send 'action openpalette' | Out-Null
+    WaitFor { $s = State; return ($s.palette.open -and $s.palette.query -eq '') } "palette open for '$Query'"
+    Send "char $Query" | Out-Null
+    WaitFor {
+        $s = State
+        return ($s.palette.query -eq $Query -and $s.palette.results.Count -gt 0 -and $s.palette.results[0].title -eq $ExpectedTitle)
+    } "palette top result '$ExpectedTitle' for '$Query'"
+    Send 'action submit' | Out-Null
+    WaitFor { $null -ne (Ctrl (State) $DialogId) } "dialog '$DialogId' open"
+}
+
+function Get-CurrentRevisionIndex() {
+    $sessionsRoot = Join-Path $dataDir 'sessions'
+    $metaFile = Get-ChildItem -LiteralPath $sessionsRoot -Filter 'meta.json' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $metaFile) { return -1 }
+    $meta = Get-Content -LiteralPath $metaFile.FullName -Raw | ConvertFrom-Json
+    $revs = @($meta.revisions | ForEach-Object { [int]$_ })
+    return [array]::IndexOf($revs, [int]$meta.revision)
+}
+
+function Run-Py([string]$Script, [string[]]$PyArgs) {
+    $out = & $py -c $Script @PyArgs 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "Python helper failed ($LASTEXITCODE): $($out -join "`n")"
+    }
+    return (($out | Out-String).Trim())
+}
+
+try {
+    New-Item -ItemType Directory -Force -Path $work, $dataDir, $outDir | Out-Null
+
+    $settingsJson = (@{
+        theme = 'light'
+        language = 'vi'
+        defaultSaveDir = $outDir
+        recentFiles = @()
+        prefs = @{}
+    } | ConvertTo-Json -Depth 4)
+    [System.IO.File]::WriteAllText((Join-Path $dataDir 'settings.json'), $settingsJson, [System.Text.UTF8Encoding]::new($false))
+
+    $mkSample = @'
+import sys
+from reportlab.pdfgen import canvas
+cv = canvas.Canvas(sys.argv[1], pagesize=(612, 792))
+cv.drawString(72, 700, "Library")
+cv.showPage()
+cv.save()
+from PIL import Image
+im = Image.new("RGBA", (300, 120), (255, 255, 255, 0))
+for x in range(20, 280):
+    im.putpixel((x, 60 + int(20 * ((x % 40) / 40))), (10, 20, 120, 255))
+im.save(sys.argv[2])
+'@
+    $sigPng = Join-Path $work 'sig.png'
+    [void](Run-Py $mkSample @($samplePdf, $sigPng))
+    $libDir = Join-Path $dataDir 'library'
+    $env:CHEF_E2E = '1'
+    $env:CHEF_USER_DATA_DIR = $dataDir
+    $env:CHEF_E2E_OPEN_IMAGES = $sigPng
+    try {
+        $proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $samplePdf + '"') -PassThru -RedirectStandardError $log -WindowStyle Hidden
+    } finally {
+        Restore-Env 'CHEF_E2E' $oldE2E
+        Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+        Remove-Item Env:CHEF_E2E_OPEN_IMAGES -ErrorAction SilentlyContinue
+    }
+    WaitFor {
+        if (-not (Test-Path -LiteralPath $log)) { return $false }
+        $text = [string](Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue)
+        $script:pipe = [regex]::Match($text, 'chef-native-\d+').Value
+        $script:token = [regex]::Match($text, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
+        return ($script:pipe -and $script:token)
+    } 'debug pipe/token'
+    WaitFor { $s = State; return ($null -ne $s.view -and [int]$s.view.pageCount -eq 1) } 'sample loaded'
+
+    function Type-Into([string]$Id, [string]$Text) {
+        ClickControl $Id
+        Start-Sleep -Milliseconds 300
+        Send 'action selectall' | Out-Null
+        Start-Sleep -Milliseconds 150
+        Send "char $Text" | Out-Null
+        WaitFor { $v = [string](Ctrl (State) $Id).value; return ($v.Length -gt 0) } "typed into $Id" 20
+        Start-Sleep -Milliseconds 200
+    }
+    function Index() { return (Get-Content -LiteralPath (Join-Path $libDir 'sig-index.json') -Raw | ConvertFrom-Json) }
+
+    Open-Command 'thu vien chu ky' 'Thư viện chữ ký & con dấu' 'lib-dialog'
+    Expect 'R6.10 first use asks for a new password (no vault yet)' (($null -ne (Ctrl (State) 'lib-confirm')) -and -not (Test-Path (Join-Path $libDir 'vault.json'))) 'wrong first phase'
+    Type-Into 'lib-password' 'abc'
+    Type-Into 'lib-confirm' 'abc'
+    ClickControl 'lib-dialog-run'
+    Start-Sleep -Milliseconds 800
+    Expect 'R6.10 a too-short password creates no vault' (-not (Test-Path (Join-Path $libDir 'vault.json'))) 'vault created with a short password'
+    Type-Into 'lib-password' 'matkhau123'
+    Type-Into 'lib-confirm' 'matkhau124'
+    ClickControl 'lib-dialog-run'
+    Start-Sleep -Milliseconds 800
+    Expect 'R6.10 mismatching confirmation creates no vault' (-not (Test-Path (Join-Path $libDir 'vault.json'))) 'vault created on mismatch'
+    Type-Into 'lib-confirm' 'matkhau123'
+    ClickControl 'lib-dialog-run'
+    WaitFor { Test-Path (Join-Path $libDir 'vault.json') } 'vault.json written' 60
+    Expect 'R6.10 vault is created and the dialog moves to the open phase' ($null -ne (Ctrl (State) 'lib-add')) 'no add button'
+
+    ClickControl 'lib-add'
+    WaitFor { (Test-Path (Join-Path $libDir 'sig-index.json')) -and @((Index).items).Count -eq 1 } 'item added' 60
+    $item = @((Index).items)[0]
+    Expect 'R6.07 the item takes the file name and the default kind' (($item.name -eq 'sig') -and ($item.kind -eq 'signature')) "item=$($item | ConvertTo-Json -Compress)"
+    $enc = Join-Path $libDir "sigimg\$($item.id).enc"
+    Expect 'R6.10 the image file exists on disk' (Test-Path $enc) 'no .enc file'
+    $head = [System.IO.File]::ReadAllBytes($enc)[0..5]
+    Expect 'R6.10 the image on disk is encrypted (CHLIB1), not a PNG' (([System.Text.Encoding]::ASCII.GetString($head) -eq 'CHLIB1')) 'bad header'
+    Expect 'R6.10 the plain PNG bytes do not appear in the file' (-not ([System.IO.File]::ReadAllBytes($enc) -join ',').Contains('137,80,78,71,13,10,26,10')) 'PNG signature found'
+    Expect 'R6.07 the list shows the item as a row' ($null -ne (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'no row'
+
+    Type-Into 'lib-name' 'Ky A'
+    ClickControl 'NamedInteger("lib-row", 0)'
+    Start-Sleep -Milliseconds 300
+    Type-Into 'lib-name' 'Ky A'
+    ClickControl 'lib-rename'
+    WaitFor { (@((Index).items)[0]).name -eq 'Ky A' } 'renamed in the index' 20
+    Expect 'R6.07 rename is stored' ((@((Index).items)[0]).name -eq 'Ky A') 'not renamed'
+
+    ClickControl 'lib-lock'
+    WaitFor { $null -ne (Ctrl (State) 'lib-password') } 'locked: password field back' 20
+    Expect 'R6.10 locking hides the list' ($null -eq (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'rows still visible'
+    Type-Into 'lib-password' 'sai-mat-khau'
+    ClickControl 'lib-dialog-run'
+    Start-Sleep -Seconds 2
+    Expect 'R6.10 a wrong password does not open the library' ($null -eq (Ctrl (State) 'lib-add')) 'opened with a wrong password'
+    Type-Into 'lib-password' 'matkhau123'
+    ClickControl 'lib-dialog-run'
+    WaitFor { $null -ne (Ctrl (State) 'lib-add') } 'unlocked with the right password' 30
+    Expect 'R6.10 the right password restores the list' ($null -ne (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'no rows after unlock'
+
+    Send "screenshot $(Join-Path $env:TEMP 'chef-siglib.bmp')" | Out-Null
+    ClickControl 'NamedInteger("lib-row", 0)'
+    Start-Sleep -Milliseconds 300
+    ClickControl 'lib-delete'
+    WaitFor { @((Index).items).Count -eq 0 } 'deleted from the index' 20
+    Expect 'R6.07 delete removes the image file' (-not (Test-Path $enc)) 'enc file left behind'
+}
+
+catch {
+    Write-Output "ERROR: $($_.Exception.Message)"
+    Write-Output "STACK: $($_.ScriptStackTrace)"
+    if ($proc) {
+        Write-Output "PROC exited=$($proc.HasExited)"
+        if (-not $proc.HasExited -and $script:pipe -and $script:token) {
+            try {
+                $dbg = State
+                Write-Output ("PALETTE: " + ($dbg.palette | ConvertTo-Json -Compress))
+                Write-Output ("CONTROLS: " + ((@($dbg.controls.controls | ForEach-Object { $_.id })) -join ', '))
+            } catch {}
+        }
+    }
+    if (Test-Path -LiteralPath $log) {
+        Write-Output "=== APP LOG ==="
+        Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue | Write-Output
+    }
+    throw
+}
+finally {
+    Restore-Env 'CHEF_E2E' $oldE2E
+    Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+    if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Write-Output "FAILS: $script:fails"
+if ($script:fails -gt 0) { exit 1 }
+exit 0

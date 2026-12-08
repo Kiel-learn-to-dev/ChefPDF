@@ -2316,6 +2316,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I19
 - **Ghi chú:** (2026-11-24) `image.textSignature` (tạo ảnh chữ ký từ chữ). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại thư viện viết tay (`sig_library_dialog.rs`, mô hình `sig_library.rs`): thêm ảnh từ file PNG hoặc JPG (đổi sang PNG, thu nhỏ quá 1600 px, tối đa 25 MB, tối đa 100 mục), chọn loại (chữ ký, con dấu, chữ ký tắt, logo), ảnh thu nhỏ trong danh sách, đổi tên, xóa; ảnh lưu mã hóa (`library/sigimg/<id>.enc`, danh sách `sig-index.json`). 8 test mô hình cùng E2E `sig-library` (14 kiểm đạt, đã xem ảnh chụp). **Chưa làm:** vẽ chữ ký bằng chuột/bút (`sig_draw.rs`), gõ chữ ký bằng font viết tay (lõi đã có `image.textSignature`, chưa nối), tách nền và làm sạch (R6.08, R6.09), và dùng ảnh thư viện khi ký.
 - **Trạng thái:** 🔄
 
 ### R6.08 · Tách nền tự động · M
@@ -2348,6 +2349,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/sig_vault.rs`
 - **Tính năng:** I23
 - **Ghi chú:** (2026-11-24, phiên cloud, D98) `sig_vault.rs`: khóa dữ liệu bọc bằng mật khẩu (Argon2id), ảnh `CHLIB1` AES-256-GCM; tiêu chí 1 (không đọc được như PNG), 2 (sai mật khẩu không mở được), 3 (khóa lại thì không mở) có test. Còn: hộp thoại hỏi mật khẩu, nối vào thư viện ảnh, chạy `cargo deny` trên Windows, Windows Hello (để sau).
+- **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại thư viện nối vào `sig_vault`: lần đầu đặt mật khẩu (tối thiểu 6 ký tự, nhập lại khớp), các lần sau nhập để mở; "Khóa lại" và đóng hộp thoại đều khóa (khóa dữ liệu xóa khỏi bộ nhớ khi `Vault` bị hủy). E2E `sig-library` kiểm bằng file thật: mật khẩu ngắn hoặc không khớp không tạo kho, ảnh trên đĩa bắt đầu `CHLIB1` và không chứa chữ ký PNG, mật khẩu sai không mở, mật khẩu đúng mở lại danh sách. **Còn lại:** đổi mật khẩu trong giao diện, `cargo deny` trên Windows, Windows Hello.
 - **Trạng thái:** 🔄
 
 ### M6.2 Studio mẫu chữ ký
