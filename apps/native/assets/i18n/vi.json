@@ -4856,6 +4856,23 @@
     "unregisterOpenWith": "Gỡ đăng ký “Mở bằng”",
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
+  "signDoc": {
+    "description": "Ký “{{name}}” bằng chứng thư số .pfx/.p12. Chữ ký được ghi thành một bước mới và sau đó tài liệu bị khóa theo chữ ký.",
+    "pickPfx": "Chọn file chứng thư…",
+    "noFile": "Chưa chọn file .pfx/.p12",
+    "password": "Mật khẩu chứng thư",
+    "reason": "Lý do ký (tùy chọn)",
+    "location": "Nơi ký (tùy chọn)",
+    "placement": "Vị trí chữ ký",
+    "hidden": "Ẩn",
+    "bottomRight": "Góc phải dưới trang đang xem",
+    "level": "Cấp độ chữ ký",
+    "levelBB": "Cơ bản (B-B)",
+    "levelBT": "Có dấu thời gian (B-T)",
+    "needsTsa": "Cấp độ có dấu thời gian cần máy chủ TSA. Thêm địa chỉ TSA trong Cài đặt.",
+    "noFileError": "Hãy chọn file chứng thư trước.",
+    "sign": "Ký tài liệu"
+  },
   "paraEdit": {
     "title": "Sửa đoạn văn bản",
     "description": "Chọn một đoạn trên trang đang xem, sửa chữ rồi áp dụng. Lõi tự xuống dòng lại theo lề và dùng lại font gốc khi còn đủ ký tự.",

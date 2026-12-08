@@ -4876,6 +4876,23 @@
     "unregisterOpenWith": "Remove “Open with” registration",
     "defaultApps": "Set Chef PDF as default…"
   },
+  "signDoc": {
+    "description": "Sign “{{name}}” with a .pfx/.p12 certificate. The signature is written as a new step, then the document is locked by the signature.",
+    "pickPfx": "Choose certificate file…",
+    "noFile": "No .pfx/.p12 file chosen",
+    "password": "Certificate password",
+    "reason": "Reason (optional)",
+    "location": "Location (optional)",
+    "placement": "Signature position",
+    "hidden": "Hidden",
+    "bottomRight": "Bottom right of the current page",
+    "level": "Signature level",
+    "levelBB": "Basic (B-B)",
+    "levelBT": "With timestamp (B-T)",
+    "needsTsa": "A timestamped level needs a TSA server. Add a TSA address in Settings.",
+    "noFileError": "Choose a certificate file first.",
+    "sign": "Sign document"
+  },
   "paraEdit": {
     "title": "Edit paragraph",
     "description": "Pick a paragraph on the current page, edit the text and apply. The core re-flows lines to the margins and keeps the original font while it has every character.",

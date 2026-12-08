@@ -2392,7 +2392,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/sig_datetime.rs`
 - **E2E:** `sigstudio`
 - **Tính năng:** I13, I14
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Mới có ô lý do và nơi ký trong hộp thoại ký .pfx (không nhớ lại, không có danh sách lý do, chưa có định dạng ngày giờ).
+- **Trạng thái:** 🔄
 
 ### R6.15 · Bố cục mẫu chữ ký · M
 - **Mô tả:** ảnh trái và chữ phải, ảnh trên và chữ dưới, chỉ ảnh, chỉ chữ, ảnh mờ làm nền, chữ ký và con dấu chồng nhau; chỉnh tỉ lệ, lề, căn lề.
@@ -2427,6 +2428,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I25, I27
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_placement.rs`: hình học ba khung tọa độ, góc cố định, kéo, dời, đổi cỡ hộp (test mọi góc xoay). Còn lớp vẽ giao diện.
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_state.rs`: `PlacementStore` (hộp ký, xem trước chữ mốc, chọn hộp) và `SignDraft`.
+- **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" viết tay `sign_dialogs.rs` (`Custom::SignDoc`, lệnh "Ký tài liệu"): ký bằng file .pfx/.p12 qua `sign.pades` bằng `ApplyRevision` (một bước mới); chọn file, mật khẩu ẩn (xóa khỏi ô khi gửi, lõi không ghi vào nhật ký), lý do, nơi ký, cấp độ B-B hoặc B-T (TSA lấy từ Cài đặt, thiếu thì báo), vị trí ẩn hoặc góc phải dưới trang đang xem; tham số do `build_sign_request` dựng. 6 test thuần. E2E `e2e-native-sign-dialog.ps1` trên lõi thật, 4/4 PASS: nút Ký tắt khi chưa chọn file, tạo revision 1, file lưu có trường chữ ký với lý do đúng và chữ ký nhúng đọc được bằng pyHanko. **Chưa làm:** chứng thư kho Windows và token, kéo khung lên trang, ô ký sẵn, chữ mốc, mẫu chữ ký, certify, lý do có sẵn và nhớ lý do, kiểm bước thời gian B-T thật (cần mạng), ảnh ui-audit, bấm từng nút căn trong E2E.
 - **Trạng thái:** 🔄
 
 ### R6.18 · Ký thật bằng token qua lõi · L
