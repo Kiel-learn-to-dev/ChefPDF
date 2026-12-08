@@ -2393,7 +2393,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/sig_datetime.rs`
 - **E2E:** `sigstudio`
 - **Tính năng:** I13, I14
-- **Ghi chú:** (2026-12-08) Mới có ô lý do và nơi ký trong hộp thoại ký .pfx (không nhớ lại, không có danh sách lý do, chưa có định dạng ngày giờ).
+- **Ghi chú:** (2026-12-08) Mới có ô lý do và nơi ký trong hộp thoại ký .pfx (chưa có định dạng ngày giờ). (2026-12-08, bổ sung) **Lý do (tiêu chí 3):** dưới ô lý do có nút gợi ý: lý do đã nhập gần đây (tối đa 5, mới nhất trước, bỏ trùng, cắt 200 ký tự, khóa `signReasons`) rồi 3 lý do có sẵn ("Tôi đồng ý…", "Tôi là tác giả…", "Tôi phê duyệt…"); bấm nút điền vào ô. Lý do được nhớ khi gửi lệnh ký. 3 test thuần; E2E `sign-dialog` kiểm lý do vào settings.json, nút đầu là lý do vừa dùng, bấm nút điền ô. **Chưa làm:** định dạng ngày giờ, giờ TSA (tiêu chí 1, 2), nơi ký mặc định, `sig_datetime.rs`.
 - **Trạng thái:** 🔄
 
 ### R6.15 · Bố cục mẫu chữ ký · M

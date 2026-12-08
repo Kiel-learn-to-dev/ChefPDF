@@ -503,6 +503,14 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    /// Nhớ lý do ký vừa dùng (R6.14): đưa lên đầu danh sách `signReasons`, tối đa 5.
+    pub fn remember_sign_reason(&mut self, reason: &str, cx: &mut Context<Self>) {
+        let saved = crate::sign_dialogs::remembered_reasons_of(&self.value("signReasons"));
+        if let Some(list) = crate::sign_dialogs::remember_reason(&saved, reason) {
+            self.write_key("signReasons", serde_json::json!(list), cx);
+        }
+    }
+
     /// Đặt thời gian lõi tự tắt từ ô nhập (Enter): sai thì báo, không ghi; áp dụng từ lần mở app sau.
     fn set_core_idle(&mut self, text: &str, cx: &mut Context<Self>) {
         match parse_idle_minutes(text) {

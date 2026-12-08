@@ -4869,6 +4869,9 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "reasonAgree": "Tôi đồng ý với nội dung tài liệu",
+    "reasonAuthor": "Tôi là tác giả của tài liệu",
+    "reasonApprove": "Tôi phê duyệt tài liệu",
     "stampSection": "Đóng dấu kèm (đóng trước, rồi mới ký)",
     "seam": "Dấu giáp lai trên mọi trang",
     "seamPick": "Chọn ảnh con dấu…",

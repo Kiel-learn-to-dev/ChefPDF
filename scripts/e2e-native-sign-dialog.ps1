@@ -219,6 +219,17 @@ open(sys.argv[1], 'wb').write(data)
     $verify = 'import sys,warnings; warnings.simplefilter("ignore"); from pyhanko.pdf_utils.reader import PdfFileReader; r=PdfFileReader(open(sys.argv[1],"rb")); print(len(r.embedded_signatures))'
     $n = Run-Py $verify @($samplePdf)
     Expect 'R6.17 one embedded signature' ($n -eq '1') "count=$n"
+
+    # R6.14: lý do vừa dùng được nhớ và gợi ý lần sau
+    $saved = Get-Content -LiteralPath (Join-Path $dataDir 'settings.json') -Raw | ConvertFrom-Json
+    Expect 'R6.14 the reason is remembered in settings.json' ([string]@($saved.signReasons)[0] -eq 'Duyet hop dong') "signReasons=$($saved.signReasons)"
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    $chip = Ctrl (State) 'NamedInteger("sign-reason-chip", 0)'
+    Expect 'R6.14 the remembered reason is offered as the first suggestion' ($null -ne $chip -and $chip.name -eq 'Duyet hop dong') "chip=$($chip | ConvertTo-Json -Compress)"
+    $chip3 = Ctrl (State) 'NamedInteger("sign-reason-chip", 3)'
+    Expect 'R6.14 built-in reasons follow the remembered one' ($null -ne $chip3) 'missing built-in chip'
+    ClickControl 'NamedInteger("sign-reason-chip", 3)'
+    WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match 'phê duyệt') } 'reason filled by a chip' 20
 }
 
 catch {

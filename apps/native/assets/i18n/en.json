@@ -4889,6 +4889,9 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "reasonAgree": "I agree with the content of this document",
+    "reasonAuthor": "I am the author of this document",
+    "reasonApprove": "I approve this document",
     "stampSection": "Stamp as well (stamped first, then signed)",
     "seam": "Seam stamp on every page",
     "seamPick": "Choose stamp image…",

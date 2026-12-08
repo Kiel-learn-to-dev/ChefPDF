@@ -5,7 +5,8 @@
 //! trang đang xem). Tham số do `sign_request::build_sign_request` dựng.
 //!
 //! Chưa có: chứng thư trong kho Windows và token (R6.04–R6.06), kéo khung lên trang, ô ký sẵn, chữ mốc
-//! (R6.17, R6.20), mẫu chữ ký (R6.07–R6.13), ký nhiều người (R6.23), nhớ lý do đã nhập (R6.14).
+//! (R6.17, R6.20), mẫu chữ ký (R6.07–R6.13), ký nhiều người (R6.23), định dạng ngày giờ (R6.14).
+//! Lý do: lý do có sẵn và lý do đã nhập gần đây hiện thành nút bấm điền vào ô (R6.14).
 
 use chef_ui::button::{Button, Size};
 use chef_ui::choice::{ToggleGroup, ToggleItem};
@@ -33,6 +34,59 @@ use crate::sign_request::{
 };
 use crate::stamp_model::SeamForm;
 use crate::viewer::Viewer;
+
+/// Số lý do đã nhập được nhớ (mới nhất trước) và số nút lý do tối đa trong hộp thoại.
+pub const REMEMBERED_REASONS: usize = 5;
+pub const REASON_CHIPS: usize = 8;
+const REASON_MAX_CHARS: usize = 200;
+/// Khóa i18n của các lý do có sẵn.
+const PRESET_REASON_KEYS: [&str; 3] = [
+    "signDoc.reasonAgree",
+    "signDoc.reasonAuthor",
+    "signDoc.reasonApprove",
+];
+
+/// Lý do đã nhớ từ giá trị `signReasons` của cài đặt (mảng chuỗi); bỏ rỗng và trùng.
+pub fn remembered_reasons_of(value: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let r = r.trim();
+        if !r.is_empty() && !out.iter().any(|x| x == r) && out.len() < REMEMBERED_REASONS {
+            out.push(r.to_string());
+        }
+    }
+    out
+}
+
+/// Danh sách nút lý do: lý do đã nhớ trước (mới nhất đầu), rồi lý do có sẵn chưa trùng, tối đa `REASON_CHIPS`.
+pub fn reason_choices(remembered: &[String], presets: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in remembered.iter().chain(presets) {
+        if !out.iter().any(|x| x == r) {
+            out.push(r.clone());
+        }
+    }
+    out.truncate(REASON_CHIPS);
+    out
+}
+
+/// Thêm `reason` vào đầu danh sách đã nhớ: bỏ rỗng, cắt tối đa 200 ký tự, bỏ trùng, giữ `REMEMBERED_REASONS`.
+/// `None` khi lý do rỗng (không có gì để nhớ).
+pub fn remember_reason(remembered: &[String], reason: &str) -> Option<Vec<String>> {
+    let reason: String = reason.trim().chars().take(REASON_MAX_CHARS).collect();
+    if reason.is_empty() {
+        return None;
+    }
+    let mut out = vec![reason.clone()];
+    out.extend(remembered.iter().filter(|r| **r != reason).cloned());
+    out.truncate(REMEMBERED_REASONS);
+    Some(out)
+}
 
 /// Hộp chữ ký nhìn thấy: 50 × 20 mm, lề 36 pt.
 const BOX_W_PT: f64 = 50.0 * 72.0 / 25.4;
@@ -90,6 +144,9 @@ pub struct SignDocDialog {
     pfx_path: Option<String>,
     password: Entity<TextInput>,
     reason: Entity<TextInput>,
+    /// Nút lý do gợi ý (đã nhớ + có sẵn) và tiêu điểm của từng nút.
+    reasons: Vec<String>,
+    reason_focus: Vec<FocusHandle>,
     location: Entity<TextInput>,
     /// 0 = ẩn, 1 = góc phải dưới, 2 = theo chữ mốc.
     placement: usize,
@@ -137,10 +194,13 @@ impl SignDocDialog {
     fn new(
         ctx: ProcessContext,
         tsa_urls: Vec<String>,
+        reasons: Vec<String>,
         return_to: FocusHandle,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
+            reason_focus: (0..REASON_CHIPS).map(|_| cx.focus_handle()).collect(),
+            reasons,
             ctx,
             signer: 0,
             store: None,
@@ -362,6 +422,10 @@ impl SignDocDialog {
             }
             Ok(Ok(request)) => {
                 self.password.update(cx, |input, cx| input.set_text("", cx));
+                if let Some(settings) = self.ctx.settings.clone() {
+                    let reason = options.reason.clone();
+                    settings.update(cx, |panel, cx| panel.remember_sign_reason(&reason, cx));
+                }
                 cx.emit(ProcessEvent::ApplyRevision {
                     op_id: request.op_id,
                     params: request.params,
@@ -612,10 +676,36 @@ impl Render for SignDocDialog {
                     .dark(dark),
                 );
         }
+        let reason_entity = cx.entity();
+        let reason_chips = div().flex().flex_row().flex_wrap().gap(px(6.)).children(
+            self.reasons
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let entity = reason_entity.clone();
+                    let value = text.clone();
+                    Button::new(
+                        gpui::ElementId::NamedInteger("sign-reason-chip".into(), i as u64),
+                        self.reason_focus[i].clone(),
+                    )
+                    .label(text.clone())
+                    .size(Size::Sm)
+                    .variant(chef_ui::button::Variant::Ghost)
+                    .dark(dark)
+                    .on_click(move |_, _, cx| {
+                        entity.update(cx, |me, cx| {
+                            me.reason.update(cx, |input, cx| input.set_text(&value, cx));
+                            cx.notify();
+                        });
+                    })
+                })
+                .collect::<Vec<_>>(),
+        );
         main = main
             .child(
                 TextField::new("sign-reason", t("signDoc.reason"), self.reason.clone()).dark(dark),
             )
+            .child(reason_chips)
             .child(
                 TextField::new(
                     "sign-location",
@@ -776,6 +866,7 @@ impl Render for SignDocDialog {
             order.push(self.password.read(cx).focus_handle(cx));
         }
         order.push(self.reason.read(cx).focus_handle(cx));
+        order.extend(self.reason_focus.iter().take(self.reasons.len()).cloned());
         order.push(self.location.read(cx).focus_handle(cx));
         order.extend(self.placement_focus.iter().cloned());
         if self.placement == 2 {
@@ -823,8 +914,18 @@ pub fn open(
         .as_ref()
         .map(|s| tsa_urls_of(&s.read(cx).value("tsaUrls")))
         .unwrap_or_default();
+    let remembered = ctx
+        .settings
+        .as_ref()
+        .map(|s| remembered_reasons_of(&s.read(cx).value("signReasons")))
+        .unwrap_or_default();
+    let presets: Vec<String> = PRESET_REASON_KEYS
+        .iter()
+        .map(|k| t(k).to_string())
+        .collect();
+    let reasons = reason_choices(&remembered, &presets);
     custom_dialogs::mount(window, cx, |cx| {
-        SignDocDialog::new(ctx, tsa_urls, return_to, cx)
+        SignDocDialog::new(ctx, tsa_urls, reasons, return_to, cx)
     })
 }
 
@@ -832,6 +933,41 @@ pub fn open(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn remembered_reasons_skip_blank_duplicate_and_cap() {
+        let v = json!([" A ", "", "A", 5, "B", "C", "D", "E", "F"]);
+        assert_eq!(remembered_reasons_of(&v), ["A", "B", "C", "D", "E"]);
+        assert!(remembered_reasons_of(&json!(null)).is_empty());
+    }
+
+    #[test]
+    fn remember_reason_moves_to_front_and_caps() {
+        let old: Vec<String> = ["B", "C", "D", "E", "F"].map(String::from).to_vec();
+        assert_eq!(
+            remember_reason(&old, "  D ").unwrap(),
+            ["D", "B", "C", "E", "F"]
+        );
+        assert_eq!(
+            remember_reason(&old, "Mới").unwrap(),
+            ["Mới", "B", "C", "D", "E"]
+        );
+        assert_eq!(remember_reason(&old, "   "), None);
+        let long = "x".repeat(500);
+        assert_eq!(remember_reason(&[], &long).unwrap()[0].chars().count(), 200);
+    }
+
+    #[test]
+    fn reason_choices_put_remembered_first_without_duplicates() {
+        let remembered = vec!["Của tôi".to_string(), "Duyệt".to_string()];
+        let presets: Vec<String> = ["Duyệt", "Tác giả", "Đồng ý"].map(String::from).to_vec();
+        assert_eq!(
+            reason_choices(&remembered, &presets),
+            ["Của tôi", "Duyệt", "Tác giả", "Đồng ý"]
+        );
+        let many: Vec<String> = (0..20).map(|i| i.to_string()).collect();
+        assert_eq!(reason_choices(&many, &[]).len(), REASON_CHIPS);
+    }
 
     #[test]
     fn rect_sits_in_the_bottom_right_corner_of_a4() {
@@ -979,6 +1115,9 @@ mod tests {
             "signDoc.noFile",
             "signDoc.password",
             "signDoc.reason",
+            "signDoc.reasonAgree",
+            "signDoc.reasonAuthor",
+            "signDoc.reasonApprove",
             "signDoc.location",
             "signDoc.placement",
             "signDoc.hidden",
