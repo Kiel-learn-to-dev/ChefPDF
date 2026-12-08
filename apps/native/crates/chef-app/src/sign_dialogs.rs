@@ -131,6 +131,47 @@ pub fn appearance_template(
     (!template.is_empty()).then(|| Value::Object(template))
 }
 
+/// Tên file để hiển thị (bỏ thư mục) để dòng không tràn khỏi hộp thoại.
+fn shown_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map_or_else(|| path.to_string(), str::to_string)
+}
+
+/// Tiền tố tên file tạm chứa ảnh thư viện đã giải mã.
+pub const PICKED_PREFIX: &str = "chef-sigpick-";
+
+/// Xóa file ảnh thư viện đã giải mã mà `params` của lệnh ký còn trỏ tới (gọi khi lệnh ký đã chạy xong).
+/// Chỉ xóa file nằm trong thư mục tạm và có tiền tố của ta, không bao giờ xóa file người dùng chọn.
+pub fn discard_picked_image(params: &Value) {
+    let Some(path) = params
+        .pointer("/template/image/path")
+        .and_then(Value::as_str)
+    else {
+        return;
+    };
+    let path = std::path::Path::new(path);
+    let in_temp = path.parent() == Some(std::env::temp_dir().as_path());
+    let ours = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with(PICKED_PREFIX));
+    if in_temp && ours {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+impl Drop for SignDocDialog {
+    fn drop(&mut self) {
+        // Ký xong thì lệnh ký còn cần file; nó tự xóa qua `discard_picked_image`. Hủy thì xóa ở đây.
+        if !self.applied {
+            self.drop_temp_image();
+        }
+        self.lib_vault.lock();
+    }
+}
+
 /// Hộp chữ ký nhìn thấy: 50 × 20 mm, lề 36 pt.
 const BOX_W_PT: f64 = 50.0 * 72.0 / 25.4;
 const BOX_H_PT: f64 = 20.0 * 72.0 / 25.4;
@@ -217,6 +258,18 @@ pub struct SignDocDialog {
     img_path: Option<String>,
     img_focus: Vec<FocusHandle>,
     img_pick_focus: FocusHandle,
+    /// Chọn ảnh từ thư viện mã hóa (R6.07, R6.15): kho, danh sách, ô mật khẩu và file tạm đã giải mã.
+    lib_vault: crate::sig_vault::Vault,
+    lib: crate::sig_library::Library,
+    lib_open: bool,
+    lib_password: Entity<TextInput>,
+    lib_note: Option<String>,
+    lib_toggle_focus: FocusHandle,
+    lib_unlock_focus: FocusHandle,
+    lib_row_focus: Vec<FocusHandle>,
+    img_label: Option<String>,
+    img_temp: Option<std::path::PathBuf>,
+    applied: bool,
     /// Định dạng ngày giờ (chỉ số trong `DATE_FORMATS`) và có kèm múi giờ không.
     date_format: usize,
     show_tz: bool,
@@ -295,6 +348,25 @@ impl SignDocDialog {
                 .map(|_| cx.focus_handle())
                 .collect(),
             img_pick_focus: cx.focus_handle(),
+            lib_vault: crate::sig_vault::Vault::new(
+                crate::settings::user_data_dir().join("library"),
+            ),
+            lib: crate::sig_library::Library::load(
+                crate::settings::user_data_dir().join("library"),
+            ),
+            lib_open: false,
+            lib_password: cx.new(|cx| {
+                let mut input = TextInput::new(cx, t("lib.vault.password"));
+                input.set_secure(true, cx);
+                input
+            }),
+            lib_note: None,
+            lib_toggle_focus: cx.focus_handle(),
+            lib_unlock_focus: cx.focus_handle(),
+            lib_row_focus: Vec::new(),
+            img_label: None,
+            img_temp: None,
+            applied: false,
             date_format: 0,
             show_tz: false,
             date_focus: (0..DATE_FORMATS.len()).map(|_| cx.focus_handle()).collect(),
@@ -313,8 +385,84 @@ impl SignDocDialog {
         }
     }
 
+    /// Xóa file tạm chứa ảnh thư viện đã giải mã (nếu có).
+    fn drop_temp_image(&mut self) {
+        if let Some(path) = self.img_temp.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    fn toggle_library(&mut self, cx: &mut Context<Self>) {
+        self.lib_open = !self.lib_open;
+        self.lib_note = None;
+        if self.lib_open {
+            self.lib = crate::sig_library::Library::load(self.lib.dir().to_path_buf());
+            if !self.lib_vault.exists() {
+                self.lib_note = Some(t("signDoc.libNone"));
+            } else if self.lib.items.is_empty() && self.lib_vault.is_unlocked() {
+                self.lib_note = Some(t("signDoc.libEmpty"));
+            }
+            self.lib_row_focus = self.lib.items.iter().map(|_| cx.focus_handle()).collect();
+        }
+        cx.notify();
+    }
+
+    fn unlock_library(&mut self, cx: &mut Context<Self>) {
+        let password = self.lib_password.read(cx).text().to_string();
+        match self.lib_vault.unlock(&password) {
+            Ok(()) => {
+                self.lib_password.update(cx, |i, cx| i.set_text("", cx));
+                self.lib_note = self.lib.items.is_empty().then(|| t("signDoc.libEmpty"));
+            }
+            Err(crate::sig_vault::VaultError::WrongPassword) => {
+                self.lib_note = Some(t("lib.vault.wrong"));
+            }
+            Err(_) => self.lib_note = Some(t("lib.vault.error")),
+        }
+        cx.notify();
+    }
+
+    /// Giải mã ảnh thư viện ra file tạm để lõi đọc khi ký; file bị xóa sau khi ký xong hoặc khi hủy.
+    fn use_library_item(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.lib.items.get(index).cloned() else {
+            return;
+        };
+        let png = match self.lib.read(&self.lib_vault, &item.id) {
+            Ok(b) => b,
+            Err(_) => {
+                self.lib_note = Some(t("lib.vault.error"));
+                cx.notify();
+                return;
+            }
+        };
+        let path = std::env::temp_dir().join(format!(
+            "{PICKED_PREFIX}{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        if std::fs::write(&path, &png).is_err() {
+            self.lib_note = Some(t("lib.vault.error"));
+            cx.notify();
+            return;
+        }
+        self.drop_temp_image();
+        self.img_path = Some(path.display().to_string());
+        self.img_temp = Some(path);
+        self.img_label = Some(item.name);
+        if self.img_layout == 0 {
+            self.img_layout = 1;
+        }
+        self.lib_open = false;
+        self.error = None;
+        cx.notify();
+    }
+
     fn pick_appearance_image(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = crate::dialogs::open_image(self.ctx.initial_dir.as_deref()) {
+            self.drop_temp_image();
+            self.img_label = None;
             self.img_path = Some(path.display().to_string());
             if self.img_layout == 0 {
                 self.img_layout = 1;
@@ -514,6 +662,7 @@ impl SignDocDialog {
                     let reason = options.reason.clone();
                     settings.update(cx, |panel, cx| panel.remember_sign_reason(&reason, cx));
                 }
+                self.applied = true;
                 cx.emit(ProcessEvent::ApplyRevision {
                     op_id: request.op_id,
                     params: request.params,
@@ -628,6 +777,75 @@ fn rect_of(v: &Value) -> Option<[f64; 4]> {
     ])
 }
 
+impl SignDocDialog {
+    /// Khối chọn ảnh từ thư viện: ẩn khi chưa mở; chưa mở khóa thì hỏi mật khẩu, mở rồi thì liệt kê mục.
+    fn library_section(
+        &self,
+        entity: &Entity<Self>,
+        dark: bool,
+        colors: Colors,
+        small: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        if !self.lib_open || self.placement == 0 {
+            return div().into_any_element();
+        }
+        let mut body = div().flex().flex_col().gap(px(6.));
+        if !self.lib_vault.exists() {
+            // Chưa có kho: chỉ báo (lib_note đã đặt).
+        } else if !self.lib_vault.is_unlocked() {
+            let unlock_entity = entity.clone();
+            body = body.child(
+                TextField::new(
+                    "sign-lib-password",
+                    t("lib.vault.password"),
+                    self.lib_password.clone(),
+                )
+                .dark(dark),
+            );
+            body = body.child(
+                div().flex().child(
+                    Button::new("sign-lib-unlock", self.lib_unlock_focus.clone())
+                        .label(t("lib.vault.unlock"))
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .on_click(move |_, _, cx| {
+                            unlock_entity.update(cx, |me, cx| me.unlock_library(cx));
+                        }),
+                ),
+            );
+        } else {
+            for (i, item) in self.lib.items.iter().enumerate() {
+                let Some(focus) = self.lib_row_focus.get(i) else {
+                    continue;
+                };
+                let row_entity = entity.clone();
+                body = body.child(
+                    div().flex().child(
+                        Button::new(("sign-lib-row", i as u32), focus.clone())
+                            .label(format!("{} · {}", item.name, item.kind))
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| {
+                                row_entity.update(cx, |me, cx| me.use_library_item(i, cx));
+                            }),
+                    ),
+                );
+            }
+        }
+        if let Some(note) = &self.lib_note {
+            body = body.child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.muted))
+                    .child(note.clone()),
+            );
+        }
+        let _ = cx;
+        body.into_any_element()
+    }
+}
+
 impl Render for SignDocDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
@@ -635,6 +853,7 @@ impl Render for SignDocDialog {
         let entity = cx.entity();
         let small = chef_theme::shared::TEXT_SM;
 
+        let lib_section = self.library_section(&entity, dark, colors, small, cx);
         let pick_entity = entity.clone();
         let placement_entity = entity.clone();
         let level_entity = entity.clone();
@@ -751,7 +970,9 @@ impl Render for SignDocDialog {
                                 .text_size(px(small))
                                 .text_color(rgba(colors.muted))
                                 .child(
-                                    self.pfx_path.clone().unwrap_or_else(|| t("signDoc.noFile")),
+                                    self.pfx_path
+                                        .as_deref()
+                                        .map_or_else(|| t("signDoc.noFile"), shown_name),
                                 ),
                         ),
                 )
@@ -819,6 +1040,7 @@ impl Render for SignDocDialog {
             .when(self.placement != 0, |d| {
                 let layout_entity = cx.entity();
                 let pick_entity = cx.entity();
+                let lib_toggle_entity = cx.entity();
                 let items: Vec<ToggleItem> = IMAGE_LAYOUTS
                     .iter()
                     .enumerate()
@@ -902,12 +1124,24 @@ impl Render for SignDocDialog {
                                     .text_size(px(small))
                                     .text_color(rgba(colors.muted))
                                     .child(
-                                        self.img_path
+                                        self.img_label
                                             .clone()
+                                            .or_else(|| self.img_path.as_deref().map(shown_name))
                                             .unwrap_or_else(|| t("signDoc.noImage")),
                                     ),
+                            )
+                            .child(
+                                Button::new("sign-image-lib", self.lib_toggle_focus.clone())
+                                    .label(t("signDoc.libPick"))
+                                    .size(Size::Sm)
+                                    .dark(dark)
+                                    .on_click(move |_, _, cx| {
+                                        lib_toggle_entity
+                                            .update(cx, |me, cx| me.toggle_library(cx));
+                                    }),
                             ),
                     )
+                    .child(lib_section)
                 })
             })
             .child(
@@ -1056,6 +1290,14 @@ impl Render for SignDocDialog {
         }
         if self.placement != 0 {
             order.extend(self.date_focus.iter().cloned());
+            if self.lib_open {
+                if self.lib_vault.is_unlocked() {
+                    order.extend(self.lib_row_focus.iter().cloned());
+                } else if self.lib_vault.exists() {
+                    order.push(self.lib_password.read(cx).focus_handle(cx));
+                    order.push(self.lib_unlock_focus.clone());
+                }
+            }
             order.push(self.tz_focus.clone());
             order.extend(self.img_focus.iter().cloned());
             if self.img_layout > 0 {
@@ -1123,6 +1365,29 @@ pub fn open(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn shown_name_drops_the_folder() {
+        assert_eq!(shown_name(r"C:\x\y\a.pfx"), "a.pfx");
+        assert_eq!(shown_name("a.png"), "a.png");
+    }
+
+    #[test]
+    fn discard_only_removes_our_own_temp_pick() {
+        let ours = std::env::temp_dir().join(format!("{PICKED_PREFIX}unit-test.png"));
+        let users = std::env::temp_dir().join("chef-unit-user-image.png");
+        std::fs::write(&ours, b"x").unwrap();
+        std::fs::write(&users, b"x").unwrap();
+        for path in [&ours, &users] {
+            discard_picked_image(
+                &json!({"template": {"image": {"path": path.display().to_string()}}}),
+            );
+        }
+        assert!(!ours.exists(), "file tạm của ta bị xóa");
+        assert!(users.exists(), "file khác không bị xóa");
+        let _ = std::fs::remove_file(&users);
+        discard_picked_image(&json!({}));
+    }
 
     #[test]
     fn appearance_template_only_carries_non_default_choices() {
@@ -1353,6 +1618,13 @@ mod tests {
             "signDoc.imageBackground",
             "signDoc.imagePick",
             "signDoc.imageNeeded",
+            "signDoc.libPick",
+            "signDoc.libNone",
+            "signDoc.libEmpty",
+            "lib.vault.password",
+            "lib.vault.unlock",
+            "lib.vault.wrong",
+            "lib.vault.error",
             "signDoc.dateFormat",
             "signDoc.dateDefault",
             "signDoc.dateShort",

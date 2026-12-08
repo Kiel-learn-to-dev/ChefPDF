@@ -2408,12 +2408,13 @@ impl Viewer {
                             })?
                     }
                     EditOperation::DrawShape { op_id, params } => {
-                        run_session_job(sup, op_id, &session_id, &params, true).map_err(
-                            |(msg, refresh)| {
-                                refresh_required = refresh;
-                                msg
-                            },
-                        )?
+                        let result = run_session_job(sup, op_id, &session_id, &params, true);
+                        // Ảnh thư viện đã giải mã chỉ sống đến khi lệnh ký chạy xong.
+                        crate::sign_dialogs::discard_picked_image(&params);
+                        result.map_err(|(msg, refresh)| {
+                            refresh_required = refresh;
+                            msg
+                        })?
                     }
                     EditOperation::MarkupColor {
                         kind,

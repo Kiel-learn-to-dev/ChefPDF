@@ -4909,6 +4909,9 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "libPick": "Chọn từ thư viện…",
+    "libNone": "Chưa có thư viện chữ ký. Hãy mở Thư viện chữ ký & con dấu để tạo.",
+    "libEmpty": "Thư viện còn trống.",
     "dateFormat": "Định dạng ngày giờ",
     "dateDefault": "31/10/2026 14:05:09",
     "dateShort": "31/10/2026",

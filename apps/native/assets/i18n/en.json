@@ -4929,6 +4929,9 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "libPick": "Choose from the library…",
+    "libNone": "There is no signature library yet. Open the Signature & stamp library to create one.",
+    "libEmpty": "The library is empty.",
     "dateFormat": "Date and time format",
     "dateDefault": "31/10/2026 14:05:09",
     "dateShort": "31/10/2026",
