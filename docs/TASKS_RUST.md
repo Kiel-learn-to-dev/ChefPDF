@@ -2253,6 +2253,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I2
 - **Ghi chú:** (2026-11-24) `sign.certInfo` đọc thông tin file .pfx/.p12; chỉ kiểm dạng tham số. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-11-24, phiên cloud) `cert_lists.rs`: danh sách `.pfx` đã lưu (thêm, bỏ, nhớ, tối đa 20, so đường dẫn theo OS).
+- **Ghi chú:** (2026-12-08) Phần "File .pfx / .p12" trong hộp thoại Chứng thư & token (`cert_manager.rs`): chọn file bằng hộp thoại Windows (`dialogs::open_pfx`), ô mật khẩu ẩn, nút Đọc chứng thư gọi `sign.certInfo`; mật khẩu chỉ đi vào tham số của lần gọi, ô được xóa ngay sau khi gửi, không lưu, không ghi nhật ký. Hiện thẻ: tên, đơn vị cấp, hiệu lực, nhắc hạn, MST/CCCD/tổ chức, serial, vân tay. E2E `e2e-native-certs-dialog.ps1` (file .pfx tạo tại chỗ, hạn 10 ngày): thẻ hiện đúng, nhắc "còn 9 ngày" (xem ảnh chụp), mật khẩu không còn trong ô. **Chưa làm:** nhớ mật khẩu bằng kho bảo mật hệ điều hành (D98 chỉ cho thư viện ảnh), danh sách file đã dùng (`knownPfxFiles`), sai mật khẩu báo tiếng Việt riêng, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.03 · Thông tin chứng thư và nhắc hết hạn · S
@@ -2264,6 +2265,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `certs`
 - **Tính năng:** I3
 - **Ghi chú:** (2026-12-08) Nhắc hạn trong danh sách chứng thư Windows: còn ≤ 30 ngày hiện "!" kèm số ngày còn lại và lời nhắc, đã hết hạn hiện "✕" viền và chữ đỏ (`cert_model::store_rows`, 1 test; màu không phải tín hiệu duy nhất). **Chưa làm:** thẻ chi tiết MST/CCCD/công dụng từ `sign.certInfo` (đã có `cert_card`), nhắc cho chứng thư .pfx và token; E2E `certs` với chứng thư hạn giả.
+- **Ghi chú:** (2026-12-08, bổ sung) Thẻ chứng thư .pfx cũng có nhắc hạn (còn ≤ 30 ngày: "!", đã hết hạn: "✕" đỏ) và MST/CCCD/tổ chức từ `sign.certInfo`; kiểm bằng file .pfx hạn giả 10 ngày trong E2E `certs`. Còn thiếu để ✅: thẻ cho chứng thư token, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.04 · Danh bạ driver token · M

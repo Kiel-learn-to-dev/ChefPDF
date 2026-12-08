@@ -17,7 +17,11 @@ use gpui::{
 };
 use serde_json::json;
 
-use crate::cert_model::{Expiry, StoreRow, store_rows};
+use chef_ui::form::TextField;
+use chef_ui::text_input::TextInput;
+use gpui::{Entity, Focusable};
+
+use crate::cert_model::{CertCard, Expiry, IdentityKey, StoreRow, cert_card, store_rows};
 use crate::custom_dialogs::{self, Custom};
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
@@ -33,6 +37,13 @@ pub struct CertsDialog {
     refresh_focus: FocusHandle,
     return_to: FocusHandle,
     runner: Runner,
+    /// Phần file `.pfx`/`.p12` (R6.02, R6.03): chọn file, mật khẩu (ẩn), đọc thẻ chứng thư.
+    pfx_path: Option<String>,
+    password: Entity<TextInput>,
+    card: Option<CertCard>,
+    card_error: Option<String>,
+    pick_focus: FocusHandle,
+    read_focus: FocusHandle,
 }
 
 impl EventEmitter<ProcessEvent> for CertsDialog {}
@@ -60,7 +71,12 @@ fn now_secs() -> i64 {
 
 /// Dòng nhắc hạn của một chứng thư; None khi còn hạn dài hoặc không đọc được hạn.
 pub(crate) fn expiry_note(row: &StoreRow) -> Option<String> {
-    match (row.expiry, row.days_left) {
+    expiry_text(row.expiry, row.days_left)
+}
+
+/// Như [`expiry_note`] cho mức hạn và số ngày còn lại bất kỳ (cả thẻ chứng thư `.pfx`).
+pub(crate) fn expiry_text(expiry: Expiry, days_left: Option<i64>) -> Option<String> {
+    match (expiry, days_left) {
         (Expiry::Expired, Some(days)) => Some(t_with(
             "certs.card.expiredDays",
             &[("days", &(-days).to_string())],
@@ -70,6 +86,17 @@ pub(crate) fn expiry_note(row: &StoreRow) -> Option<String> {
             &[("days", &days.max(0).to_string())],
         )),
         _ => None,
+    }
+}
+
+/// Khóa i18n của nhãn một dòng định danh.
+fn identity_key(key: IdentityKey) -> &'static str {
+    match key {
+        IdentityKey::PersonName => "certs.identity.personName",
+        IdentityKey::Organization => "certs.identity.organization",
+        IdentityKey::TaxCode => "certs.identity.taxCode",
+        IdentityKey::CitizenId => "certs.identity.citizenId",
+        IdentityKey::BudgetCode => "certs.identity.budgetCode",
     }
 }
 
@@ -83,7 +110,63 @@ impl CertsDialog {
             refresh_focus: cx.focus_handle(),
             return_to,
             runner: Runner::default(),
+            pfx_path: None,
+            password: cx.new(|cx| {
+                let mut input = TextInput::new(cx, t("certs.password"));
+                input.set_secure(true, cx);
+                input
+            }),
+            card: None,
+            card_error: None,
+            pick_focus: cx.focus_handle(),
+            read_focus: cx.focus_handle(),
         }
+    }
+
+    fn pick_pfx(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = crate::dialogs::open_pfx(self.ctx.initial_dir.as_deref()) {
+            self.pfx_path = Some(path.display().to_string());
+            self.card = None;
+            self.card_error = None;
+            cx.notify();
+        }
+    }
+
+    /// `sign.certInfo` trên file đã chọn. Mật khẩu chỉ đi vào tham số của lần gọi này, không lưu và
+    /// không ghi nhật ký; ô nhập được xóa sau khi gửi.
+    fn read_pfx(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.pfx_path.clone() else {
+            return;
+        };
+        if self.runner.running {
+            return;
+        }
+        let password = self.password.read(cx).text().to_string();
+        self.password.update(cx, |input, cx| input.set_text("", cx));
+        self.card = None;
+        self.card_error = None;
+        let ctx = self.ctx.clone();
+        let mut params = json!({"pfxPath": path});
+        if !password.is_empty() {
+            params["password"] = json!(password);
+        }
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.certInfo",
+            params,
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => me.card = Some(cert_card(&ok.data, 0)),
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(message)) => me.card_error = Some(message),
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
     }
 
     fn scan(&mut self, cx: &mut Context<Self>) {
@@ -138,6 +221,138 @@ impl Render for CertsDialog {
         };
 
         let mut main = div().flex().flex_col().w_full().gap(px(10.));
+        main = main.child(
+            div()
+                .text_size(px(chef_theme::shared::TEXT_MD))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(t("certs.sectionFile")),
+        );
+        let pick_entity = entity.clone();
+        let read_entity = entity.clone();
+        let has_file = self.pfx_path.is_some();
+        main = main
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        Button::new("certs-pick", self.pick_focus.clone())
+                            .label(t("certs.pickPfx"))
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| {
+                                pick_entity.update(cx, |me, cx| me.pick_pfx(cx));
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(small))
+                            .text_color(rgba(colors.muted))
+                            .child(self.pfx_path.clone().unwrap_or_else(|| t("certs.noFile"))),
+                    ),
+            )
+            .child(
+                TextField::new("certs-password", t("certs.password"), self.password.clone())
+                    .dark(dark),
+            )
+            .child(
+                div().flex().child(
+                    Button::new("certs-read", self.read_focus.clone())
+                        .label(t("certs.read"))
+                        .variant(Variant::Primary)
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .disabled(!has_file || self.runner.running)
+                        .on_click(move |_, _, cx| {
+                            read_entity.update(cx, |me, cx| me.read_pfx(cx));
+                        }),
+                ),
+            );
+        if let Some(card) = self.card.clone() {
+            let expired = card.expiry == Expiry::Expired;
+            let mut box_ = div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .p(px(10.))
+                .border_1()
+                .border_color(rgba(if expired {
+                    colors.danger
+                } else {
+                    colors.border
+                }))
+                .rounded(px(8.))
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(card.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(format!(
+                            "{}: {} · {}: {} · {}: {}",
+                            t("certs.card.issuer"),
+                            card.issuer,
+                            t("certs.card.validFrom"),
+                            card.valid_from,
+                            t("certs.card.validTo"),
+                            card.valid_to
+                        )),
+                );
+            if let Some(note) = expiry_text(card.expiry, Some(card.days_left)) {
+                let (glyph, tail, color) = if expired {
+                    ("✕", t("certs.expiry.expired"), colors.danger)
+                } else {
+                    ("!", t("certs.expiry.soon"), warn)
+                };
+                box_ = box_.child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(color))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(format!("{glyph} {note} · {tail}")),
+                );
+            }
+            if card.identity.is_empty() {
+                box_ = box_.child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(t("certs.card.noIdentity")),
+                );
+            }
+            for line in &card.identity {
+                box_ = box_.child(div().text_size(px(small)).child(format!(
+                    "{}: {}",
+                    t(identity_key(line.key)),
+                    line.value
+                )));
+            }
+            box_ = box_.child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.muted))
+                    .child(format!(
+                        "{}: {} · {}: {}",
+                        t("certs.card.serial"),
+                        card.serial,
+                        t("certs.card.fingerprint"),
+                        card.fingerprint_short
+                    )),
+            );
+            main = main.child(box_);
+        }
+        if let Some(message) = self.card_error.clone() {
+            main = main.child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.danger))
+                    .child(message),
+            );
+        }
         main = main.child(
             div()
                 .text_size(px(chef_theme::shared::TEXT_MD))
@@ -243,7 +458,12 @@ impl Render for CertsDialog {
             .child(main)
             .run_label(t("certs.refresh"))
             .can_run(!self.runner.running)
-            .tab_order(vec![self.refresh_focus.clone()]);
+            .tab_order(vec![
+                self.pick_focus.clone(),
+                self.password.read(cx).focus_handle(cx),
+                self.read_focus.clone(),
+                self.refresh_focus.clone(),
+            ]);
         wire(dialog, self, cx, |me, cx| me.scan(cx))
     }
 }
@@ -283,6 +503,20 @@ mod tests {
             "certs.card.expiredDays",
             "certs.expiry.soon",
             "certs.expiry.expired",
+            "certs.sectionFile",
+            "certs.pickPfx",
+            "certs.noFile",
+            "certs.password",
+            "certs.read",
+            "certs.card.validFrom",
+            "certs.card.noIdentity",
+            "certs.card.serial",
+            "certs.card.fingerprint",
+            "certs.identity.personName",
+            "certs.identity.organization",
+            "certs.identity.taxCode",
+            "certs.identity.citizenId",
+            "certs.identity.budgetCode",
         ];
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);

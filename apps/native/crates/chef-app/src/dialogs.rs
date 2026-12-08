@@ -306,6 +306,47 @@ pub fn open_certificate(initial_dir: Option<&Path>) -> Option<PathBuf> {
     open_result(ok, &file).into_iter().next()
 }
 
+/// Bộ lọc chứng thư có khóa riêng (*.pfx, *.p12).
+pub fn pfx_filter() -> Vec<u16> {
+    let mut out = Vec::new();
+    for part in [
+        "Chứng thư PKCS#12 (*.pfx;*.p12)",
+        "*.pfx;*.p12",
+        "Tất cả tệp",
+        "*.*",
+    ] {
+        out.extend(part.encode_utf16());
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+/// Mở một file chứng thư `.pfx`/`.p12`. Trả về None khi hủy. Chỉ E2E: `CHEF_E2E_OPEN_PFX`.
+pub fn open_pfx(initial_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = e2e_env_path("CHEF_E2E_OPEN_PFX") {
+        return Some(path);
+    }
+    let mut filter = pfx_filter();
+    let mut file = vec![0u16; 4096];
+    let title = wide("Chọn file chứng thư");
+    let dir = initial_dir_wide(initial_dir);
+    let flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    let mut ofn = new_ofn(
+        filter.as_mut_ptr(),
+        file.as_mut_ptr(),
+        file.len() as u32,
+        title.as_ptr(),
+        dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+        std::ptr::null(),
+        flags,
+    );
+    spawn_e2e_closer();
+    // SAFETY: như `open_json`.
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    open_result(ok, &file).into_iter().next()
+}
+
 /// Mở một file JSON (quy trình). Trả về None khi hủy.
 pub fn open_json(initial_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = e2e_env_path("CHEF_E2E_OPEN_JSON") {

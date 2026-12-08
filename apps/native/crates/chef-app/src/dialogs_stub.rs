@@ -69,6 +69,11 @@ pub fn open_certificate(_initial_dir: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+#[allow(dead_code)]
+pub fn open_pfx(_initial_dir: Option<&Path>) -> Option<PathBuf> {
+    None
+}
+
 pub fn open_json(_initial_dir: Option<&Path>) -> Option<PathBuf> {
     None
 }

@@ -160,6 +160,25 @@ pdf.save(sys.argv[1])
     [void](Run-Py $mkSample @($samplePdf))
     $sampleHash = (Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash
 
+    $mkPfx = @'
+import sys, datetime
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Chef E2E Signer'), x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'Chef E2E Org')])
+now = datetime.datetime.now(datetime.timezone.utc)
+cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=10)).sign(key, hashes.SHA256()))
+data = pkcs12.serialize_key_and_certificates(b'e2e', key, cert, None, serialization.BestAvailableEncryption(b'pw123'))
+open(sys.argv[1], 'wb').write(data)
+'@
+    $pfxPath = Join-Path $work 'e2e-signer.pfx'
+    [void](Run-Py $mkPfx @($pfxPath))
+    $env:CHEF_E2E_OPEN_PFX = $pfxPath
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
     try {
@@ -167,6 +186,7 @@ pdf.save(sys.argv[1])
     } finally {
         Restore-Env 'CHEF_E2E' $oldE2E
         Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+        Remove-Item Env:CHEF_E2E_OPEN_PFX -ErrorAction SilentlyContinue
     }
 
     WaitFor {
@@ -198,6 +218,17 @@ pdf.save(sys.argv[1])
         $c = Ctrl (State) 'certs-refresh'
         return ($null -ne $c -and (-not $c.disabled))
     } 're-read finished' 60
+    # R6.02/R6.03: chọn .pfx (qua biến E2E), nhập mật khẩu, đọc thẻ; mật khẩu bị xóa khỏi ô sau khi gửi
+    $readBefore = Ctrl (State) 'certs-read'
+    Expect 'R6.02 read is disabled until a pfx file is chosen' ($null -ne $readBefore -and $readBefore.disabled) 'read enabled without a file'
+    ClickControl 'certs-pick'
+    ClickControl 'certs-password'
+    Send "char pw123" | Out-Null
+    ClickControl 'certs-read'
+    Start-Sleep -Seconds 4
+    $pw = Ctrl (State) 'certs-password'
+    Expect 'R6.02 password is not kept after reading' ($null -eq $pw.value -or [string]$pw.value -eq '') "value: $($pw.value)"
+    Send "screenshot $(Join-Path $env:TEMP 'chef-certs-pfx.bmp')" | Out-Null
     Send 'key 27' | Out-Null
     WaitFor { return ($null -eq (Ctrl (State) 'certs-dialog')) } 'certs dialog closed with Esc'
     Expect 'R6.01 sample file bytes untouched' ((Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash -eq $sampleHash) 'sample changed'
