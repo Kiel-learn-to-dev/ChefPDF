@@ -25,6 +25,7 @@ use crate::custom_dialogs::{self, Custom};
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
 };
+use crate::sign_anchor::{AnchorForm, place_from_anchor_params, validate_anchor_form};
 use crate::sign_request::{
     CertifyMode, DigestName, ResolvedPlacement, SignLevel, SignOptionsDraft, SignRequestError,
     SignerChoice, build_sign_request,
@@ -80,8 +81,9 @@ pub struct SignDocDialog {
     password: Entity<TextInput>,
     reason: Entity<TextInput>,
     location: Entity<TextInput>,
-    /// 0 = ẩn, 1 = góc phải dưới.
+    /// 0 = ẩn, 1 = góc phải dưới, 2 = theo chữ mốc.
     placement: usize,
+    anchor: Entity<TextInput>,
     /// 0 = B-B, 1 = B-T.
     level: usize,
     tsa_urls: Vec<String>,
@@ -133,11 +135,12 @@ impl SignDocDialog {
             reason: cx.new(|cx| TextInput::new(cx, t("signDoc.reason"))),
             location: cx.new(|cx| TextInput::new(cx, t("signDoc.location"))),
             placement: 0,
+            anchor: cx.new(|cx| TextInput::new(cx, t("signDoc.anchor"))),
             level: 0,
             tsa_urls,
             error: None,
             pick_focus: cx.focus_handle(),
-            placement_focus: (0..2).map(|_| cx.focus_handle()).collect(),
+            placement_focus: (0..3).map(|_| cx.focus_handle()).collect(),
             level_focus: (0..2).map(|_| cx.focus_handle()).collect(),
             return_to,
             runner: Runner::default(),
@@ -224,19 +227,6 @@ impl SignDocDialog {
             template: None,
         };
         let page = self.ctx.target_pages.first().copied().unwrap_or(0);
-        let placement = (self.placement == 1).then(|| {
-            let (w, h) = self
-                .ctx
-                .page_sizes
-                .get(page)
-                .copied()
-                .unwrap_or((595.0, 842.0));
-            ResolvedPlacement {
-                page: page as u64,
-                rect: bottom_right_rect(w as f64, h as f64),
-                field_name: None,
-            }
-        });
         let signer = if self.signer == 1 {
             let Some(row) = self
                 .store
@@ -262,7 +252,35 @@ impl SignDocDialog {
                 password: (!password.is_empty()).then_some(password),
             }
         };
-        match build_sign_request(&signer, &options, placement.as_ref()) {
+        match self.placement {
+            1 => {
+                let (w, h) = self
+                    .ctx
+                    .page_sizes
+                    .get(page)
+                    .copied()
+                    .unwrap_or((595.0, 842.0));
+                let placement = ResolvedPlacement {
+                    page: page as u64,
+                    rect: bottom_right_rect(w as f64, h as f64),
+                    field_name: None,
+                };
+                self.finish(&signer, &options, Some(&placement), cx);
+            }
+            2 => self.resolve_anchor(signer, options, cx),
+            _ => self.finish(&signer, &options, None, cx),
+        }
+    }
+
+    /// Dựng tham số ký và gửi; lỗi người dùng sửa được thì báo trong hộp thoại.
+    fn finish(
+        &mut self,
+        signer: &SignerChoice,
+        options: &SignOptionsDraft,
+        placement: Option<&ResolvedPlacement>,
+        cx: &mut Context<Self>,
+    ) {
+        match build_sign_request(signer, options, placement) {
             Ok(request) => {
                 self.password.update(cx, |input, cx| input.set_text("", cx));
                 cx.emit(ProcessEvent::ApplyRevision {
@@ -280,6 +298,103 @@ impl SignDocDialog {
             }
         }
     }
+
+    /// Đặt theo chữ mốc: `sign.findAnchors` rồi `sign.placeFromAnchor` (không đổi tài liệu), lấy hộp
+    /// đầu tiên làm vị trí ký. Không thấy chữ mốc thì báo, không ký.
+    fn resolve_anchor(
+        &mut self,
+        signer: SignerChoice,
+        options: SignOptionsDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let form = AnchorForm {
+            text: self.anchor.read(cx).text().trim().to_string(),
+            ..AnchorForm::default()
+        };
+        if validate_anchor_form(&form).is_some() {
+            self.error = Some(t("signDoc.anchorEmpty"));
+            cx.notify();
+            return;
+        }
+        self.error = None;
+        let ctx = self.ctx.clone();
+        let next_ctx = ctx.clone();
+        let find = json!({"text": form.text, "ignoreDiacritics": form.ignore_diacritics});
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.findAnchors",
+            find,
+            move |me, outcome, cx| {
+                let matches = match outcome {
+                    Ok(ok) => first_match(&ok.data),
+                    Err(JobFail::Cancelled) => return,
+                    Err(JobFail::Failed(message)) => {
+                        me.error = Some(message);
+                        cx.notify();
+                        return;
+                    }
+                };
+                let Some(found) = matches else {
+                    me.error = Some(t("signDoc.anchorMissing"));
+                    cx.notify();
+                    return;
+                };
+                let params = place_from_anchor_params(&form, &[found]);
+                spawn_job(
+                    me,
+                    cx,
+                    |me| &mut me.runner,
+                    &next_ctx,
+                    "sign.placeFromAnchor",
+                    params,
+                    move |me, outcome, cx| match outcome {
+                        Ok(ok) => match first_placement(&ok.data) {
+                            Some(placement) => me.finish(&signer, &options, Some(&placement), cx),
+                            None => {
+                                me.error = Some(t("signDoc.anchorOffPage"));
+                                cx.notify();
+                            }
+                        },
+                        Err(JobFail::Cancelled) => {}
+                        Err(JobFail::Failed(message)) => {
+                            me.error = Some(message);
+                            cx.notify();
+                        }
+                    },
+                );
+            },
+        );
+        cx.notify();
+    }
+}
+
+/// Khớp đầu tiên của `sign.findAnchors`: (trang từ 0, hình chữ nhật).
+pub fn first_match(data: &Value) -> Option<(u64, [f64; 4])> {
+    let m = data.get("matches")?.as_array()?.first()?;
+    Some((m.get("pageIndex")?.as_u64()?, rect_of(m.get("rect")?)?))
+}
+
+/// Hộp đầu tiên của `sign.placeFromAnchor`.
+pub fn first_placement(data: &Value) -> Option<ResolvedPlacement> {
+    let p = data.get("placements")?.as_array()?.first()?;
+    Some(ResolvedPlacement {
+        page: p.get("pageIndex")?.as_u64()?,
+        rect: rect_of(p.get("rect")?)?,
+        field_name: None,
+    })
+}
+
+fn rect_of(v: &Value) -> Option<[f64; 4]> {
+    let a = v.as_array()?;
+    Some([
+        a.first()?.as_f64()?,
+        a.get(1)?.as_f64()?,
+        a.get(2)?.as_f64()?,
+        a.get(3)?.as_f64()?,
+    ])
 }
 
 impl Render for SignDocDialog {
@@ -292,7 +407,8 @@ impl Render for SignDocDialog {
         let pick_entity = entity.clone();
         let placement_entity = entity.clone();
         let level_entity = entity.clone();
-        let placement_items = ["signDoc.hidden", "signDoc.bottomRight"]
+        let anchor_input = self.anchor.clone();
+        let placement_items = ["signDoc.hidden", "signDoc.bottomRight", "signDoc.byAnchor"]
             .iter()
             .enumerate()
             .map(|(i, key)| {
@@ -428,6 +544,9 @@ impl Render for SignDocDialog {
                         });
                     }),
             )
+            .when(self.placement == 2, |d| {
+                d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
+            })
             .child(
                 ToggleGroup::new("sign-level", t("signDoc.level"), level_items)
                     .selected(self.level)
@@ -459,6 +578,9 @@ impl Render for SignDocDialog {
         order.push(self.reason.read(cx).focus_handle(cx));
         order.push(self.location.read(cx).focus_handle(cx));
         order.extend(self.placement_focus.iter().cloned());
+        if self.placement == 2 {
+            order.push(self.anchor.read(cx).focus_handle(cx));
+        }
         order.extend(self.level_focus.iter().cloned());
         let dialog = TaskDialog::new("sign-dialog", t("sign.doc.title"), dark)
             .icon("icons/file-signature.svg")
@@ -594,6 +716,17 @@ mod tests {
     }
 
     #[test]
+    fn anchor_results_are_read_from_the_core_payload() {
+        let found = json!({"matches": [{"pageIndex": 2, "rect": [10.0, 20.0, 110.0, 40.0]}]});
+        assert_eq!(first_match(&found), Some((2, [10.0, 20.0, 110.0, 40.0])));
+        assert_eq!(first_match(&json!({"matches": []})), None);
+        let placed = json!({"placements": [{"pageIndex": 2, "rect": [5.0, 6.0, 7.0, 8.0], "anchorIndex": 0}]});
+        let p = first_placement(&placed).unwrap();
+        assert_eq!((p.page, p.rect), (2, [5.0, 6.0, 7.0, 8.0]));
+        assert!(first_placement(&json!({"placements": []})).is_none());
+    }
+
+    #[test]
     fn only_certificates_that_can_sign_are_offered() {
         let good = "A".repeat(40);
         let rows = vec![
@@ -653,6 +786,11 @@ mod tests {
             "signDoc.storeLoading",
             "signDoc.storeNone",
             "signDoc.noCertError",
+            "signDoc.byAnchor",
+            "signDoc.anchor",
+            "signDoc.anchorEmpty",
+            "signDoc.anchorMissing",
+            "signDoc.anchorOffPage",
         ];
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);

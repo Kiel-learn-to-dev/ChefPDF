@@ -4857,6 +4857,11 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "byAnchor": "Dưới chữ mốc",
+    "anchor": "Chữ mốc (ví dụ NGƯỜI KÝ, bỏ dấu cũng được)",
+    "anchorEmpty": "Hãy nhập chữ mốc.",
+    "anchorMissing": "Không tìm thấy chữ mốc trong tài liệu.",
+    "anchorOffPage": "Hộp chữ ký đặt theo chữ mốc sẽ tràn ra ngoài trang.",
     "signer": "Chứng thư ký",
     "signerFile": "File .pfx/.p12",
     "signerStore": "Kho chứng thư Windows",

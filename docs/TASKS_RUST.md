@@ -2460,7 +2460,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/sig_anchor.rs`
 - **E2E:** `signflow`
 - **Tính năng:** I26
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có lựa chọn vị trí "Dưới chữ mốc": nhập chữ mốc (không phân biệt hoa thường, bỏ dấu), gọi `sign.findAnchors` rồi `sign.placeFromAnchor` (không đổi tài liệu), lấy hộp của khớp đầu tiên rồi ký. Không thấy chữ mốc, hoặc hộp tràn trang, thì báo trong hộp thoại và không ký. 1 test thuần đọc kết quả lõi. E2E `e2e-native-sign-anchor.ps1` trên lõi thật, 4/4 PASS: chữ "SIGNER" ở (300, 300), hộp ký hiện ngay dưới chữ. **Chưa làm:** vị trí trên, trái, phải, lệch, căn lề, khớp cuối hoặc tất cả, xem trước các khớp trên trang, nhớ chữ mốc gần đây, chữ mốc khi ký hàng loạt từ hộp thoại.
+- **Trạng thái:** 🔄
 
 ### R6.21 · Tùy chọn kỹ thuật · S
 - **Mô tả:** tùy chọn SHA-256, cấp độ PAdES, máy chủ TSA (danh sách TSA Việt Nam, có dự phòng), và các thiết lập của chữ ký trong file.

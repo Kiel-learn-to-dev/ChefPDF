@@ -4877,6 +4877,11 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "byAnchor": "Below anchor text",
+    "anchor": "Anchor text (for example SIGNER, diacritics optional)",
+    "anchorEmpty": "Enter the anchor text.",
+    "anchorMissing": "The anchor text was not found in the document.",
+    "anchorOffPage": "A signature box placed from the anchor would cross the page edge.",
     "signer": "Signing certificate",
     "signerFile": ".pfx/.p12 file",
     "signerStore": "Windows certificate store",
