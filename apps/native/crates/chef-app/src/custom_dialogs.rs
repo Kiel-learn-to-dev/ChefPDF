@@ -49,6 +49,7 @@ pub enum Custom {
     LayoutReview,
     DocTools,
     FindReplace,
+    EditParagraph,
     Toc,
     // M5f
     Workflow,
@@ -426,6 +427,17 @@ pub static CUSTOM: &[CustomSpec] = &[
         &["text.findReplace"],
         false,
         crate::doc_tools_dialogs::open,
+    ),
+    spec(
+        C::EditParagraph,
+        "dlg.editParagraph",
+        "paraEdit.title",
+        "edit",
+        &["sua doan", "edit paragraph", "doan van ban"],
+        DOC_EDIT,
+        &[],
+        true,
+        crate::paragraph_dialog::open,
     ),
     spec(
         C::Toc,

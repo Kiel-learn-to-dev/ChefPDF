@@ -4856,6 +4856,26 @@
     "unregisterOpenWith": "Gỡ đăng ký “Mở bằng”",
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
+  "paraEdit": {
+    "title": "Sửa đoạn văn bản",
+    "description": "Chọn một đoạn trên trang đang xem, sửa chữ rồi áp dụng. Lõi tự xuống dòng lại theo lề và dùng lại font gốc khi còn đủ ký tự.",
+    "loading": "Đang đọc chữ của trang…",
+    "none": "Trang này không có đoạn chữ sửa được. Trang quét ảnh cần nhận dạng chữ (OCR), thuộc gói nâng cấp sau.",
+    "pick": "Đoạn trên trang",
+    "lines": "{{count}} dòng",
+    "text": "Nội dung đoạn",
+    "align": "Căn lề",
+    "alignKeep": "Giữ",
+    "alignLeft": "Trái",
+    "alignCenter": "Giữa",
+    "alignRight": "Phải",
+    "alignJustify": "Đều",
+    "size": "Cỡ chữ (pt, để trống là giữ)",
+    "bold": "Đậm",
+    "italic": "Nghiêng",
+    "apply": "Áp dụng",
+    "badSize": "Cỡ chữ phải là số lớn hơn 0."
+  },
   "findReplace": {
     "title": "Tìm & thay thế",
     "cmd": "Tìm & thay thế",

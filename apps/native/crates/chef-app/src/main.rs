@@ -104,6 +104,7 @@ mod overlay_variables;
 mod page_image_tools;
 mod page_ops;
 mod page_range;
+mod paragraph_dialog;
 mod password;
 mod picker;
 mod preflight_dialogs;

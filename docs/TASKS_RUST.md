@@ -2620,7 +2620,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/text_paragraph.rs`
 - **E2E:** `paragraph-session`
 - **Tính năng:** D9
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Sửa đoạn bằng hộp thoại viết tay `paragraph_dialog.rs` (lệnh "Sửa đoạn văn bản", `Custom::EditParagraph`): đọc trang đang xem bằng `text.getLines`, liệt kê đoạn (các dòng gộp một hàng, xem trước 60 ký tự, số dòng), chọn đoạn rồi sửa chữ, căn lề, cỡ chữ, đậm, nghiêng và áp bằng `text.editParagraph` qua `ApplyRevision` (hoàn tác được; chỉ gửi trường đã đổi). 7 test thuần (gộp dòng, cắt xem trước, cỡ chữ, kiểu, tham số, khóa i18n). E2E `e2e-native-paragraph-dialog.ps1` trên lõi thật, 5/5 PASS: năm dòng thành ba đoạn, chữ mới thay đoạn ba dòng, đoạn khác không đổi, lưu ra file. **Chưa làm (vì vậy chưa ✅):** sửa trực tiếp trên trang (nhấp vào chữ, con trỏ, viền đoạn R7.03), hàng định dạng R7.05 trên thanh công cụ, ngắt dòng cứng `
+` (ô chữ một dòng), ảnh ui-audit, phím tắt.
+- **Trạng thái:** 🔄
 
 ### R7.05 · Hàng định dạng chữ · M
 - **Mô tả:** hàng dưới thanh công cụ khi chỉnh chữ: Thêm văn bản, font, cỡ, tăng và giảm cỡ, đậm, nghiêng, căn lề, thụt lề, khoảng cách dòng, màu. Thay `TextFormatBar`. Ghi chú của khung đưa lên hàng định dạng (D66).
@@ -2640,7 +2642,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/font_fallback.rs`
 - **E2E:** `demo-v07`
 - **Tính năng:** D8, D9
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) Hộp thoại sửa đoạn dùng `fontStrategy: auto` của lõi (giữ font gốc khi đủ ký tự, thiếu thì thay). Chưa hiển thị cảnh báo thay font/ký tự thiếu sau khi áp (hộp thoại đóng khi áp revision) và chưa có E2E `demo-v07` cho câu có ư, ớ.
+- **Trạng thái:** 🔄
 
 ### M7.2 Thêm chữ, tìm thay thế, thuộc tính
 

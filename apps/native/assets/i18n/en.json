@@ -4876,6 +4876,26 @@
     "unregisterOpenWith": "Remove “Open with” registration",
     "defaultApps": "Set Chef PDF as default…"
   },
+  "paraEdit": {
+    "title": "Edit paragraph",
+    "description": "Pick a paragraph on the current page, edit the text and apply. The core re-flows lines to the margins and keeps the original font while it has every character.",
+    "loading": "Reading the page text…",
+    "none": "This page has no editable text paragraphs. Scanned pages need OCR, which is part of a later upgrade pack.",
+    "pick": "Paragraphs on the page",
+    "lines": "{{count}} lines",
+    "text": "Paragraph text",
+    "align": "Alignment",
+    "alignKeep": "Keep",
+    "alignLeft": "Left",
+    "alignCenter": "Center",
+    "alignRight": "Right",
+    "alignJustify": "Justify",
+    "size": "Font size (pt, empty keeps it)",
+    "bold": "Bold",
+    "italic": "Italic",
+    "apply": "Apply",
+    "badSize": "Font size must be a number above 0."
+  },
   "findReplace": {
     "title": "Find & replace",
     "cmd": "Find & replace",
