@@ -306,7 +306,7 @@ def text_of(form, depth=0):
             if data[i + 1:].lstrip().startswith("Tj"):
                 out.append("".join(cur.get(code, chr(code)) for code in unescape(lit)) + " ")
     return "".join(out)
-print(text_of(f.AP.N))
+print(text_of(f.AP.N).encode('ascii', 'replace').decode('ascii'))
 '@
     $shown = Run-Py $textProbe @($samplePdf)
     Expect 'R6.14 the box shows the date in words, with the time zone' ($shown -match '\d{2}\s+\S+\s+\d{2}\s+\S+\s+\d{4}' -and $shown -notmatch '\d{2}/\d{2}/\d{4}' -and $shown -match 'UTC[+-]\d{2}:\d{2}') "text=$shown"

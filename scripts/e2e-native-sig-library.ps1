@@ -203,6 +203,7 @@ im.save(sys.argv[2])
     Type-Into 'lib-confirm' 'matkhau123'
     ClickControl 'lib-dialog-run'
     WaitFor { Test-Path (Join-Path $libDir 'vault.json') } 'vault.json written' 60
+    WaitFor { $null -ne (Ctrl (State) 'lib-add') } 'open phase shows the add button' 30
     Expect 'R6.10 vault is created and the dialog moves to the open phase' ($null -ne (Ctrl (State) 'lib-add')) 'no add button'
 
     ClickControl 'lib-add'
