@@ -10,7 +10,7 @@
 use chef_ui::button::{Button, Size};
 use chef_ui::choice::{ToggleGroup, ToggleItem};
 use chef_ui::dialog::Width;
-use chef_ui::form::TextField;
+use chef_ui::form::{CheckState, Checkbox, TextField};
 use chef_ui::i18n::{t, t_with};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::TextInput;
@@ -22,14 +22,16 @@ use serde_json::{Value, json};
 
 use crate::cert_model::{Expiry, StoreRow, store_rows};
 use crate::custom_dialogs::{self, Custom};
+use crate::initials_model::InitialsForm;
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
 };
 use crate::sign_anchor::{AnchorForm, place_from_anchor_params, validate_anchor_form};
 use crate::sign_request::{
     CertifyMode, DigestName, ResolvedPlacement, SignLevel, SignOptionsDraft, SignRequestError,
-    SignerChoice, build_sign_request,
+    SignStamps, SignerChoice, build_sign_request, stamp_steps_of, with_stamps,
 };
+use crate::stamp_model::SeamForm;
 use crate::viewer::Viewer;
 
 /// Hộp chữ ký nhìn thấy: 50 × 20 mm, lề 36 pt.
@@ -97,6 +99,14 @@ pub struct SignDocDialog {
     /// Thứ tự trong `CERTIFY`: không, khóa mọi thay đổi, điền form, điền form và chú thích.
     certify: usize,
     certify_focus: Vec<FocusHandle>,
+    /// Đóng dấu kèm (R6.26): dấu giáp lai (ảnh) và chữ ký nháy (chữ) trên mọi trang, đóng trước khi ký.
+    seam_on: bool,
+    seam_path: Option<String>,
+    seam_focus: FocusHandle,
+    seam_pick_focus: FocusHandle,
+    initials_on: bool,
+    initials_text: Entity<TextInput>,
+    initials_focus: FocusHandle,
     tsa_urls: Vec<String>,
     error: Option<String>,
     pick_focus: FocusHandle,
@@ -150,6 +160,17 @@ impl SignDocDialog {
             level: 0,
             certify: 0,
             certify_focus: (0..CERTIFY.len()).map(|_| cx.focus_handle()).collect(),
+            seam_on: false,
+            seam_path: None,
+            seam_focus: cx.focus_handle(),
+            seam_pick_focus: cx.focus_handle(),
+            initials_on: false,
+            initials_text: cx.new(|cx| {
+                let mut input = TextInput::new(cx, t("signDoc.initialsText"));
+                input.set_text("KN", cx);
+                input
+            }),
+            initials_focus: cx.focus_handle(),
             tsa_urls,
             error: None,
             pick_focus: cx.focus_handle(),
@@ -167,6 +188,36 @@ impl SignDocDialog {
             self.error = None;
             cx.notify();
         }
+    }
+
+    fn pick_seam(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = crate::dialogs::open_image(self.ctx.initial_dir.as_deref()) {
+            self.seam_path = Some(path.display().to_string());
+            self.error = None;
+            cx.notify();
+        }
+    }
+
+    /// Các bước đóng dấu theo lựa chọn; `Err` là chuỗi báo lỗi cho người dùng.
+    fn stamp_steps(&self, cx: &Context<Self>) -> Result<Vec<Value>, String> {
+        let page = self.ctx.target_pages.first().copied().unwrap_or(0);
+        let mut stamps = SignStamps::default();
+        if self.seam_on {
+            let Some(path) = self.seam_path.clone() else {
+                return Err(t("signDoc.seamNeedsImage"));
+            };
+            stamps.seam = Some(SeamForm {
+                path,
+                ..SeamForm::default()
+            });
+        }
+        if self.initials_on {
+            stamps.initials = Some(InitialsForm {
+                text: self.initials_text.read(cx).text().trim().to_string(),
+                ..InitialsForm::default()
+            });
+        }
+        stamp_steps_of(&stamps, page, self.ctx.page_count).map_err(|_| t("signDoc.stampBad"))
     }
 
     /// Đọc kho cá nhân của Windows (`sign.listStoreCertificates`); không đổi tài liệu.
@@ -293,19 +344,34 @@ impl SignDocDialog {
         placement: Option<&ResolvedPlacement>,
         cx: &mut Context<Self>,
     ) {
-        match build_sign_request(signer, options, placement) {
-            Ok(request) => {
+        let steps = match self.stamp_steps(cx) {
+            Ok(steps) => steps,
+            Err(message) => {
+                self.error = Some(message);
+                cx.notify();
+                return;
+            }
+        };
+        match build_sign_request(signer, options, placement)
+            .map_err(|e| e == SignRequestError::NeedsTsa)
+            .map(|request| with_stamps(request, steps))
+        {
+            Ok(Err(_)) => {
+                self.error = Some(t("signDoc.stampStore"));
+                cx.notify();
+            }
+            Ok(Ok(request)) => {
                 self.password.update(cx, |input, cx| input.set_text("", cx));
                 cx.emit(ProcessEvent::ApplyRevision {
                     op_id: request.op_id,
                     params: request.params,
                 });
             }
-            Err(SignRequestError::NeedsTsa) => {
+            Err(true) => {
                 self.error = Some(t("signDoc.needsTsa"));
                 cx.notify();
             }
-            Err(_) => {
+            Err(false) => {
                 self.error = Some(t("signDoc.noFileError"));
                 cx.notify();
             }
@@ -603,6 +669,96 @@ impl Render for SignDocDialog {
                         .child(t("sign.certify.warning")),
                 )
             });
+        let seam_entity = entity.clone();
+        let seam_pick_entity = entity.clone();
+        let initials_entity = entity.clone();
+        let initials_input = self.initials_text.clone();
+        main = main
+            .child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.muted))
+                    .child(t("signDoc.stampSection")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        Checkbox::new(
+                            "sign-seam",
+                            self.seam_focus.clone(),
+                            t("signDoc.seam"),
+                            if self.seam_on {
+                                CheckState::Checked
+                            } else {
+                                CheckState::Unchecked
+                            },
+                        )
+                        .dark(dark)
+                        .on_change(move |state, _, cx| {
+                            let on = *state == CheckState::Checked;
+                            seam_entity.update(cx, |me, cx| {
+                                me.seam_on = on;
+                                me.error = None;
+                                cx.notify();
+                            });
+                        }),
+                    )
+                    .when(self.seam_on, |d| {
+                        d.child(
+                            Button::new("sign-seam-pick", self.seam_pick_focus.clone())
+                                .label(t("signDoc.seamPick"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .on_click(move |_, _, cx| {
+                                    seam_pick_entity.update(cx, |me, cx| me.pick_seam(cx));
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(small))
+                                .text_color(rgba(colors.muted))
+                                .child(
+                                    self.seam_path
+                                        .clone()
+                                        .unwrap_or_else(|| t("signDoc.noImage")),
+                                ),
+                        )
+                    }),
+            )
+            .child(
+                Checkbox::new(
+                    "sign-initials",
+                    self.initials_focus.clone(),
+                    t("signDoc.initials"),
+                    if self.initials_on {
+                        CheckState::Checked
+                    } else {
+                        CheckState::Unchecked
+                    },
+                )
+                .dark(dark)
+                .on_change(move |state, _, cx| {
+                    let on = *state == CheckState::Checked;
+                    initials_entity.update(cx, |me, cx| {
+                        me.initials_on = on;
+                        me.error = None;
+                        cx.notify();
+                    });
+                }),
+            )
+            .when(self.initials_on, |d| {
+                d.child(
+                    TextField::new(
+                        "sign-initials-text",
+                        t("signDoc.initialsText"),
+                        initials_input,
+                    )
+                    .dark(dark),
+                )
+            });
         if let Some(message) = self.error.clone() {
             main = main.child(
                 div()
@@ -627,6 +783,14 @@ impl Render for SignDocDialog {
         }
         order.extend(self.level_focus.iter().cloned());
         order.extend(self.certify_focus.iter().cloned());
+        order.push(self.seam_focus.clone());
+        if self.seam_on {
+            order.push(self.seam_pick_focus.clone());
+        }
+        order.push(self.initials_focus.clone());
+        if self.initials_on {
+            order.push(self.initials_text.read(cx).focus_handle(cx));
+        }
         let dialog = TaskDialog::new("sign-dialog", t("sign.doc.title"), dark)
             .icon("icons/file-signature.svg")
             .size(Width::Lg)
@@ -836,6 +1000,15 @@ mod tests {
             "signDoc.anchorEmpty",
             "signDoc.anchorMissing",
             "signDoc.anchorOffPage",
+            "signDoc.stampSection",
+            "signDoc.seam",
+            "signDoc.seamPick",
+            "signDoc.noImage",
+            "signDoc.seamNeedsImage",
+            "signDoc.initials",
+            "signDoc.initialsText",
+            "signDoc.stampBad",
+            "signDoc.stampStore",
             "sign.certify.title",
             "sign.certify.none",
             "sign.certify.noChanges",

@@ -2527,6 +2527,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I33
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: `stamp_steps_of` và `with_stamps` (sign.stampAndSign*).
+- **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có mục "Đóng dấu kèm": tick dấu giáp lai (chọn ảnh con dấu) và/hoặc chữ ký nháy (chữ, mặc định KN) trên mọi trang; gửi `sign.stampAndSign` qua `stamp_steps_of` và `with_stamps` (đóng dấu trước, ký sau trong một bước). Kho Windows chưa dùng với dấu (báo trong hộp thoại). E2E `e2e-native-sign-stamps.ps1` trên lõi thật, 4/4 PASS: tài liệu hai trang, một chữ ký nhúng, "KN" trên cả hai trang, ảnh con dấu trên cả hai trang, tạo đúng một revision. **Chưa làm:** tùy chỉnh dấu (bên, cỡ, mờ, trang chọn, ảnh cho chữ ký nháy), dùng với token, kiểm tiêu chí "hủy giữa chừng không để file nửa vời" trong E2E, `sign_combo.rs` riêng, ký hàng loạt kèm dấu.
 - **Trạng thái:** 🔄
 
 ### M6.4 Kiểm tra chữ ký

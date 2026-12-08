@@ -4877,6 +4877,15 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "stampSection": "Stamp as well (stamped first, then signed)",
+    "seam": "Seam stamp on every page",
+    "seamPick": "Choose stamp image…",
+    "noImage": "No image chosen",
+    "seamNeedsImage": "Choose the seam stamp image.",
+    "initials": "Initials on every page",
+    "initialsText": "Initials (for example KN)",
+    "stampBad": "A stamp option is not valid: check the initials.",
+    "stampStore": "Stamps cannot be used with a Windows store certificate yet. Turn the stamps off or choose a .pfx file.",
     "byAnchor": "Below anchor text",
     "anchor": "Anchor text (for example SIGNER, diacritics optional)",
     "anchorEmpty": "Enter the anchor text.",

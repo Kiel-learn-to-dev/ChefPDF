@@ -4857,6 +4857,15 @@
     "defaultApps": "Chọn Chef PDF làm mặc định…"
   },
   "signDoc": {
+    "stampSection": "Đóng dấu kèm (đóng trước, rồi mới ký)",
+    "seam": "Dấu giáp lai trên mọi trang",
+    "seamPick": "Chọn ảnh con dấu…",
+    "noImage": "Chưa chọn ảnh",
+    "seamNeedsImage": "Hãy chọn ảnh con dấu giáp lai.",
+    "initials": "Chữ ký nháy trên mọi trang",
+    "initialsText": "Chữ ký nháy (ví dụ KN)",
+    "stampBad": "Tùy chọn con dấu không hợp lệ: kiểm tra chữ ký nháy.",
+    "stampStore": "Con dấu chưa dùng được với chứng thư trong kho Windows. Tắt con dấu hoặc chọn file .pfx.",
     "byAnchor": "Dưới chữ mốc",
     "anchor": "Chữ mốc (ví dụ NGƯỜI KÝ, bỏ dấu cũng được)",
     "anchorEmpty": "Hãy nhập chữ mốc.",
