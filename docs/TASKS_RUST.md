@@ -2527,6 +2527,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I34
 - **Ghi chú:** (2026-11-24) `sign.verify` (chữ ký của tài liệu đang mở) và `sign.verifyFile` (file bất kỳ), hiện dạng dòng. **Chưa làm:** panel có biểu tượng trạng thái từng chữ ký. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_state.rs`: `VerifyStore` theo tài liệu, debounce 300 ms, bản mới nhất thắng (dùng lại `scan_preview`), 8 test.
+- **Ghi chú:** (2026-12-08) `verify_dialogs.rs`: panel viết tay thay hộp thoại schema của `sign.verify` — quét khi mở, mỗi chữ ký một thẻ có biểu tượng + chữ trạng thái (✓ ! ✕ ? –, không chỉ màu), người ký, thời điểm ký, tóm tắt lý do, nút Kiểm tra lại, trạng thái rỗng. E2E `scripts/e2e-native-verify-dialog.ps1` 3/3 PASS trên file chưa ký với lõi thật. **Chưa làm:** E2E với file đã ký (cần chứng thư thử), chuỗi chứng thư, OCSP/CRL, xem phiên bản lúc ký, ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.28 · Kho tin cậy · S
