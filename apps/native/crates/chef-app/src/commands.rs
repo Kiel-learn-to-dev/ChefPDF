@@ -54,6 +54,7 @@ pub enum CommandAction {
     Undo,
     Redo,
     Save,
+    Print,
     Settings,
     EditBookmarks,
     OpenForms,
@@ -104,6 +105,7 @@ impl CommandAction {
             Self::Undo => Box::new(v::UndoEdit),
             Self::Redo => Box::new(v::RedoEdit),
             Self::Save => Box::new(v::SaveEdit),
+            Self::Print => Box::new(v::PrintDocument),
             Self::Settings => Box::new(v::OpenSettings),
             Self::EditBookmarks => Box::new(v::EditBookmarks),
             Self::OpenForms => Box::new(v::OpenForms),
@@ -547,6 +549,13 @@ pub fn viewer_commands(t: impl Fn(&str) -> String) -> CommandRegistry {
             A::Save,
         )
         .keywords(["ctrl s", "luu"]),
+        Command::new(
+            "file.print",
+            t("commands.print"),
+            t("palette.group.file"),
+            A::Print,
+        )
+        .keywords(["ctrl p", "in", "print", "may in"]),
         Command::new(
             "app.settings",
             t("commands.settings"),

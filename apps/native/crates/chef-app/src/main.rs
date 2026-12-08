@@ -109,6 +109,7 @@ mod password;
 mod picker;
 mod preflight_dialogs;
 mod preflight_model;
+mod print;
 mod probe;
 mod process;
 mod properties;
@@ -449,6 +450,7 @@ fn action_for(name: &str) -> Option<Box<dyn Action>> {
         "focusprev" => Box::new(chef_ui::button::FocusPrev),
         "opensettings" => Box::new(viewer::OpenSettings),
         "openfile" => Box::new(viewer::OpenFile),
+        "printdoc" => Box::new(viewer::PrintDocument),
         "openpalette" => Box::new(commands::OpenPalette),
         "palettenext" => Box::new(commands::PaletteNext),
         "paletteprev" => Box::new(commands::PalettePrevious),

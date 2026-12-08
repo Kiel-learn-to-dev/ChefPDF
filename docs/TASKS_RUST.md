@@ -3016,7 +3016,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Phụ thuộc:** R2.30
 - **File:** `apps/native/crates/chef-app/src/print.rs`
 - **Tính năng:** A7
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-08) `print.rs` + `Viewer::print_document`: Ctrl+P hoặc lệnh "In…" mở hộp thoại in của Windows (`PrintDlgW`: máy in, khoảng trang, số bản; mặc định là trang đang xem), rồi render từng trang từ tài liệu đang xem (kể cả bản sửa chưa lưu) ở tối đa 300 dpi, vẽ vừa khít, căn giữa vùng in bằng GDI (`StartDoc/StartPage/StretchDIBits/EndPage/EndDoc`; lỗi giữa chừng thì `AbortDoc`). Chạy trên luồng riêng có COM (STA), ngoài luồng giao diện; có chặn mở hai lần. In không sửa tài liệu nên không phải Operation. **Hai điều học được trên máy thật:** (a) hộp thoại in trên luồng nền chưa khởi tạo COM làm app sập (access violation), nên dùng luồng STA; (b) đặt cửa sổ GPUI làm cửa sổ chủ thì hộp thoại không bao giờ hiện, nên hộp thoại in không có cửa sổ chủ (không modal; `begin/end` chặn in đồng thời). Biến E2E `CHEF_E2E_PRINT=máy in|file|từ-đến` bỏ qua hộp thoại và in thẳng vào "Microsoft Print to PDF" (`lpszOutput`). E2E `print` (đạt cả 7 kiểm): in trang 2-3 của PDF 4 trang ra file 2 trang, khổ giấy hợp lệ, trang trắng có chữ (không đen), app vẫn trả lời, có thông báo; không đặt biến thì cửa sổ in (#32770) hiện ra và hủy thì không lỗi. 4 test thuần (khoảng trang, vừa khít, kích thước render, biến E2E) cộng 1 test i18n. **Còn thủ công:** in ra máy in giấy thật (bản in thật, thứ tự bản khi in nhiều bản, máy in khác "Print to PDF"), mục "Trang đang chọn" của thiết kế cũ trong `print.*` chưa có (hộp thoại Windows chỉ có khoảng trang).
+- **Trạng thái:** ✅
 
 ### R9.04 · Bộ cài Windows · M
 - **Mô tả:** bộ cài Windows cho bản Rust (1.0 chỉ Windows, D37). Cài đặt vào thư mục người dùng hoặc hệ thống, có gỡ cài đặt, tạo lối tắt, đăng ký file (R9.02).

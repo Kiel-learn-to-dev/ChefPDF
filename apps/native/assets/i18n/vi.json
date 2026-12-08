@@ -550,6 +550,7 @@
     }
   },
   "commands": {
+    "print": "In…",
     "openPdf": "Mở PDF",
     "find": "Tìm trong tài liệu",
     "zoomIn": "Phóng to",
@@ -1952,6 +1953,9 @@
     "doneText": "Đã tạo {{count}} file."
   },
   "print": {
+    "done": "Đã gửi {{count}} trang tới máy in.",
+    "error": "Không in được: {{error}}",
+    "unsupported": "In chỉ có trên Windows.",
     "title": "In",
     "description": "In “{{name}}” bằng hộp thoại in của hệ điều hành.",
     "pages": "Trang cần in",

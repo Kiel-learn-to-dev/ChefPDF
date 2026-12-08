@@ -534,16 +534,31 @@ fn e2e_save_pdf_override() -> Option<PathBuf> {
 
 /// Chỉ E2E: nếu `CHEF_E2E_CLOSE_DIALOGS=1`, sau khoảng 800 ms đóng mọi hộp thoại (#32770) của tiến
 /// trình này, để kiểm đường hủy mà không cần thao tác chuột. Việc đóng chạy trên luồng riêng.
-fn spawn_e2e_closer() {
+pub(crate) fn spawn_e2e_closer() {
     if std::env::var("CHEF_E2E_CLOSE_DIALOGS").as_deref() != Ok("1") {
         return;
     }
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(800));
-        // SAFETY: EnumWindows gọi callback với các cửa sổ cấp cao nhất; callback chỉ đọc và gửi WM_CLOSE.
-        unsafe { EnumWindows(close_common_dialog, 0) };
+        // Hộp thoại in của Windows có thể hiện chậm vài giây: dò tới 30 giây, đóng ngay khi thấy (và đã
+        // qua 800 ms, để script kịp thấy hộp thoại nhanh).
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(30) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if started.elapsed() < std::time::Duration::from_millis(800) {
+                continue;
+            }
+            CLOSER_FOUND.store(false, std::sync::atomic::Ordering::SeqCst);
+            // SAFETY: EnumWindows gọi callback với các cửa sổ cấp cao nhất; callback chỉ đọc và gửi WM_CLOSE.
+            unsafe { EnumWindows(close_common_dialog, 0) };
+            if CLOSER_FOUND.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+        }
     });
 }
+
+/// Đặt true khi `close_common_dialog` thấy và đóng một hộp thoại của tiến trình này.
+static CLOSER_FOUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe extern "system" fn close_common_dialog(hwnd: isize, _param: isize) -> i32 {
     let mut pid = 0u32;
@@ -557,6 +572,7 @@ unsafe extern "system" fn close_common_dialog(hwnd: isize, _param: isize) -> i32
     // SAFETY: class có đúng độ dài khai báo.
     let n = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
     if String::from_utf16_lossy(&class[..n.max(0) as usize]) == "#32770" {
+        CLOSER_FOUND.store(true, std::sync::atomic::Ordering::SeqCst);
         // SAFETY: gửi WM_CLOSE tới cửa sổ hộp thoại của chính tiến trình này.
         unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
     }

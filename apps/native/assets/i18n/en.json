@@ -550,6 +550,7 @@
     }
   },
   "commands": {
+    "print": "Print…",
     "openPdf": "Open PDF",
     "find": "Find in document",
     "zoomIn": "Zoom in",
@@ -1967,6 +1968,9 @@
     "doneText_other": "Created {{count}} files."
   },
   "print": {
+    "done": "Sent {{count}} pages to the printer.",
+    "error": "Could not print: {{error}}",
+    "unsupported": "Printing is only available on Windows.",
     "title": "Print",
     "description": "Print “{{name}}” using the system print dialog.",
     "pages": "Pages to print",

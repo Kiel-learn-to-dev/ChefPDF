@@ -70,6 +70,7 @@ actions!(
         ToggleFullscreen,
         ToggleNight,
         OpenSettings,
+        PrintDocument,
         OpenFile,
         OpenProperties,
         EditBookmarks,
@@ -144,6 +145,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", ActivateFormWidget, Some("Viewer")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("Viewer")),
         KeyBinding::new("ctrl-o", OpenFile, Some("Viewer")),
+        KeyBinding::new("ctrl-p", PrintDocument, Some("Viewer")),
         KeyBinding::new("ctrl-d", OpenProperties, Some("Viewer")),
         KeyBinding::new("ctrl-r", RotatePage, Some("Viewer")),
         KeyBinding::new("ctrl-z", UndoEdit, Some("Viewer")),
@@ -5275,6 +5277,66 @@ impl Viewer {
     }
 
     /// Ctrl+D: đọc thuộc tính của tài liệu đang mở rồi mở hộp thoại Thuộc tính (R2.27).
+    /// In tài liệu đang xem (R9.03): hộp thoại in của Windows, rồi render và gửi từng trang ở luồng nền.
+    #[cfg(windows)]
+    fn print_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.operation_pending || self.tab_closing {
+            return;
+        }
+        let Some(doc) = self.doc else {
+            return;
+        };
+        if !crate::print::begin() {
+            return;
+        }
+        let handle = self.handle.clone();
+        let sizes = self.page_sizes.clone();
+        let current = self.current_page_index();
+        let title = self
+            .doc_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or_else(
+                || "Chef PDF".to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+        // Hộp thoại in và việc gửi trang đều chạy ngoài luồng giao diện: hộp thoại có cửa sổ chủ là cửa
+        // sổ chính, nên luồng giao diện phải rảnh để xử lý tin nhắn của nó.
+        let rx = crate::print::run_in_sta(move || {
+            let result = match crate::print::choose(sizes.len(), current) {
+                Ok(None) => Ok(None),
+                Ok(Some(target)) => {
+                    crate::print::spool(target, &handle, doc, &sizes, &title).map(Some)
+                }
+                Err(e) => Err(e),
+            };
+            crate::print::end();
+            result
+        });
+        let task = cx.background_executor().spawn(async move {
+            rx.recv()
+                .unwrap_or_else(|_| Err("luồng in dừng đột ngột".to_string()))
+        });
+        cx.spawn(async move |this, cx| {
+            let result: Result<Option<usize>, String> = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.message = match result {
+                    Ok(Some(n)) => Some(i18n::t_with("print.done", &[("count", &n.to_string())])),
+                    Ok(None) => None,
+                    Err(e) => Some(i18n::t_with("print.error", &[("error", &e)])),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(not(windows))]
+    fn print_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.message = Some(i18n::t("print.unsupported"));
+        cx.notify();
+    }
+
     fn open_properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc else {
             return;
@@ -10595,6 +10657,9 @@ impl Render for Viewer {
                 }))
                 .on_action(cx.listener(|this, _: &OpenProperties, window, cx| {
                     this.open_properties(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &PrintDocument, window, cx| {
+                    this.print_document(window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &EditBookmarks, _window, cx| {
                     this.open_bookmarks_editor(cx);

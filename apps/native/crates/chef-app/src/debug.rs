@@ -473,6 +473,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "focusprev",
     "opensettings",
     "openfile",
+    "printdoc",
     "openpalette",
     "palettenext",
     "paletteprev",
