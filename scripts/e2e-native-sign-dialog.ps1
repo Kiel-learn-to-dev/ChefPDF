@@ -220,6 +220,14 @@ open(sys.argv[1], 'wb').write(data)
     $n = Run-Py $verify @($samplePdf)
     Expect 'R6.17 one embedded signature' ($n -eq '1') "count=$n"
 
+    # R6.25: sau khi ký, thao tác làm mất chữ ký bị chặn và báo bằng tiếng Việt
+    $revBefore = Get-CurrentRevisionIndex
+    Send 'action rotatepage' | Out-Null
+    Start-Sleep -Milliseconds 700
+    $msg = [string](State).message
+    Expect 'R6.25 a page edit is blocked after signing, in Vietnamese' ($msg -like '*ký số*') "message=$msg"
+    Expect 'R6.25 the blocked edit adds no revision' ((Get-CurrentRevisionIndex) -eq $revBefore) "rev $((Get-CurrentRevisionIndex)) vs $revBefore"
+
     # R6.14: lý do vừa dùng được nhớ và gợi ý lần sau
     $saved = Get-Content -LiteralPath (Join-Path $dataDir 'settings.json') -Raw | ConvertFrom-Json
     Expect 'R6.14 the reason is remembered in settings.json' ([string]@($saved.signReasons)[0] -eq 'Duyet hop dong') "signReasons=$($saved.signReasons)"
@@ -230,6 +238,21 @@ open(sys.argv[1], 'wb').write(data)
     Expect 'R6.14 built-in reasons follow the remembered one' ($null -ne $chip3) 'missing built-in chip'
     ClickControl 'NamedInteger("sign-reason-chip", 3)'
     WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match 'phê duyệt') } 'reason filled by a chip' 20
+
+    # R6.25: ký thêm lần hai không đổi chữ ký cũ (ghi kiểu incremental)
+    ClickControl 'sign-pick'
+    ClickControl 'sign-password'
+    Start-Sleep -Milliseconds 400
+    Send 'char pw123' | Out-Null
+    WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'second password typed' 20
+    ClickControl 'sign-dialog-run'
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 2) } 'second signature applied as revision 2' 90
+    Send 'action saveedit' | Out-Null
+    $verify2 = 'import sys,warnings,logging; warnings.simplefilter("ignore"); logging.disable(logging.CRITICAL); from pyhanko.pdf_utils.reader import PdfFileReader; from pyhanko.sign.validation import validate_pdf_signature; r=PdfFileReader(open(sys.argv[1],"rb")); sigs=r.embedded_signatures; print(len(sigs), " ".join("intact" if validate_pdf_signature(x).intact else "broken" for x in sigs))'
+    WaitFor { $o = Run-Py $verify2 @($samplePdf); return ($o -match '^2 ') } 'saved file carries two signatures' 60
+    Start-Sleep -Seconds 1
+    $o2 = Run-Py $verify2 @($samplePdf)
+    Expect 'R6.25 a second signature leaves the first intact' ($o2 -eq '2 intact intact') "probe=$o2"
 }
 
 catch {
