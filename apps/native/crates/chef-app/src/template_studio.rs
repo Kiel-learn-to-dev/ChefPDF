@@ -1,12 +1,12 @@
 //! Studio mẫu chữ ký viết tay (TASKS_RUST R6.11–R6.16; FEATURES I10–I18): danh sách mẫu, mẫu mới, nhân bản,
 //! xóa (hỏi trước khi xóa mẫu mặc định), mẫu mặc định, xuất và nhập file, và chỉnh nội dung: tên, tiêu đề,
 //! bố cục ảnh, dòng thông tin nào hiện, định dạng ngày giờ, cỡ chữ, căn ngang, chữ đậm, dấu ✓ hợp lệ và màu
-//! của nó, viền, màu chữ và viền, logo lấy từ thư viện chữ ký. Có khung xem trước gần đúng (cùng công thức
-//! xếp chữ `layout_box`); bản chính do lõi vẽ khi ký.
+//! của nó, viền, màu chữ và viền, nền, ảnh chữ ký và logo lấy từ thư viện chữ ký. Có khung xem trước gần
+//! đúng (cùng công thức xếp chữ `layout_box`); bản chính do lõi vẽ khi ký.
 //!
 //! Danh sách lưu ở `settings.json` (`signTemplates`, `signTemplateDefault`), cùng dạng với bản Electron.
-//! Logo lưu là id mục thư viện (`libraryRefs.logo`), không lưu đường dẫn; hộp thoại ký giải mã nó ra file
-//! tạm chỉ trong lúc ký. Chưa có: gắn mẫu với chứng thư (R6.12), xem thử bằng lõi. Logic thuần ở
+//! Ảnh và logo lưu là id mục thư viện (`libraryRefs.image`, `libraryRefs.logo`), không lưu đường dẫn; hộp
+//! thoại ký giải mã chúng ra file tạm chỉ trong lúc ký. Chưa có: gắn mẫu với chứng thư (R6.12), xem thử bằng lõi. Logic thuần ở
 //! `template_studio_model.rs` và `sign_template_*.rs`.
 
 use chef_ui::button::{Button, Size, Variant};
@@ -32,11 +32,17 @@ use crate::sign_template_view::{
     replace_entry, sample_values,
 };
 use crate::template_studio_model::{
-    COLOR_CHOICES, FONT_SIZES, LOGO_CHOICES, STUDIO_SOURCES, color_index, entry_id, entry_name,
-    entry_template, fresh_id, line_enabled, logo_items, logo_ref, new_entry, save_draft,
-    set_border_color, set_check_color, set_line, set_size, set_text_color, size_index,
-    with_logo_ref,
+    BACKGROUNDS, COLOR_CHOICES, FONT_SIZES, LIBRARY_CHOICES, STUDIO_SOURCES, Slot,
+    background_index, color_index, entry_id, entry_name, entry_template, fresh_id, library_ref,
+    line_enabled, new_entry, save_draft, set_background, set_border_color, set_check_color,
+    set_line, set_size, set_text_color, size_index, slot_items, with_library_ref,
 };
+
+/// Hai ô thư viện của mẫu theo thứ tự hiển thị, với id điều khiển và khóa i18n.
+const SLOTS: [(Slot, &str, &str, &str); 2] = [
+    (Slot::Image, "tpl-libimage", "tpl.image", "tpl.imageEmpty"),
+    (Slot::Logo, "tpl-logo", "tpl.logo", "tpl.logoEmpty"),
+];
 use crate::viewer::Viewer;
 
 /// Cỡ khung xem trước: 50 × 20 mm theo điểm, phóng 2,2 lần.
@@ -66,10 +72,12 @@ pub struct TemplateStudio {
     tcolor_focus: Vec<FocusHandle>,
     bcolor_focus: Vec<FocusHandle>,
     ccolor_focus: Vec<FocusHandle>,
-    /// Logo của bản nháp (id mục thư viện) và các logo có trong thư viện (đọc danh sách, không cần mở khóa).
-    logo: Option<String>,
-    logos: Vec<crate::sig_library::Item>,
-    logo_focus: Vec<FocusHandle>,
+    bg_focus: Vec<FocusHandle>,
+    /// Ảnh và logo của bản nháp (id mục thư viện, theo thứ tự `SLOTS`) và danh sách thư viện (chỉ đọc danh
+    /// sách, không cần mở khóa).
+    refs: [Option<String>; 2],
+    library: Vec<crate::sig_library::Item>,
+    slot_focus: [Vec<FocusHandle>; 2],
     new_focus: FocusHandle,
     dup_focus: FocusHandle,
     del_focus: FocusHandle,
@@ -215,14 +223,16 @@ impl TemplateStudio {
             tcolor_focus: handles(cx, COLOR_CHOICES.len()),
             bcolor_focus: handles(cx, COLOR_CHOICES.len()),
             ccolor_focus: handles(cx, COLOR_CHOICES.len()),
-            logo: None,
-            logos: logo_items(
-                &crate::sig_library::Library::load(
-                    crate::settings::user_data_dir().join("library"),
-                )
-                .items,
-            ),
-            logo_focus: handles(cx, LOGO_CHOICES + 1),
+            bg_focus: handles(cx, BACKGROUNDS.len()),
+            refs: [None, None],
+            library: crate::sig_library::Library::load(
+                crate::settings::user_data_dir().join("library"),
+            )
+            .items,
+            slot_focus: [
+                handles(cx, LIBRARY_CHOICES + 1),
+                handles(cx, LIBRARY_CHOICES + 1),
+            ],
             new_focus: cx.focus_handle(),
             dup_focus: cx.focus_handle(),
             del_focus: cx.focus_handle(),
@@ -256,8 +266,11 @@ impl TemplateStudio {
         match self.selected.and_then(|i| self.entries.get(i)) {
             Some(entry) => {
                 self.draft = entry_template(entry);
-                // Logo đã bị xóa khỏi thư viện thì coi như không có (lưu lại sẽ bỏ tham chiếu chết).
-                self.logo = logo_ref(entry).filter(|id| self.logos.iter().any(|l| &l.id == id));
+                // Mục đã bị xóa khỏi thư viện thì coi như không có (lưu lại sẽ bỏ tham chiếu chết).
+                for (k, (slot, ..)) in SLOTS.iter().enumerate() {
+                    self.refs[k] = library_ref(entry, *slot)
+                        .filter(|id| self.library.iter().any(|l| &l.id == id));
+                }
                 let name = entry_name(entry);
                 let header = self
                     .draft
@@ -270,7 +283,7 @@ impl TemplateStudio {
             }
             None => {
                 self.draft = Value::Null;
-                self.logo = None;
+                self.refs = [None, None];
                 self.name.update(cx, |i, cx| i.set_text("", cx));
                 self.header.update(cx, |i, cx| i.set_text("", cx));
             }
@@ -359,10 +372,10 @@ impl TemplateStudio {
             self.name.read(cx).text().to_string(),
             self.header.read(cx).text().to_string(),
         );
-        let saved = with_logo_ref(
-            &save_draft(&self.entries[index], &self.draft, &name, &header),
-            self.logo.as_deref(),
-        );
+        let mut saved = save_draft(&self.entries[index], &self.draft, &name, &header);
+        for (k, (slot, ..)) in SLOTS.iter().enumerate() {
+            saved = with_library_ref(&saved, *slot, self.refs[k].as_deref());
+        }
         self.entries = replace_entry(&self.entries, &saved);
         self.persist(cx);
         self.select(Some(index), cx);
@@ -432,7 +445,7 @@ impl TemplateStudio {
     fn preview(&self, dark: bool) -> gpui::AnyElement {
         let t0 = &self.draft;
         let rows = render_rows(t0, &sample_values());
-        let cols = preview_columns(t0, self.logo.is_some());
+        let cols = preview_columns(t0, self.refs[1].is_some());
         let laid = layout_box(cols.text_w, BOX_H, t0, &rows);
         let border = t0
             .pointer("/border/color")
@@ -448,7 +461,13 @@ impl TemplateStudio {
             .relative()
             .w(px((BOX_W * ZOOM) as f32))
             .h(px((BOX_H * ZOOM) as f32))
-            .bg(rgba(if dark { 0x1E2229FF } else { 0xFFFFFFFF }))
+            .bg(rgba(
+                BACKGROUNDS
+                    .get(background_index(t0))
+                    .filter(|(_, opacity, _)| *opacity > 0.0)
+                    .and_then(|(c, ..)| parse_hex(c))
+                    .unwrap_or(if dark { 0x1E2229FF } else { 0xFFFFFFFF }),
+            ))
             .border_1()
             .border_color(rgba(border.unwrap_or(0x00000000)));
         if let Some((x, y, size)) = cols.check {
@@ -880,48 +899,88 @@ impl Render for TemplateStudio {
                 order.extend(focus.iter().cloned());
             }
 
-            // Logo lấy từ thư viện chữ ký (mục loại "Logo"); lõi đặt nó ở cột phải của khung.
-            let logo_e = entity.clone();
-            let mut logo_items: Vec<ToggleItem> = vec![ToggleItem::new(
-                ("tpl-logo", 0u32),
-                self.logo_focus[0].clone(),
-                t("tpl.logoNone"),
-            )];
-            for (i, item) in self.logos.iter().enumerate() {
-                logo_items.push(ToggleItem::new(
-                    ("tpl-logo", i as u32 + 1),
-                    self.logo_focus[i + 1].clone(),
-                    item.name.clone(),
-                ));
-            }
-            let logo_selected = self
-                .logo
-                .as_ref()
-                .and_then(|id| self.logos.iter().position(|l| &l.id == id))
-                .map_or(0, |i| i + 1);
-            let logo_ids: Vec<String> = self.logos.iter().map(|l| l.id.clone()).collect();
+            // Nền khung.
+            let bg_e = entity.clone();
+            let bg_items: Vec<ToggleItem> = BACKGROUNDS
+                .iter()
+                .enumerate()
+                .map(|(i, (.., key))| {
+                    ToggleItem::new(("tpl-bg", i as u32), self.bg_focus[i].clone(), t(key))
+                })
+                .collect();
             main = main.child(
-                ToggleGroup::new("tpl-logo", t("tpl.logo"), logo_items)
-                    .selected(logo_selected)
+                ToggleGroup::new("tpl-bg", t("tpl.background"), bg_items)
+                    .selected(background_index(&d))
                     .dark(dark)
                     .on_change(move |i, _, cx| {
-                        let id = i.checked_sub(1).and_then(|k| logo_ids.get(k).cloned());
-                        logo_e.update(cx, |me, cx| {
-                            if me.selected.is_some() {
-                                me.logo = id;
-                                cx.notify();
-                            }
-                        })
+                        bg_e.update(cx, |me, cx| me.edit(|t| set_background(t, i), cx))
                     }),
             );
-            order.extend(self.logo_focus.iter().take(self.logos.len() + 1).cloned());
-            if self.logos.is_empty() {
+            order.extend(self.bg_focus.iter().cloned());
+
+            // Ảnh chữ ký và logo lấy từ thư viện chữ ký. Lõi đặt ảnh theo bố cục, logo ở cột phải.
+            for (k, (slot, name, label, empty)) in SLOTS.iter().enumerate() {
+                let mut choices = slot_items(&self.library, *slot);
+                // Mục đang chọn nằm ngoài số mục hiện sẵn thì vẫn hiện để không mất khi lưu.
+                if let Some(id) = &self.refs[k]
+                    && !choices.iter().any(|c| &c.id == id)
+                    && let Some(item) = self.library.iter().find(|l| &l.id == id)
+                {
+                    choices.truncate(LIBRARY_CHOICES - 1);
+                    choices.push(item.clone());
+                }
+                let focus = &self.slot_focus[k];
+                let mut items = vec![ToggleItem::new(
+                    (*name, 0u32),
+                    focus[0].clone(),
+                    t("tpl.noImage"),
+                )];
+                for (i, item) in choices.iter().enumerate() {
+                    items.push(ToggleItem::new(
+                        (*name, i as u32 + 1),
+                        focus[i + 1].clone(),
+                        item.name.clone(),
+                    ));
+                }
+                let selected = self.refs[k]
+                    .as_ref()
+                    .and_then(|id| choices.iter().position(|c| &c.id == id))
+                    .map_or(0, |i| i + 1);
+                let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
+                let slot_e = entity.clone();
+                let is_image = *slot == Slot::Image;
                 main = main.child(
-                    div()
-                        .text_size(px(small))
-                        .text_color(rgba(colors.muted))
-                        .child(t("tpl.logoEmpty")),
+                    ToggleGroup::new(*name, t(label), items)
+                        .selected(selected)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            let id = i.checked_sub(1).and_then(|n| ids.get(n).cloned());
+                            slot_e.update(cx, |me, cx| {
+                                if me.selected.is_none() {
+                                    return;
+                                }
+                                // Chọn ảnh khi mẫu đang "chỉ chữ" thì đặt ảnh bên trái để ảnh hiện ra.
+                                if is_image
+                                    && id.is_some()
+                                    && me.draft.get("layout").and_then(Value::as_str)
+                                        == Some("text-only")
+                                {
+                                    me.draft["layout"] = "image-left".into();
+                                }
+                                me.refs[k] = id;
+                                cx.notify();
+                            })
+                        }),
                 );
+                order.extend(focus.iter().take(choices.len() + 1).cloned());
+                if choices.is_empty() {
+                    main = main.child(
+                        div()
+                            .text_size(px(small))
+                            .text_color(rgba(colors.muted))
+                            .child(t(empty)),
+                    );
+                }
             }
 
             // Xem trước gần đúng.
@@ -1072,9 +1131,12 @@ mod tests {
             "tpl.borderColor",
             "tpl.checkColor",
             "tpl.logo",
-            "tpl.logoNone",
+            "tpl.image",
+            "tpl.noImage",
             "tpl.logoEmpty",
+            "tpl.imageEmpty",
             "tpl.logoLabel",
+            "tpl.background",
             "signDoc.logoLocked",
             "signDoc.logoMissing",
             "signDoc.logoOf",
@@ -1090,6 +1152,9 @@ mod tests {
             all.push(format!("tpl.sources.{s}"));
         }
         for (_, key) in COLOR_CHOICES {
+            all.push(key.to_string());
+        }
+        for (.., key) in BACKGROUNDS {
             all.push(key.to_string());
         }
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {

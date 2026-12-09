@@ -135,20 +135,39 @@ pub fn set_check_color(template: &Value, index: usize) -> Value {
     t
 }
 
-/// Số logo trong thư viện được đưa ra chọn trong Studio.
-pub const LOGO_CHOICES: usize = 6;
+/// Số mục thư viện đưa ra chọn cho mỗi ô (ảnh, logo) trong Studio.
+pub const LIBRARY_CHOICES: usize = 6;
 
-/// Id mục thư viện làm logo của một mục mẫu (`libraryRefs.logo`, cùng dạng với Electron).
-pub fn logo_ref(entry: &Value) -> Option<String> {
+/// Ô ảnh của mẫu lấy từ thư viện chữ ký, khóa trong `libraryRefs` (cùng dạng với Electron).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// Ảnh chữ ký hoặc con dấu trong khung (đặt theo `layout`).
+    Image,
+    /// Logo ở cột phải của khung.
+    Logo,
+}
+
+impl Slot {
+    pub fn key(self) -> &'static str {
+        match self {
+            Slot::Image => "image",
+            Slot::Logo => "logo",
+        }
+    }
+}
+
+/// Id mục thư viện của ô `slot` trong một mục mẫu (`libraryRefs.<slot>`).
+pub fn library_ref(entry: &Value, slot: Slot) -> Option<String> {
     entry
-        .pointer("/libraryRefs/logo")
+        .get("libraryRefs")
+        .and_then(|r| r.get(slot.key()))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
 }
 
-/// Đặt hoặc bỏ logo của mục mẫu; giữ các tham chiếu khác, bỏ hẳn `libraryRefs` khi rỗng.
-pub fn with_logo_ref(entry: &Value, id: Option<&str>) -> Value {
+/// Đặt hoặc bỏ ô `slot` của mục mẫu; giữ các tham chiếu khác, bỏ hẳn `libraryRefs` khi rỗng.
+pub fn with_library_ref(entry: &Value, slot: Slot, id: Option<&str>) -> Value {
     let mut out = entry.clone();
     let mut refs = out
         .get("libraryRefs")
@@ -157,10 +176,10 @@ pub fn with_logo_ref(entry: &Value, id: Option<&str>) -> Value {
         .unwrap_or_default();
     match id.filter(|s| !s.is_empty()) {
         Some(id) => {
-            refs.insert("logo".into(), id.into());
+            refs.insert(slot.key().into(), id.into());
         }
         None => {
-            refs.remove("logo");
+            refs.remove(slot.key());
         }
     }
     if let Some(o) = out.as_object_mut() {
@@ -173,14 +192,54 @@ pub fn with_logo_ref(entry: &Value, id: Option<&str>) -> Value {
     out
 }
 
-/// Các mục loại "logo" của thư viện, tối đa `LOGO_CHOICES`.
-pub fn logo_items(items: &[crate::sig_library::Item]) -> Vec<crate::sig_library::Item> {
+/// Mục thư viện đưa ra cho ô `slot`, như Electron: mọi mục, loại hợp với ô lên trước (ô logo: mục loại
+/// "logo"; ô ảnh: các loại còn lại). Nhờ vậy logo vẫn dùng làm ảnh nền mờ được (ô ảnh + "Ảnh làm nền").
+pub fn slot_items(items: &[crate::sig_library::Item], slot: Slot) -> Vec<crate::sig_library::Item> {
+    let fits = |i: &&crate::sig_library::Item| (i.kind == "logo") == (slot == Slot::Logo);
     items
         .iter()
-        .filter(|i| i.kind == "logo")
-        .take(LOGO_CHOICES)
+        .filter(fits)
+        .chain(items.iter().filter(|i| !fits(i)))
+        .take(LIBRARY_CHOICES)
         .cloned()
         .collect()
+}
+
+/// Nền khung chọn nhanh: (màu, độ đậm, khóa i18n). Chỉ số 0 là trong suốt.
+pub const BACKGROUNDS: [(&str, f64, &str); 4] = [
+    ("#FFFFFF", 0.0, "tpl.backgrounds.none"),
+    ("#FFFFFF", 1.0, "tpl.backgrounds.white"),
+    ("#F1F3F4", 1.0, "tpl.backgrounds.gray"),
+    ("#FFF8E1", 1.0, "tpl.backgrounds.cream"),
+];
+
+/// Chỉ số nền của mẫu trong `BACKGROUNDS`: độ đậm 0 là trong suốt; màu lạ thì về 0.
+pub fn background_index(template: &Value) -> usize {
+    let opacity = template
+        .pointer("/background/opacity")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    if opacity <= 0.0 {
+        return 0;
+    }
+    let color = template
+        .pointer("/background/color")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    BACKGROUNDS
+        .iter()
+        .skip(1)
+        .position(|(c, _, _)| c.eq_ignore_ascii_case(color))
+        .map_or(0, |i| i + 1)
+}
+
+/// Đặt nền theo chỉ số trong `BACKGROUNDS`.
+pub fn set_background(template: &Value, index: usize) -> Value {
+    let mut t = template.clone();
+    if let Some((color, opacity, _)) = BACKGROUNDS.get(index) {
+        t["background"] = json!({"color": color, "opacity": opacity});
+    }
+    t
 }
 
 /// Mục mới với mẫu mặc định của lõi.
@@ -339,38 +398,85 @@ mod tests {
     }
 
     #[test]
-    fn logo_refs_are_set_cleared_and_keep_other_refs() {
+    fn library_refs_are_set_cleared_and_keep_the_other_slot() {
         let entry = new_entry("t1", "A");
-        assert_eq!(logo_ref(&entry), None);
-        let with = with_logo_ref(&entry, Some("0123456789abcdef"));
-        assert_eq!(logo_ref(&with).as_deref(), Some("0123456789abcdef"));
+        assert_eq!(library_ref(&entry, Slot::Logo), None);
+        let with = with_library_ref(&entry, Slot::Logo, Some("0123456789abcdef"));
+        assert_eq!(
+            library_ref(&with, Slot::Logo).as_deref(),
+            Some("0123456789abcdef")
+        );
+        assert_eq!(library_ref(&with, Slot::Image), None);
         assert_eq!(with["template"], entry["template"]);
-        let cleared = with_logo_ref(&with, None);
+        let cleared = with_library_ref(&with, Slot::Logo, None);
         assert!(cleared.get("libraryRefs").is_none(), "rỗng thì bỏ hẳn");
-        let mut both = with.clone();
-        both["libraryRefs"]["image"] = "fedcba9876543210".into();
-        let kept = with_logo_ref(&both, Some(""));
+        let both = with_library_ref(&with, Slot::Image, Some("fedcba9876543210"));
+        let kept = with_library_ref(&both, Slot::Logo, Some(""));
         assert_eq!(kept["libraryRefs"], json!({"image": "fedcba9876543210"}));
-        // Dữ liệu cũ có logo rỗng coi như không có.
-        assert_eq!(logo_ref(&json!({"libraryRefs": {"logo": ""}})), None);
+        // Dữ liệu cũ có ô rỗng coi như không có.
+        assert_eq!(
+            library_ref(&json!({"libraryRefs": {"logo": ""}}), Slot::Logo),
+            None
+        );
     }
 
     #[test]
-    fn only_logo_items_are_offered() {
+    fn logo_items_go_to_the_logo_slot_and_the_rest_to_the_image_slot() {
         use crate::sig_library::Item;
         let item = |id: &str, kind: &str| Item {
             id: id.into(),
             name: id.into(),
             kind: kind.into(),
         };
-        let mut items = vec![item("a", "signature"), item("b", "logo")];
+        let mut items = vec![
+            item("a", "signature"),
+            item("b", "logo"),
+            item("c", "stamp"),
+        ];
         for i in 0..10 {
             items.push(item(&format!("l{i}"), "logo"));
         }
-        let logos = logo_items(&items);
-        assert_eq!(logos.len(), LOGO_CHOICES);
+        let logos = slot_items(&items, Slot::Logo);
+        assert_eq!(logos.len(), LIBRARY_CHOICES);
         assert_eq!(logos[0].id, "b");
-        assert!(logos.iter().all(|i| i.kind == "logo"));
+        assert!(
+            logos.iter().all(|i| i.kind == "logo"),
+            "đủ logo thì chỉ có logo"
+        );
+        let images: Vec<String> = slot_items(&items, Slot::Image)
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        assert_eq!(
+            images,
+            ["a", "c", "b", "l0", "l1", "l2"],
+            "ảnh trước, rồi logo"
+        );
+        let few = vec![item("s", "signature")];
+        assert_eq!(
+            slot_items(&few, Slot::Logo)[0].id,
+            "s",
+            "không có logo vẫn chọn được mục khác"
+        );
+    }
+
+    #[test]
+    fn background_presets_round_trip() {
+        let t = default_template(None);
+        assert_eq!(background_index(&t), 0, "mặc định trong suốt");
+        for i in 0..BACKGROUNDS.len() {
+            assert_eq!(background_index(&set_background(&t, i)), i);
+        }
+        let cream = set_background(&t, 3);
+        assert_eq!(
+            cream["background"],
+            json!({"color": "#FFF8E1", "opacity": 1.0})
+        );
+        assert_eq!(
+            background_index(&json!({"background": {"color": "#123456", "opacity": 0.5}})),
+            0
+        );
+        assert_eq!(set_background(&t, 99), t);
     }
 
     #[test]

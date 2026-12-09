@@ -33,6 +33,7 @@ use crate::sign_request::{
     SignStamps, SignerChoice, build_sign_request, stamp_steps_of, with_stamps,
 };
 use crate::stamp_model::SeamForm;
+use crate::template_studio_model::Slot;
 use crate::viewer::Viewer;
 
 /// Số lý do đã nhập được nhớ (mới nhất trước) và số nút lý do tối đa trong hộp thoại.
@@ -341,6 +342,8 @@ pub struct SignDocDialog {
     lib_row_focus: Vec<FocusHandle>,
     img_label: Option<String>,
     img_temp: Option<std::path::PathBuf>,
+    /// Ảnh đang hiện là ảnh lưu trong mẫu (`libraryRefs.image`), chưa bị người dùng thay.
+    img_from_template: bool,
     /// Logo của mẫu đã giải mã cho lần ký này (R6.16); xóa sau khi ký xong hoặc khi hủy.
     logo_temp: Option<std::path::PathBuf>,
     logo_unlock_focus: FocusHandle,
@@ -446,6 +449,7 @@ impl SignDocDialog {
             lib_row_focus: Vec::new(),
             img_label: None,
             img_temp: None,
+            img_from_template: false,
             logo_temp: None,
             logo_unlock_focus: cx.focus_handle(),
             applied: false,
@@ -497,8 +501,25 @@ impl SignDocDialog {
             self.date_format = date_index_of(&template);
             self.show_tz = template.get("showTimezone").and_then(Value::as_bool) == Some(true);
         }
+        // Mẫu có ảnh trong thư viện: hiện tên ảnh đó, giải mã khi ký (trừ khi người dùng chọn ảnh khác).
+        let image_ref = self.template_ref(Slot::Image);
+        if image_ref.is_some() || self.img_from_template {
+            self.drop_temp_image();
+            self.img_path = None;
+            self.img_label = image_ref.as_ref().map(|id| self.library_name(id));
+            self.img_from_template = image_ref.is_some();
+        }
         self.error = None;
         cx.notify();
+    }
+
+    /// Tên mục thư viện để hiển thị ("—" khi không còn).
+    fn library_name(&self, id: &str) -> String {
+        self.lib
+            .items
+            .iter()
+            .find(|i| i.id == id)
+            .map_or_else(|| "—".to_string(), |i| i.name.clone())
     }
 
     /// Mẫu đã lưu đang chọn (đã chuẩn hóa), nếu có.
@@ -531,35 +552,62 @@ impl SignDocDialog {
         }
     }
 
-    /// Id logo (mục thư viện) của mẫu đang chọn, nếu có.
-    fn template_logo(&self) -> Option<String> {
+    /// Id mục thư viện của ô `slot` trong mẫu đang chọn, nếu có.
+    fn template_ref(&self, slot: Slot) -> Option<String> {
         let entry = self
             .tpl_choice
             .checked_sub(1)
             .and_then(|i| self.tpl_entries.get(i))?;
-        crate::template_studio_model::logo_ref(entry)
+        crate::template_studio_model::library_ref(entry, slot)
     }
 
-    /// Giải mã logo của mẫu ra file tạm cho lần ký này. `Err` là câu báo cho người dùng.
-    fn materialize_logo(&mut self, id: &str, cx: &mut Context<Self>) -> Result<String, String> {
+    /// Ảnh của mẫu sẽ được dùng khi ký: có cách đặt ảnh, người dùng chưa chọn ảnh khác.
+    fn uses_template_image(&self) -> bool {
+        self.img_layout > 0 && self.img_path.is_none() && self.template_ref(Slot::Image).is_some()
+    }
+
+    /// Lần ký này cần mở thư viện để giải mã ảnh hoặc logo của mẫu.
+    fn needs_library(&self) -> bool {
+        self.placement != 0
+            && (self.template_ref(Slot::Logo).is_some() || self.uses_template_image())
+    }
+
+    /// Giải mã ảnh (nếu dùng ảnh của mẫu) và logo của mẫu ra file tạm; thay file tạm cũ nếu có.
+    fn materialize_template_slots(&mut self) -> Result<(), String> {
+        if self.placement == 0 {
+            return Ok(());
+        }
+        if self.uses_template_image()
+            && let Some(id) = self.template_ref(Slot::Image)
+        {
+            let path = self.materialize(&id)?;
+            self.drop_temp_image();
+            self.img_path = Some(path.display().to_string());
+            self.img_temp = Some(path);
+        }
+        self.drop_temp_logo();
+        if let Some(id) = self.template_ref(Slot::Logo) {
+            self.logo_temp = Some(self.materialize(&id)?);
+        }
+        Ok(())
+    }
+
+    /// Giải mã mục thư viện `id` ra file tạm mới cho lần ký này. `Err` là câu báo cho người dùng.
+    fn materialize(&mut self, id: &str) -> Result<std::path::PathBuf, String> {
         self.lib = crate::sig_library::Library::load(self.lib.dir().to_path_buf());
         if !self.lib.items.iter().any(|i| i.id == id) {
             return Err(t("signDoc.logoMissing"));
         }
         if !self.lib_vault.is_unlocked() {
-            cx.notify();
             return Err(t("signDoc.logoLocked"));
         }
         let png = self
             .lib
             .read(&self.lib_vault, id)
             .map_err(|_| t("lib.vault.error"))?;
-        self.drop_temp_logo();
         let path = picked_path();
         std::fs::write(&path, &png).map_err(|_| t("lib.vault.error"))?;
-        let shown = path.display().to_string();
-        self.logo_temp = Some(path);
-        Ok(shown)
+        Ok(path)
     }
 
     fn toggle_library(&mut self, cx: &mut Context<Self>) {
@@ -615,6 +663,7 @@ impl SignDocDialog {
         self.img_path = Some(path.display().to_string());
         self.img_temp = Some(path);
         self.img_label = Some(item.name);
+        self.img_from_template = false;
         if self.img_layout == 0 {
             self.img_layout = 1;
         }
@@ -627,6 +676,7 @@ impl SignDocDialog {
         if let Some(path) = crate::dialogs::open_image(self.ctx.initial_dir.as_deref()) {
             self.drop_temp_image();
             self.img_label = None;
+            self.img_from_template = false;
             self.img_path = Some(path.display().to_string());
             if self.img_layout == 0 {
                 self.img_layout = 1;
@@ -720,6 +770,13 @@ impl SignDocDialog {
         if !self.can_run() {
             return;
         }
+        // Ảnh và logo của mẫu (R6.15, R6.16): giải mã từ thư viện ra file tạm ngay trước khi ký. Thư viện khóa
+        // hoặc mục đã bị xóa thì báo, không ký lặng lẽ mà bỏ ảnh.
+        if let Err(message) = self.materialize_template_slots() {
+            self.error = Some(message);
+            cx.notify();
+            return;
+        }
         let password = self.password.read(cx).text().to_string();
         let level = if self.level == 1 {
             SignLevel::BT
@@ -777,19 +834,13 @@ impl SignDocDialog {
                 password: (!password.is_empty()).then_some(password),
             }
         };
-        // Logo của mẫu (R6.16): giải mã từ thư viện ra file tạm ngay trước khi ký; thiếu thì báo, không ký
-        // lặng lẽ mà bỏ logo.
         if self.placement != 0
-            && let Some(id) = self.template_logo()
+            && let Some(path) = &self.logo_temp
         {
-            match self.materialize_logo(&id, cx) {
-                Ok(path) => options.template = Some(with_logo(options.template.take(), &path)),
-                Err(message) => {
-                    self.error = Some(message);
-                    cx.notify();
-                    return;
-                }
-            }
+            options.template = Some(with_logo(
+                options.template.take(),
+                &path.display().to_string(),
+            ));
         }
         match self.placement {
             1 => {
@@ -1339,64 +1390,58 @@ impl Render for SignDocDialog {
                         }),
                 )
             })
-            .when_some(
-                self.template_logo().filter(|_| self.placement != 0),
-                |d, id| {
-                    let name = self
-                        .lib
-                        .items
-                        .iter()
-                        .find(|i| i.id == id)
-                        .map(|i| i.name.clone())
-                        .unwrap_or_else(|| "—".into());
-                    let mut block = div().flex().flex_col().gap(px(6.)).child(
+            .when(self.needs_library(), |d| {
+                let mut block = div().flex().flex_col().gap(px(6.));
+                if let Some(id) = self.template_ref(Slot::Logo) {
+                    let name = self.library_name(&id);
+                    block = block.child(
                         div()
                             .id("sign-logo-info")
                             .text_size(px(small))
                             .text_color(rgba(colors.muted))
                             .child(t_with("signDoc.logoOf", &[("name", &name)])),
                     );
-                    // Ô mật khẩu dùng chung với khối thư viện ảnh; khối đó đang hiện thì không vẽ lại ở đây.
-                    let lib_shown = self.lib_open && self.img_layout > 0;
-                    if self.lib_vault.exists() && !self.lib_vault.is_unlocked() && !lib_shown {
-                        let unlock_entity = cx.entity();
-                        block = block
-                            .child(
-                                TextField::new(
-                                    "sign-logo-password",
-                                    t("lib.vault.password"),
-                                    self.lib_password.clone(),
-                                )
-                                .dark(dark),
+                }
+                // Ô mật khẩu dùng chung với khối thư viện ảnh; khối đó đang hiện thì không vẽ lại ở đây.
+                let lib_shown = self.lib_open && self.img_layout > 0;
+                if self.lib_vault.exists() && !self.lib_vault.is_unlocked() && !lib_shown {
+                    let unlock_entity = cx.entity();
+                    block = block
+                        .child(
+                            TextField::new(
+                                "sign-logo-password",
+                                t("lib.vault.password"),
+                                self.lib_password.clone(),
                             )
-                            .child(
-                                div().flex().child(
-                                    Button::new("sign-logo-unlock", self.logo_unlock_focus.clone())
-                                        .label(t("lib.vault.unlock"))
-                                        .size(Size::Sm)
-                                        .dark(dark)
-                                        .on_click(move |_, _, cx| {
-                                            unlock_entity.update(cx, |me, cx| {
-                                                me.unlock_library(cx);
-                                                if me.lib_vault.is_unlocked() {
-                                                    me.error = None;
-                                                }
-                                            });
-                                        }),
-                                ),
-                            );
-                        if let Some(note) = self.lib_note.clone().filter(|_| !self.lib_open) {
-                            block = block.child(
-                                div()
-                                    .text_size(px(small))
-                                    .text_color(rgba(colors.muted))
-                                    .child(note),
-                            );
-                        }
+                            .dark(dark),
+                        )
+                        .child(
+                            div().flex().child(
+                                Button::new("sign-logo-unlock", self.logo_unlock_focus.clone())
+                                    .label(t("lib.vault.unlock"))
+                                    .size(Size::Sm)
+                                    .dark(dark)
+                                    .on_click(move |_, _, cx| {
+                                        unlock_entity.update(cx, |me, cx| {
+                                            me.unlock_library(cx);
+                                            if me.lib_vault.is_unlocked() {
+                                                me.error = None;
+                                            }
+                                        });
+                                    }),
+                            ),
+                        );
+                    if let Some(note) = self.lib_note.clone().filter(|_| !self.lib_open) {
+                        block = block.child(
+                            div()
+                                .text_size(px(small))
+                                .text_color(rgba(colors.muted))
+                                .child(note),
+                        );
                     }
-                    d.child(block)
-                },
-            )
+                }
+                d.child(block)
+            })
             .when(self.placement != 0, |d| {
                 let layout_entity = cx.entity();
                 let pick_entity = cx.entity();
@@ -1658,7 +1703,7 @@ impl Render for SignDocDialog {
                         .cloned(),
                 );
             }
-            if self.template_logo().is_some()
+            if self.needs_library()
                 && self.lib_vault.exists()
                 && !self.lib_vault.is_unlocked()
                 && !(self.lib_open && self.img_layout > 0)

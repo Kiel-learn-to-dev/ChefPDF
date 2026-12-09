@@ -217,12 +217,20 @@ open(sys.argv[1], 'wb').write(data)
         Start-Sleep -Milliseconds 200
     }
     function ScrollTo([string]$Id) {
-        foreach ($i in 1..30) {
+        # Ngưỡng theo px logic (không phụ thuộc DPR): đầu hộp thoại che đến khoảng 190, chân hộp thoại từ khoảng 750.
+        $prevY = $null; $still = 0
+        foreach ($i in 1..50) {
             $st = State
             $c = Ctrl $st $Id
-            if ($null -ne $c -and $null -ne $c.bounds -and (($c.bounds[1] + $c.bounds[3]) * [double]$st.controls.scale) -lt 740 -and ($c.bounds[1] * [double]$st.controls.scale) -gt 150) { return }
-            $dy = -240
-            if ($null -ne $c -and $null -ne $c.bounds -and ($c.bounds[1] * [double]$st.controls.scale) -lt 150) { $dy = 240 }
+            if ($null -ne $c -and $null -ne $c.bounds) {
+                $top = [double]$c.bounds[1]; $bottom = $top + [double]$c.bounds[3]
+                if ($top -gt 200 -and $bottom -lt 740) { return }
+                # Cuộn mà vị trí đứng yên hai lần liền: hết đường cuộn (hộp ngắn hoặc điều khiển ở đáy), bấm như đang thấy.
+                if ($null -ne $prevY -and $top -eq $prevY) { $still++ } else { $still = 0 }
+                if ($still -ge 2) { return }
+                $prevY = $top
+                $dy = if ($top -le 200) { 120 } else { -120 }
+            } else { $dy = -120 }
             Send "scroll 590 400 $dy" | Out-Null
             Start-Sleep -Milliseconds 200
         }

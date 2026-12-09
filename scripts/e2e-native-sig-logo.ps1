@@ -218,12 +218,20 @@ open(sys.argv[1], 'wb').write(data)
         Start-Sleep -Milliseconds 200
     }
     function ScrollTo([string]$Id) {
-        foreach ($i in 1..30) {
+        # Ngưỡng theo px logic (không phụ thuộc DPR): đầu hộp thoại che đến khoảng 190, chân hộp thoại từ khoảng 750.
+        $prevY = $null; $still = 0
+        foreach ($i in 1..50) {
             $st = State
             $c = Ctrl $st $Id
-            if ($null -ne $c -and $null -ne $c.bounds -and (($c.bounds[1] + $c.bounds[3]) * [double]$st.controls.scale) -lt 740 -and ($c.bounds[1] * [double]$st.controls.scale) -gt 150) { return }
-            $dy = -240
-            if ($null -ne $c -and $null -ne $c.bounds -and ($c.bounds[1] * [double]$st.controls.scale) -lt 150) { $dy = 240 }
+            if ($null -ne $c -and $null -ne $c.bounds) {
+                $top = [double]$c.bounds[1]; $bottom = $top + [double]$c.bounds[3]
+                if ($top -gt 200 -and $bottom -lt 740) { return }
+                # Cuộn mà vị trí đứng yên hai lần liền: hết đường cuộn (hộp ngắn hoặc điều khiển ở đáy), bấm như đang thấy.
+                if ($null -ne $prevY -and $top -eq $prevY) { $still++ } else { $still = 0 }
+                if ($still -ge 2) { return }
+                $prevY = $top
+                $dy = if ($top -le 200) { 120 } else { -120 }
+            } else { $dy = -120 }
             Send "scroll 590 400 $dy" | Out-Null
             Start-Sleep -Milliseconds 200
         }
@@ -248,6 +256,10 @@ open(sys.argv[1], 'wb').write(data)
     $indexFile = Join-Path $libDir 'sig-index.json'
     WaitFor { (Test-Path $indexFile) -and (@((Get-Content $indexFile -Raw | ConvertFrom-Json).items | Where-Object kind -eq 'logo').Count -eq 1) } 'logo item added to the library' 30
     $logoId = [string](@((Get-Content $indexFile -Raw | ConvertFrom-Json).items | Where-Object kind -eq 'logo')[0].id)
+    ClickAt 'NamedInteger("lib-kind", 0)'
+    ClickAt 'lib-add'
+    WaitFor { @((Get-Content $indexFile -Raw | ConvertFrom-Json).items).Count -eq 2 } 'signature item added to the library' 30
+    $sigId = [string](@((Get-Content $indexFile -Raw | ConvertFrom-Json).items | Where-Object kind -ne 'logo')[0].id)
     ClickControl 'lib-dialog-cancel'
     WaitFor { $null -eq (Ctrl (State) 'lib-dialog') } 'library dialog closed' 20
 
@@ -311,30 +323,73 @@ sig = [x for x in d.Root.AcroForm.Fields if x.get("/FT") == "/Sig"]
 streams = []
 images = []
 def walk(form, depth=0):
-    streams.append(form.read_bytes().decode("latin1"))
+    data = form.read_bytes().decode("latin1")
+    streams.append(data)
     res = form.get("/Resources")
     if res is None or depth > 4 or "/XObject" not in res: return
     for k in res.XObject.keys():
         o = res.XObject[k]
-        if o.get("/Subtype") == "/Image": images.append(o)
+        if o.get("/Subtype") == "/Image":
+            # Đếm số lần vẽ: ảnh giống hệt nhau có thể dùng chung một XObject.
+            images.extend([o] * len(re.findall(re.escape(str(k)) + r"\s+Do", data)))
         elif o.get("/Subtype") == "/Form": walk(o, depth + 1)
 if not sig:
     print("nosig")
 else:
-    f = sig[0]
+    f = sig[-1]
     walk(f.AP.N)
     text = "\n".join(streams)
     strokes = re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) RG", text)
     red = any(float(a) > 0.7 and float(b) < 0.3 and float(c) < 0.3 for a, b, c in strokes)
-    print("sig", "image" if images else "noimage", "red-check" if red else "no-red-check")
+    fills = re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) rg", text)
+    cream = any(float(a) > 0.95 and 0.93 < float(b) < 0.99 and 0.84 < float(c) < 0.92 for a, b, c in fills)
+    print("sig", "image" if images else "noimage", "red-check" if red else "no-red-check", "images=%d" % len(images), "cream" if cream else "no-cream", "fields=%d" % len(sig))
 '@
-    WaitFor { try { $o = Run-Py $probe @($samplePdf); if ($o -match '^sig') { return $true }; Send 'action saveedit' | Out-Null; return $false } catch { return $false } } 'saved file carries a signature' 120
+    try { WaitFor { try { $o = Run-Py $probe @($samplePdf); if ($o -match '^sig') { return $true }; Send 'action saveedit' | Out-Null; return $false } catch { $script:probeErr = $_.Exception.Message; return $false } } 'saved file carries a signature' 120 } catch { Write-Output "DEBUG probe: $script:probeErr"; throw }
     Start-Sleep -Seconds 1
     $o = Run-Py $probe @($samplePdf)
     Expect 'R6.16 the signed text-only box carries the logo image' ($o -match '^sig image') "probe=$o"
-    Expect 'R6.16 the check mark is drawn in the chosen colour' ($o -match 'red-check$' -and $o -notmatch 'no-red-check') "probe=$o"
+    Expect 'R6.16 the check mark is drawn in the chosen colour' ($o -match ' red-check ' -and $o -notmatch 'no-red-check') "probe=$o"
     try { WaitFor { (NewPicked).Count -eq 0 } 'decrypted logo removed after signing' 20 } catch {}
     Expect 'R6.16 the decrypted logo is deleted once signing has run' ((NewPicked).Count -eq 0) "left=$((NewPicked) -join ',')"
+
+    # 4) Mẫu có cả ảnh chữ ký từ thư viện (libraryRefs.image, như Electron) và nền kem; ký lần hai.
+    Open-Command 'mau chu ky' 'Mẫu chữ ký' 'tpl-dialog'
+    ClickAt 'NamedInteger("tpl-row", 0)'
+    WaitFor { $null -ne (Ctrl (State) 'tpl-name') } 'editor appears for the saved template' 20
+    Expect 'R6.15 the image slot lists every library item, images before logos (as in Electron)' (($null -ne (Ctrl (State) 'NamedInteger("tpl-libimage", 1)')) -and ($null -ne (Ctrl (State) 'NamedInteger("tpl-libimage", 2)')) -and ($null -eq (Ctrl (State) 'NamedInteger("tpl-libimage", 3)'))) 'wrong image choices'
+    ClickAt 'NamedInteger("tpl-libimage", 1)'
+    ClickAt 'NamedInteger("tpl-bg", 3)'
+    ClickControl 'tpl-dialog-run'
+    WaitFor { [string](@(Entries)[0]).libraryRefs.image -eq $sigId } 'template saved with the image reference' 20
+    $e1 = @(Entries)[0]
+    Expect 'R6.15 the template keeps both library references and moves to an image layout' (([string]$e1.libraryRefs.logo -eq $logoId) -and ($e1.template.layout -eq 'image-left') -and ($null -eq $e1.template.image)) "entry=$($e1 | ConvertTo-Json -Compress -Depth 5)"
+    Expect 'R6.16 the cream background was saved' (($e1.template.background.color -eq '#FFF8E1') -and ([double]$e1.template.background.opacity -eq 1)) "bg=$($e1.template.background | ConvertTo-Json -Compress)"
+    ClickControl 'tpl-dialog-cancel'
+    WaitFor { $null -eq (Ctrl (State) 'tpl-dialog') } 'studio closed' 20
+
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    ClickControl 'sign-pick'
+    ClickControl 'sign-password'
+    Start-Sleep -Milliseconds 400
+    Send 'char pw123' | Out-Null
+    WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
+    ClickControl 'NamedInteger("sign-placement", 1)'
+    WaitFor { $null -ne (Ctrl (State) 'sign-logo-password') } 'locked library asks for its password again' 20
+    ScrollTo 'sign-logo-password'
+    Type-Into 'sign-logo-password' 'matkhau123'
+    ClickAt 'sign-logo-unlock'
+    WaitFor { $null -eq (Ctrl (State) 'sign-logo-password') } 'library unlocked' 30
+    ClickControl 'sign-dialog-run'
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 2) } 'second signature applied as a revision' 90
+    Send 'action saveedit' | Out-Null
+    WaitFor { try { $o = Run-Py $probe @($samplePdf); if ($o -match 'fields=2') { return $true }; Send 'action saveedit' | Out-Null; return $false } catch { return $false } } 'saved file carries the second signature' 120
+    Start-Sleep -Seconds 1
+    $o = Run-Py $probe @($samplePdf)
+    Expect 'R6.15 the template image and the logo are both in the signed box' ($o -match 'images=2') "probe=$o"
+    Expect 'R6.16 the box has the cream background' ($o -match ' cream ') "probe=$o"
+    try { WaitFor { (NewPicked).Count -eq 0 } 'decrypted files removed after signing' 20 } catch {}
+    Expect 'R6.15 the decrypted image and logo are deleted once signing has run' ((NewPicked).Count -eq 0) "left=$((NewPicked) -join ',')"
 }
 
 catch {

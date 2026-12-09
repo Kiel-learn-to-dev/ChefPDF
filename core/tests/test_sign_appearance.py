@@ -361,6 +361,26 @@ def test_logo_is_drawn_in_the_box(tmp_path: Path) -> None:
     assert _ink_bbox(_page_image(with_logo.pdf)) != _ink_bbox(_page_image(without))
 
 
+def test_logo_sits_in_the_right_column_and_the_text_stays_left(tmp_path: Path) -> None:
+    """R6.16 criterion 3: the logo is drawn in its own column at the right edge of the box."""
+    logo = _png(tmp_path / "logo.png", color=(220, 0, 0, 255))
+    template = SignatureTemplate(logo={"path": str(logo)}, border=None)  # type: ignore[arg-type]
+    img = _page_image(
+        render_signature_appearance(template, _data(), 240, 90, logo=logo.read_bytes()).pdf
+    )
+    w, h = img.size
+    raw = img.tobytes()  # RGB, row by row
+    red_xs = [
+        i % w
+        for i in range(w * h)
+        if raw[3 * i] > 180 and raw[3 * i + 1] < 80 and raw[3 * i + 2] < 80
+    ]
+    assert red_xs, "logo not drawn"
+    # The logo column is at most 30 % of the content width, flush with the right padding.
+    assert min(red_xs) > w * 0.6, (min(red_xs), w)
+    assert max(red_xs) > w * 0.9, (max(red_xs), w)
+
+
 # -- template validation (the UI builds templates from this shape) ------------------------
 
 
