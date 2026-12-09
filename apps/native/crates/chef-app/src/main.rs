@@ -7,6 +7,8 @@
 //! - E2E (`CHEF_E2E=1`): cửa sổ tạo ẩn rồi đưa ra ngoài màn hình bằng SetWindowPos (GPUI không
 //!   nhận tọa độ âm qua WindowOptions: nó thay bằng vị trí giữa màn hình chính). Kênh debug bật.
 //!   Riêng probe hình họa có thể hiện cửa sổ khi đặt thêm `CHEF_E2E_PROBE_VISIBLE=1` để đo cursor thật.
+//!   Muốn xem cửa sổ E2E trong màn hình (vẫn không giành focus): tạo file `%TEMP%\chef-e2e-visible`
+//!   hoặc đặt `CHEF_E2E_VISIBLE=1`; xóa file là ẩn lại.
 
 // Bản phát hành không mở cửa sổ console; bản debug giữ console để xem log khi chạy từ terminal.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -173,6 +175,25 @@ use tabs_host::DocumentHost;
 
 /// Góc trên trái của cửa sổ E2E, nằm xa ngoài mọi màn hình hiện có.
 const OFFSCREEN_ORIGIN: (i32, i32) = (-20000, -20000);
+/// Góc trên trái khi chủ dự án muốn xem cửa sổ E2E (`e2e_visible`): trong màn hình chính.
+const VISIBLE_ORIGIN: (i32, i32) = (60, 60);
+
+/// Chủ dự án muốn thấy cửa sổ E2E: có file cờ `%TEMP%\chef-e2e-visible` hoặc `CHEF_E2E_VISIBLE=1`.
+/// Cửa sổ vẫn hiện không kích hoạt (không giành focus); thao tác của E2E đi qua kênh debug, không
+/// dùng chuột thật. Xóa file cờ là ẩn lại cho các lượt sau.
+fn e2e_visible() -> bool {
+    std::env::var("CHEF_E2E_VISIBLE").as_deref() == Ok("1")
+        || std::env::temp_dir().join("chef-e2e-visible").exists()
+}
+
+/// Góc trên trái của cửa sổ E2E: ngoài màn hình, hoặc trong màn hình khi `e2e_visible`.
+fn e2e_origin() -> (i32, i32) {
+    if e2e_visible() {
+        VISIBLE_ORIGIN
+    } else {
+        OFFSCREEN_ORIGIN
+    }
+}
 
 /// Kích thước tối thiểu của cửa sổ, lấy từ MIN_SIZE của bản Electron (apps/desktop/src/main/windowState.ts).
 const MIN_SIZE: (f32, f32) = (800.0, 560.0);
@@ -240,13 +261,14 @@ fn show_offscreen(hwnd: isize, scale: f32, size: (f32, f32)) -> Result<(), Strin
         (size.0 * scale).round() as i32,
         (size.1 * scale).round() as i32,
     );
+    let origin = e2e_origin();
     // SAFETY: hwnd là cửa sổ GPUI vừa tạo, còn sống trong luồng UI này.
     unsafe {
         if SetWindowPos(
             hwnd,
             0,
-            OFFSCREEN_ORIGIN.0,
-            OFFSCREEN_ORIGIN.1,
+            origin.0,
+            origin.1,
             cx,
             cy,
             SWP_NOZORDER | SWP_NOACTIVATE,
@@ -287,13 +309,14 @@ fn fit_client_size(hwnd: isize, scale: f32, size: (f32, f32)) -> Result<(), Stri
     let frame_h = (outer.bottom - outer.top) - (client.bottom - client.top);
     let cx = (size.0 * scale).round() as i32 + frame_w;
     let cy = (size.1 * scale).round() as i32 + frame_h;
-    // SAFETY: như trên; vị trí truyền tường minh là OFFSCREEN_ORIGIN, giống show_offscreen.
+    let origin = e2e_origin();
+    // SAFETY: như trên; vị trí truyền tường minh là `e2e_origin`, giống show_offscreen.
     unsafe {
         if SetWindowPos(
             hwnd,
             0,
-            OFFSCREEN_ORIGIN.0,
-            OFFSCREEN_ORIGIN.1,
+            origin.0,
+            origin.1,
             cx,
             cy,
             SWP_NOZORDER | SWP_NOACTIVATE,
@@ -325,7 +348,7 @@ fn open_probe_window(cx: &mut App, min: Option<gpui::Size<gpui::Pixels>>) {
         PROBE_HEIGHT
     };
     let min = if task_dialog_probe { None } else { min };
-    let visible = std::env::var("CHEF_E2E_PROBE_VISIBLE").as_deref() == Ok("1");
+    let visible = std::env::var("CHEF_E2E_PROBE_VISIBLE").as_deref() == Ok("1") || e2e_visible();
     let origin = if visible {
         gpui::point(px(96.), px(96.))
     } else {
