@@ -721,8 +721,7 @@ fn field(label: SharedString, control: impl IntoElement, dark: bool) -> impl Int
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .mb(px(16.))
+        .gap(px(4.))
         .child(
             div()
                 .text_size(px(chef_theme::shared::TEXT_SM))
@@ -820,7 +819,6 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
         ],
     )
     .selected(language_index(language))
-    .width(220.0)
     .dark(dark)
     .on_change(move |index, _, cx| {
         language_panel.update(cx, |this, cx| {
@@ -896,48 +894,67 @@ pub fn build(panel: &Entity<SettingsPanel>, window: &mut Window, cx: &mut App) -
     for line in error_lines {
         dialog = dialog.child(line);
     }
-    let dialog = dialog
-        .child(field(t("settings.theme").into(), theme_group, dark))
+    let hint_line = |text: String| {
+        div()
+            .text_size(px(chef_theme::shared::TEXT_SM))
+            .text_color(rgba(chef_ui::button::pack(hint_color)))
+            .child(text)
+    };
+    let form_rows = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(14.))
+        .child(theme_group)
         .child(field(t("settings.language").into(), language_select, dark))
-        .child(field(t("settings.defaultSaveDir").into(), dir_field, dark))
-        .child(hint)
-        .child(field(t("settings.userName").into(), user_field, dark))
         .child(
             div()
-                .mb(px(8.))
-                .text_size(px(chef_theme::shared::TEXT_SM))
-                .text_color(rgba(chef_ui::button::pack(hint_color)))
-                .child(t("settings.userNameHint")),
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(dir_field)
+                .child(hint),
         )
-        .child(field(t("settings.tsa.label").into(), tsa_field, dark))
         .child(
             div()
-                .mb(px(8.))
-                .text_size(px(chef_theme::shared::TEXT_SM))
-                .text_color(rgba(chef_ui::button::pack(hint_color)))
-                .child(tsa_message.unwrap_or_else(|| t("settings.tsa.hint"))),
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(user_field)
+                .child(hint_line(t("settings.userNameHint"))),
         )
-        .child(field(t("settings.cache.label").into(), cache_field, dark))
         .child(
             div()
-                .mb(px(8.))
-                .text_size(px(chef_theme::shared::TEXT_SM))
-                .text_color(rgba(chef_ui::button::pack(hint_color)))
-                .child(cache_message.unwrap_or_else(|| {
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(tsa_field)
+                .child(hint_line(
+                    tsa_message.unwrap_or_else(|| t("settings.tsa.hint")),
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(cache_field)
+                .child(hint_line(cache_message.unwrap_or_else(|| {
                     range_hint("settings.cache.hint", CACHE_MB_MIN, CACHE_MB_MAX)
-                })),
+                }))),
         )
-        .child(field(t("settings.idle.label").into(), idle_field, dark))
         .child(
             div()
-                .mb(px(8.))
-                .text_size(px(chef_theme::shared::TEXT_SM))
-                .text_color(rgba(chef_ui::button::pack(hint_color)))
-                .child(
-                    idle_message
-                        .unwrap_or_else(|| range_hint("settings.idle.hint", IDLE_MIN, IDLE_MAX)),
-                ),
-        )
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(idle_field)
+                .child(hint_line(idle_message.unwrap_or_else(|| {
+                    range_hint("settings.idle.hint", IDLE_MIN, IDLE_MAX)
+                }))),
+        );
+    let dialog = dialog
+        .child(form_rows)
         .child(about_section(
             core_text,
             migration_note,

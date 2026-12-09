@@ -14,18 +14,15 @@
 //! bỏ nó khỏi cây khi đóng.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use chef_theme::{dark, light, shared};
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, BoxShadow, ElementId, FocusHandle, FontWeight,
-    IntoElement, KeyBinding, RenderOnce, SharedString, Window, actions, div, point, prelude::*, px,
-    relative, rgba, svg,
+    AnyElement, App, BoxShadow, ElementId, FocusHandle, FontWeight, IntoElement, KeyBinding,
+    RenderOnce, SharedString, Window, actions, div, point, prelude::*, px, relative, rgba, svg,
 };
 
 use crate::a11y::{self, Registered};
-use crate::button::{Button, FocusNext, FocusPrev, Variant, cubic_bezier, pack};
-use crate::motion;
+use crate::button::{Button, FocusNext, FocusPrev, Size as ButtonSize, Variant, pack};
 use crate::text_input::Cancel;
 
 actions!(chef_ui_dialog, [Dismiss]);
@@ -120,9 +117,6 @@ struct Colors {
     overlay: u32,
     text: u32,
     text_2: u32,
-    accent_soft: u32,
-    accent_text: u32,
-    danger_soft: u32,
     danger: u32,
 }
 
@@ -136,9 +130,6 @@ impl Colors {
                 overlay: pack(dark::C_OVERLAY),
                 text: pack(dark::C_TEXT),
                 text_2: pack(dark::C_TEXT_2),
-                accent_soft: pack(dark::C_ACCENT_SOFT),
-                accent_text: pack(dark::C_ACCENT_TEXT),
-                danger_soft: pack(dark::C_DANGER_SOFT),
                 danger: pack(dark::C_DANGER),
             }
         } else {
@@ -149,9 +140,6 @@ impl Colors {
                 overlay: pack(light::C_OVERLAY),
                 text: pack(light::C_TEXT),
                 text_2: pack(light::C_TEXT_2),
-                accent_soft: pack(light::C_ACCENT_SOFT),
-                accent_text: pack(light::C_ACCENT_TEXT),
-                danger_soft: pack(light::C_DANGER_SOFT),
                 danger: pack(light::C_DANGER),
             }
         }
@@ -326,7 +314,6 @@ impl RenderOnce for Dialog {
             return_focus_on_dismiss,
         } = self;
         let c = Colors::of(is_dark);
-        let reduced = motion::reduced();
 
         let mut order: Vec<FocusHandle> = close.iter().map(|(_, f, _)| f.clone()).collect();
         order.extend(tab_order);
@@ -358,29 +345,24 @@ impl RenderOnce for Dialog {
             .flex()
             .flex_row()
             .items_start()
-            .gap(px(shared::SPACE_5))
-            .pt(px(shared::SPACE_7))
-            .px(px(shared::SPACE_8))
-            .pb(px(shared::SPACE_4));
+            .gap(px(shared::SPACE_4))
+            .px(px(shared::SPACE_7))
+            .py(px(14.))
+            .border_b_1()
+            .border_color(rgba(c.divider));
         if let Some(icon_path) = icon {
-            let (icon_bg, icon_fg) = if icon_danger {
-                (c.danger_soft, c.danger)
-            } else {
-                (c.accent_soft, c.accent_text)
-            };
+            let icon_fg = if icon_danger { c.danger } else { c.text_2 };
             header = header.child(
                 div()
                     .flex_none()
-                    .size(px(36.0))
-                    .rounded(px(shared::RADIUS_LG))
-                    .bg(rgba(icon_bg))
+                    .mt(px(3.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(
                         svg()
                             .path(icon_path)
-                            .size(px(18.0))
+                            .size(px(16.0))
                             .text_color(rgba(icon_fg)),
                     ),
             );
@@ -408,14 +390,13 @@ impl RenderOnce for Dialog {
         if let Some((close_id, focus, label)) = close {
             let dismiss_close = dismiss.clone();
             header = header.child(
-                div().mt(px(-4.)).mr(px(-8.)).child(
-                    Button::new(close_id, focus)
-                        .variant(Variant::Ghost)
-                        .icon("icons/x.svg")
-                        .aria_label(label)
-                        .dark(is_dark)
-                        .on_click(move |_, window, cx| dismiss_close(window, cx)),
-                ),
+                Button::new(close_id, focus)
+                    .variant(Variant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .icon("icons/x.svg")
+                    .aria_label(label)
+                    .dark(is_dark)
+                    .on_click(move |_, window, cx| dismiss_close(window, cx)),
             );
         }
 
@@ -425,18 +406,16 @@ impl RenderOnce for Dialog {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .px(px(shared::SPACE_8))
-                .pt(px(shared::SPACE_4))
-                .pb(px(shared::SPACE_6))
+                .px(px(shared::SPACE_7))
+                .py(px(shared::SPACE_6))
                 .children(body)
                 .into_any_element()
         } else {
             div()
                 .flex_1()
                 .min_h_0()
-                .px(px(shared::SPACE_8))
-                .pt(px(shared::SPACE_6))
-                .pb(px(shared::SPACE_8))
+                .px(px(shared::SPACE_7))
+                .py(px(shared::SPACE_6))
                 .children(body)
                 .into_any_element()
         };
@@ -448,8 +427,8 @@ impl RenderOnce for Dialog {
             .items_center()
             .justify_end()
             .gap(px(shared::SPACE_4))
-            .px(px(shared::SPACE_8))
-            .py(px(shared::SPACE_6))
+            .px(px(shared::SPACE_7))
+            .py(px(shared::SPACE_5))
             .border_t_1()
             .border_color(rgba(c.divider));
         if has_leading {
@@ -462,7 +441,7 @@ impl RenderOnce for Dialog {
 
         let panel_id: ElementId = ElementId::Name(format!("{id}-panel").into());
         let mut panel = div()
-            .id(panel_id.clone())
+            .id(panel_id)
             .key_context(CONTEXT)
             .relative()
             .flex()
@@ -479,7 +458,7 @@ impl RenderOnce for Dialog {
             .bg(rgba(c.surface))
             .border_1()
             .border_color(rgba(c.border))
-            .rounded(px(shared::RADIUS_XL))
+            .rounded(px(shared::RADIUS_LG))
             .shadow(shadow_lg(is_dark))
             .on_action({
                 let dismiss = dismiss.clone();
@@ -509,28 +488,12 @@ impl RenderOnce for Dialog {
         }
         let panel = panel.child(header).child(body_el).child(footer_el);
 
-        let panel_el = if reduced {
-            panel.into_any_element()
-        } else {
-            let duration = Duration::from_millis(shared::DUR as u64);
-            panel
-                .with_animation(
-                    (panel_id, "enter"),
-                    Animation::new(duration).with_easing(cubic_bezier(0.2, 0.0, 0.0, 1.0)),
-                    |el, delta| {
-                        let (opacity, lift) = enter_frame(delta);
-                        el.opacity(opacity).top(px(lift))
-                    },
-                )
-                .into_any_element()
-        };
-
         let centered = div()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .child(panel_el)
+            .child(panel)
             .on_children_prepainted(move |bounds, _, _| {
                 if let Some(b) = bounds.first() {
                     a11y::set_bounds(&dialog_key, *b);
@@ -538,28 +501,15 @@ impl RenderOnce for Dialog {
             });
 
         let overlay_id: ElementId = ElementId::Name(format!("{id}-overlay").into());
-        let overlay = div()
-            .id(overlay_id.clone())
+        div()
+            .id(overlay_id)
             .absolute()
             .top(px(0.))
             .left(px(0.))
             .size_full()
             .bg(rgba(c.overlay))
             .occlude()
-            .child(centered);
-
-        if reduced {
-            overlay.into_any_element()
-        } else {
-            let duration = Duration::from_millis(shared::DUR as u64);
-            overlay
-                .with_animation(
-                    (overlay_id, "enter"),
-                    Animation::new(duration).with_easing(cubic_bezier(0.2, 0.0, 0.0, 1.0)),
-                    |el, delta| el.opacity(delta),
-                )
-                .into_any_element()
-        }
+            .child(centered)
     }
 }
 

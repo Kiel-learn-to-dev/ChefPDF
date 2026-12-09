@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.20 E2E: sign dialog placing the signature below an anchor text (sign.findAnchors, sign.placeFromAnchor,
@@ -195,6 +195,12 @@ open(sys.argv[1], 'wb').write(data)
         return ($null -ne $s.view -and [int]$s.view.pageCount -eq 1)
     } 'initial 1-page sample.pdf loaded'
 
+    function PickSelect([string]$Id, [int]$Idx) {
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
     Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
     $run = Ctrl (State) 'sign-dialog-run'
     Expect 'R6.20 sign button is disabled until a certificate file is chosen' ($null -ne $run -and $run.disabled) 'run enabled without a file'
@@ -207,7 +213,7 @@ open(sys.argv[1], 'wb').write(data)
     Start-Sleep -Milliseconds 400
     Send 'char Duyet hop dong' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match 'Duyet hop dong') } 'reason typed' 20
-    ClickControl 'NamedInteger("sign-placement", 2)'
+    PickSelect 'sign-placement' 2
     ClickControl 'sign-anchor'
     Start-Sleep -Milliseconds 400
     Send 'char signer' | Out-Null

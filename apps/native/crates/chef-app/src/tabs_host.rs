@@ -20,7 +20,8 @@ use chef_ui::text_input::{TextInput, TextInputEvent};
 use chef_viewer::split::{SplitReconcile, SplitState};
 use gpui::{
     AnyWindowHandle, App, Context, Entity, ExternalPaths, FocusHandle, Focusable, KeyBinding,
-    Render, SharedString, Subscription, Window, actions, div, prelude::*, px, rgb,
+    Render, SharedString, Subscription, Window, WindowControlArea, actions, div, prelude::*, px,
+    rgb, svg,
 };
 
 use crate::close::{CloseTabStatus, UnsavedClosePrompt, WindowCloseStep, next_window_close_step};
@@ -674,6 +675,31 @@ impl DocumentHost {
             cx.notify();
             window.refresh();
         }
+    }
+
+    pub(crate) fn launch_start_task(
+        &mut self,
+        tile_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if tile_id == "start-open" {
+            self.open_dialog(window, cx);
+            return;
+        }
+        if self.tabs.active_id().is_none() {
+            self.open_dialog(window, cx);
+        }
+        let Some(id) = self.tabs.active_id() else {
+            return;
+        };
+        let Some(viewer) = self.viewers.get(&id).cloned() else {
+            return;
+        };
+        let tile = tile_id.to_string();
+        window.defer(cx, move |window, cx| {
+            viewer.update(cx, |viewer, cx| viewer.open_start_tool(&tile, window, cx));
+        });
     }
 
     pub(crate) fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1723,12 +1749,25 @@ impl Render for DocumentHost {
             );
         }
         let dark = crate::theme::is_dark(mode);
-        let (strip_bg, active_tab_bg, tab_text, tab_text_2) = if dark {
+        let (
+            strip_bg,
+            active_tab_bg,
+            tab_text,
+            tab_text_2,
+            tab_border,
+            brand_color,
+            on_accent,
+            hover_bg,
+        ) = if dark {
             (
                 crate::theme::hex(chef_theme::dark::C_SURFACE_SUNKEN),
                 crate::theme::hex(chef_theme::dark::C_SURFACE),
                 crate::theme::hex(chef_theme::dark::C_TEXT),
                 crate::theme::hex(chef_theme::dark::C_TEXT_2),
+                crate::theme::hex(chef_theme::dark::C_BORDER),
+                crate::theme::hex(chef_theme::dark::C_BRAND),
+                crate::theme::hex(chef_theme::dark::C_TEXT_ON_ACCENT),
+                crate::theme::rgba_hex(chef_theme::dark::C_HOVER),
             )
         } else {
             (
@@ -1736,6 +1775,10 @@ impl Render for DocumentHost {
                 crate::theme::hex(chef_theme::light::C_SURFACE),
                 crate::theme::hex(chef_theme::light::C_TEXT),
                 crate::theme::hex(chef_theme::light::C_TEXT_2),
+                crate::theme::hex(chef_theme::light::C_BORDER),
+                crate::theme::hex(chef_theme::light::C_BRAND),
+                crate::theme::hex(chef_theme::light::C_TEXT_ON_ACCENT),
+                crate::theme::rgba_hex(chef_theme::light::C_HOVER),
             )
         };
         let mut strip = div()
@@ -1744,10 +1787,31 @@ impl Render for DocumentHost {
             .flex_row()
             .items_center()
             .gap(px(4.0))
-            .h(px(40.0))
-            .px(px(8.0))
+            .h(px(chef_theme::shared::TABSBAR_H))
+            .pl(px(12.0))
+            .pr(px(0.0))
+            .border_b_1()
+            .border_color(rgb(tab_border))
             .text_color(rgb(tab_text_2))
-            .bg(rgb(strip_bg));
+            .bg(rgb(strip_bg))
+            .child(
+                div()
+                    .w(px(20.0))
+                    .h(px(20.0))
+                    .mr(px(4.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.0))
+                    .bg(rgb(brand_color))
+                    .child(
+                        svg()
+                            .path("icons/file-text.svg")
+                            .size(px(12.0))
+                            .text_color(rgb(on_accent)),
+                    ),
+            );
         for tab in self.tabs.tabs() {
             let id = tab.id();
             let selected = Some(id) == self.tabs.active_id();
@@ -1776,21 +1840,34 @@ impl Render for DocumentHost {
                     .child(
                         div()
                             .id(tab_control_id)
+                            .h(px(28.0))
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(4.0))
-                            .px(px(8.0))
-                            .py(px(4.0))
+                            .gap(px(6.0))
+                            .px(px(10.0))
+                            .rounded(px(6.0))
+                            .text_size(px(chef_theme::shared::TEXT_SM))
                             .cursor_pointer()
+                            .when(selected, |d| d.border_1().border_color(rgb(tab_border)))
                             .text_color(rgb(if selected { tab_text } else { tab_text_2 }))
                             .bg(rgb(if selected { active_tab_bg } else { 0 }))
                             .child(title)
                             .child(
                                 div()
                                     .id(format!("doc-tab-close-{}", id.get()))
-                                    .px(px(4.0))
-                                    .child("×")
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .rounded(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        svg()
+                                            .path("icons/x.svg")
+                                            .size(px(12.0))
+                                            .text_color(rgb(tab_text_2)),
+                                    )
                                     .on_click(close),
                             )
                             .on_click(activate),
@@ -1805,10 +1882,19 @@ impl Render for DocumentHost {
         strip = strip.child(
             div()
                 .id("document-tab-new")
-                .px(px(10.0))
-                .py(px(4.0))
+                .w(px(28.0))
+                .h(px(28.0))
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .justify_center()
                 .cursor_pointer()
-                .child("＋")
+                .child(
+                    svg()
+                        .path("icons/plus.svg")
+                        .size(px(15.0))
+                        .text_color(rgb(tab_text_2)),
+                )
                 .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
         );
         if let Some(message) = &self.close_message {
@@ -1833,7 +1919,7 @@ impl Render for DocumentHost {
         let split_host = cx.entity();
         let split_toggle = Button::new("split-toggle", cx.focus_handle())
             .icon("icons/columns-2.svg")
-            .label(chef_ui::i18n::t("viewer.split"))
+            .aria_label(chef_ui::i18n::t("viewer.split"))
             .size(ButtonSize::Sm)
             .variant(if self.split.is_open() {
                 Variant::Secondary
@@ -1856,9 +1942,76 @@ impl Render for DocumentHost {
             }),
         );
         strip = strip
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .window_control_area(WindowControlArea::Drag),
+            )
             .child(split_toggle)
-            .child(jobs_toggle);
+            .child(jobs_toggle)
+            .child(
+                div()
+                    .w(px(1.0))
+                    .h(px(16.0))
+                    .mx(px(4.0))
+                    .flex_none()
+                    .bg(rgb(tab_border)),
+            )
+            .child(
+                div()
+                    .id("win-min")
+                    .w(px(40.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(gpui::rgba(hover_bg)))
+                    .window_control_area(WindowControlArea::Min)
+                    .child(
+                        svg()
+                            .path("icons/minus.svg")
+                            .size(px(14.0))
+                            .text_color(rgb(tab_text_2)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("win-max")
+                    .w(px(40.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(gpui::rgba(hover_bg)))
+                    .window_control_area(WindowControlArea::Max)
+                    .child(
+                        svg()
+                            .path("icons/square.svg")
+                            .size(px(12.0))
+                            .text_color(rgb(tab_text_2)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("win-close")
+                    .w(px(40.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(brand_color)).text_color(rgb(on_accent)))
+                    .window_control_area(WindowControlArea::Close)
+                    .child(
+                        svg()
+                            .path("icons/x.svg")
+                            .size(px(14.0))
+                            .text_color(rgb(tab_text_2)),
+                    ),
+            );
         let has_active = active.is_some();
         if !has_active && window.focused(cx).is_none() {
             window.focus(&self.focus, cx);

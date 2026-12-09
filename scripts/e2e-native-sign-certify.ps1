@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.22 E2E: sign dialog with certify = lock every change (DocMDP P=1) through the real chef-core.
@@ -193,6 +193,17 @@ open(sys.argv[1], 'wb').write(data)
         return ($null -ne $s.view -and [int]$s.view.pageCount -eq 1)
     } 'initial 1-page sample.pdf loaded'
 
+    function PickSelect([string]$Id, [int]$Idx) {
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
     Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
     $run = Ctrl (State) 'sign-dialog-run'
     Expect 'R6.22 sign button is disabled until a certificate file is chosen' ($null -ne $run -and $run.disabled) 'run enabled without a file'
@@ -205,7 +216,7 @@ open(sys.argv[1], 'wb').write(data)
     Start-Sleep -Milliseconds 400
     Send 'char Duyet hop dong' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match 'Duyet hop dong') } 'reason typed' 20
-    ClickControl 'NamedInteger("sign-certify", 1)'
+    PickSelect 'sign-certify' 1
     Send "screenshot $(Join-Path $env:TEMP 'chef-sign-dialog.bmp')" | Out-Null
     ClickControl 'sign-dialog-run'
     WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'signature applied as a revision' 90

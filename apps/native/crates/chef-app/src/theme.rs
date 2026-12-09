@@ -33,21 +33,22 @@ pub fn effective_mode(setting: crate::settings::Theme) -> Mode {
     }
 }
 
-/// Theme tối đang được chọn? Với System, hỏi hệ điều hành.
+/// Theme tối/xám đang được chọn? Mặc định (System) luôn dùng Sáng (không theo dark mode hệ điều hành).
 pub fn is_dark(mode: Mode) -> bool {
     match mode {
-        Mode::Light => false,
+        Mode::Light | Mode::System => false,
         Mode::Dark => true,
-        Mode::System => system_uses_dark(),
     }
 }
 
 /// `AppsUseLightTheme` = 0 nghĩa là Windows đang dùng chế độ tối cho ứng dụng.
+#[allow(dead_code)]
 #[cfg(not(windows))]
 pub fn system_uses_dark() -> bool {
     false
 }
 
+#[allow(dead_code)]
 #[cfg(windows)]
 pub fn system_uses_dark() -> bool {
     use std::ffi::c_void;

@@ -30,7 +30,7 @@ use crate::task_dialog::display_basename;
 use crate::text_input::{TextInput, TextInputEvent};
 
 /// Quá số này thì dùng ô chọn thả xuống thay vì nhóm nút radio.
-const RADIO_MAX_OPTIONS: usize = 4;
+const RADIO_MAX_OPTIONS: usize = 2;
 /// Số trang tối đa một khoảng trang được mở rộng ra (chặn "1-999999999").
 const PAGE_RANGE_MAX: i64 = 100_000;
 
@@ -426,6 +426,17 @@ fn is_secret_field(name: &str) -> bool {
 fn value_text(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64()
+                && f.is_finite()
+                && f.fract() == 0.0
+                && f >= (i64::MIN as f64)
+                && f <= (i64::MAX as f64)
+            {
+                return (f as i64).to_string();
+            }
+            n.to_string()
+        }
         other => other.to_string(),
     }
 }
@@ -1085,7 +1096,6 @@ impl SchemaForm {
             };
             Select::new(id, label.to_string(), options)
                 .selected(shown)
-                .width(240.0)
                 .dark(self.dark)
                 .on_change(move |index, _, cx| {
                     let picked = if optional {
@@ -1101,7 +1111,7 @@ impl SchemaForm {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(shared::SPACE_3))
+                .gap(px(shared::SPACE_2))
                 .child(heading)
                 .child(body)
                 .into_any_element(),
@@ -1185,7 +1195,7 @@ impl SchemaForm {
         div()
             .flex()
             .flex_col()
-            .gap(px(shared::SPACE_3))
+            .gap(px(shared::SPACE_2))
             .child(
                 div()
                     .text_size(px(shared::TEXT_SM))
@@ -1246,7 +1256,7 @@ impl Colors {
 impl Render for SchemaForm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fields = self.schema.fields.clone();
-        let mut column = div().flex().flex_col().gap(px(shared::SPACE_6));
+        let mut column = div().flex().flex_col().gap(px(shared::SPACE_5));
         column = match self.width {
             Some(w) => column.w(px(w)),
             None => column.w_full(),

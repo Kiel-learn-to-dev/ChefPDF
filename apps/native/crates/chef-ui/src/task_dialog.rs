@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use crate::a11y::{self, Registered};
-use crate::button::{Button, Size as ButtonSize, Variant, pack, ring};
+use crate::button::{Button, Size as ButtonSize, Variant, pack};
 use crate::choice::{RadioGroup, RadioItem, tab_stop_index};
 use crate::dialog::{Dialog, Width};
 use crate::jobs_panel::render_progress_bar_raw;
@@ -294,7 +294,6 @@ impl TaskAdvanced {
 }
 
 struct TaskColors {
-    surface: u32,
     surface_sunken: u32,
     hover: u32,
     border: u32,
@@ -311,14 +310,12 @@ struct TaskColors {
     warning_soft: u32,
     danger: u32,
     danger_soft: u32,
-    focus: u32,
 }
 
 impl TaskColors {
     fn of(is_dark: bool) -> Self {
         if is_dark {
             Self {
-                surface: pack(dark::C_SURFACE),
                 surface_sunken: pack(dark::C_SURFACE_SUNKEN),
                 hover: pack(dark::C_HOVER),
                 border: pack(dark::C_BORDER),
@@ -335,11 +332,9 @@ impl TaskColors {
                 warning_soft: pack(dark::C_WARNING_SOFT),
                 danger: pack(dark::C_DANGER),
                 danger_soft: pack(dark::C_DANGER_SOFT),
-                focus: pack(dark::C_FOCUS),
             }
         } else {
             Self {
-                surface: pack(light::C_SURFACE),
                 surface_sunken: pack(light::C_SURFACE_SUNKEN),
                 hover: pack(light::C_HOVER),
                 border: pack(light::C_BORDER),
@@ -356,7 +351,6 @@ impl TaskColors {
                 warning_soft: pack(light::C_WARNING_SOFT),
                 danger: pack(light::C_DANGER),
                 danger_soft: pack(light::C_DANGER_SOFT),
-                focus: pack(light::C_FOCUS),
             }
         }
     }
@@ -1028,7 +1022,7 @@ impl RenderOnce for TaskDialog {
             ));
         }
 
-        if show_save_workflow_step {
+        if show_save_workflow_step && (workflow_step_enabled || on_save_workflow_step.is_some()) {
             let mut save_btn = Button::new(format!("{id}-save-step"), save_step_focus)
                 .variant(Variant::Ghost)
                 .icon("icons/workflow.svg")
@@ -1050,7 +1044,7 @@ impl RenderOnce for TaskDialog {
             dialog = dialog.action(stop_btn);
         } else {
             let mut cancel_btn = Button::new(format!("{id}-cancel"), cancel_or_stop_focus)
-                .variant(Variant::Secondary)
+                .variant(Variant::Ghost)
                 .label(i18n::t("common.cancel"))
                 .disabled(running)
                 .dark(is_dark);
@@ -1100,7 +1094,7 @@ fn render_preset_field(
     div()
         .flex()
         .flex_col()
-        .gap(px(shared::SPACE_3))
+        .gap(px(shared::SPACE_2))
         .child(
             div()
                 .text_size(px(shared::TEXT_SM))
@@ -1194,7 +1188,6 @@ fn render_files_section(
 
     let mut add_btn = Button::new(format!("{id}-add-files"), add_files_focus.clone())
         .variant(Variant::Secondary)
-        .size(ButtonSize::Sm)
         .icon("icons/file-plus.svg")
         .label(i18n::t("task.addFiles"))
         .dark(is_dark);
@@ -1249,7 +1242,9 @@ fn render_advanced_section(
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgba(text_2))
         .hover(move |s| s.text_color(rgba(text_color)))
-        .focus_visible(|s| s.shadow(vec![ring(c.surface, 2.0), ring(c.focus, 4.0)]))
+        .border_1()
+        .border_color(rgba(0))
+        .focus_visible(|s| s.border_color(rgba(c.accent)))
         .child(
             svg()
                 .path(icon_path)

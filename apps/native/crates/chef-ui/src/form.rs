@@ -12,7 +12,6 @@ use gpui::{
 };
 
 use crate::a11y::{self, Registered};
-use crate::button::ring;
 use crate::text_input::TextInput;
 
 /// Trạng thái checkbox, như `checked` của Radix: không xác định (`Mixed`) cũng là một trạng thái.
@@ -51,7 +50,6 @@ struct Tokens {
     text: Rgba,
     text_2: Rgba,
     accent: Rgba,
-    focus: Rgba,
     white: Rgba,
 }
 
@@ -65,7 +63,6 @@ impl Tokens {
                 text: dark::C_TEXT,
                 text_2: dark::C_TEXT_2,
                 accent: dark::C_ACCENT,
-                focus: dark::C_FOCUS,
                 white: [255, 255, 255, 255],
             }
         } else {
@@ -76,7 +73,6 @@ impl Tokens {
                 text: light::C_TEXT,
                 text_2: light::C_TEXT_2,
                 accent: light::C_ACCENT,
-                focus: light::C_FOCUS,
                 white: [255, 255, 255, 255],
             }
         }
@@ -156,13 +152,12 @@ impl RenderOnce for TextField {
             .flex()
             .items_center()
             .w_full()
-            .h(px(32.))
-            .px(px(4.))
+            .h(px(shared::CONTROL_H))
+            .px(px(2.))
             .rounded(px(shared::RADIUS_MD))
             .border_1()
             .border_color(rgba(pack(border)))
             .bg(rgba(pack(t.surface)))
-            .when(focused, |c| c.shadow(vec![ring(pack(t.focus), 3.0)]))
             .when(!focused, |c| {
                 c.hover(|s| s.border_color(rgba(pack(t.border_hover))))
             })
@@ -179,7 +174,7 @@ impl RenderOnce for TextField {
         div()
             .flex()
             .flex_col()
-            .gap(px(shared::SPACE_3))
+            .gap(px(shared::SPACE_2))
             .w_full()
             .children(label)
             .child(control)
@@ -300,7 +295,10 @@ impl RenderOnce for Checkbox {
             .gap(px(shared::SPACE_4))
             .text_size(px(shared::TEXT_MD))
             .text_color(rgba(pack(t.text)))
-            .focus_visible(|s| s.shadow(vec![ring(pack(t.surface), 2.0), ring(pack(t.focus), 4.0)]))
+            .rounded(px(shared::RADIUS_SM))
+            .border_1()
+            .border_color(rgba(0))
+            .focus_visible(|s| s.border_color(rgba(pack(t.accent))))
             .child(hitbox)
             .child(self.label);
         if self.disabled {
@@ -417,7 +415,10 @@ impl RenderOnce for Switch {
             .gap(px(shared::SPACE_4))
             .text_size(px(shared::TEXT_MD))
             .text_color(rgba(pack(t.text)))
-            .focus_visible(|s| s.shadow(vec![ring(pack(t.surface), 2.0), ring(pack(t.focus), 4.0)]))
+            .rounded(px(shared::RADIUS_SM))
+            .border_1()
+            .border_color(rgba(0))
+            .focus_visible(|s| s.border_color(rgba(pack(t.accent))))
             .child(track)
             .child(self.label);
         if self.disabled {

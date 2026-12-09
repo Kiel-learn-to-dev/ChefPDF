@@ -16,7 +16,7 @@ use gpui::{
 };
 
 use crate::a11y::{self, Registered};
-use crate::button::{pack, ring};
+use crate::button::pack;
 use crate::menu::{Menu, MenuEntry};
 
 /// Trạng thái giữ qua các lần vẽ: đang mở hay không, và tiêu điểm của nút và các mục.
@@ -27,6 +27,8 @@ struct SelectState {
     items: Vec<gpui::FocusHandle>,
     /// Vùng của danh sách sau bố cục. Bấm trong vùng này không tính là bấm ngoài.
     list_bounds: Option<gpui::Bounds<gpui::Pixels>>,
+    /// Chiều rộng thực tế của nút khi không đặt `.width(...)` cố định.
+    trigger_width: Option<f32>,
 }
 
 type IndexFn = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -60,7 +62,7 @@ pub struct Select {
     name: SharedString,
     options: Vec<SharedString>,
     selected: usize,
-    width: f32,
+    width: Option<f32>,
     dark: bool,
     on_change: Option<IndexFn>,
 }
@@ -77,7 +79,7 @@ impl Select {
             name: name.into(),
             options,
             selected: 0,
-            width: 200.0,
+            width: None,
             dark: false,
             on_change: None,
         }
@@ -89,7 +91,7 @@ impl Select {
     }
 
     pub fn width(mut self, width: f32) -> Self {
-        self.width = width;
+        self.width = Some(width);
         self
     }
 
@@ -107,35 +109,35 @@ impl Select {
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let is_dark = self.dark;
-        let (surface, border, border_strong, text, text_2, focus) = if is_dark {
+        let (surface, border_strong, border_hover, text, text_2, accent) = if is_dark {
             (
                 pack(dark::C_SURFACE),
-                pack(dark::C_BORDER),
                 pack(dark::C_BORDER_STRONG),
+                pack(dark::C_TEXT_3),
                 pack(dark::C_TEXT),
                 pack(dark::C_TEXT_2),
-                pack(dark::C_FOCUS),
+                pack(dark::C_ACCENT),
             )
         } else {
             (
                 pack(light::C_SURFACE),
-                pack(light::C_BORDER),
                 pack(light::C_BORDER_STRONG),
+                pack(light::C_TEXT_3),
                 pack(light::C_TEXT),
                 pack(light::C_TEXT_2),
-                pack(light::C_FOCUS),
+                pack(light::C_ACCENT),
             )
         };
         let n = self.options.len();
         let selected = self.selected.min(n.saturating_sub(1));
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| SelectState::default());
         // Tạo đủ tiêu điểm cho nút và các mục. Tiêu điểm được giữ lại qua các lần vẽ.
-        let (trigger, items, open) = state.update(cx, |s, cx| {
+        let (trigger, items, open, trigger_width) = state.update(cx, |s, cx| {
             let trigger = s.trigger.get_or_insert_with(|| cx.focus_handle()).clone();
             while s.items.len() < n {
                 s.items.push(cx.focus_handle());
             }
-            (trigger, s.items[..n].to_vec(), s.open)
+            (trigger, s.items[..n].to_vec(), s.open, s.trigger_width)
         });
         let label = self.options.get(selected).cloned().unwrap_or_default();
         a11y::register(Registered {
@@ -159,19 +161,20 @@ impl RenderOnce for Select {
             .items_center()
             .justify_between()
             .gap(px(shared::SPACE_4))
-            .w(px(self.width))
+            .when_some(self.width, |el, w| el.w(px(w)))
+            .when(self.width.is_none(), |el| el.w_full())
             .h(px(shared::CONTROL_H))
-            .px(px(shared::SPACE_5))
+            .px(px(10.))
             .rounded(px(shared::RADIUS_MD))
             .border_1()
-            .border_color(rgba(border))
+            .border_color(rgba(border_strong))
             .bg(rgba(surface))
             .text_size(px(shared::TEXT_MD))
             .text_color(rgba(text))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(FontWeight::NORMAL)
             .cursor_pointer()
-            .focus_visible(|s| s.shadow(vec![ring(surface, 2.0), ring(focus, 4.0)]))
-            .hover(move |s| s.border_color(rgba(border_strong)))
+            .focus_visible(|s| s.border_color(rgba(accent)))
+            .hover(move |s| s.border_color(rgba(border_hover)))
             .child(
                 div()
                     .min_w_0()
@@ -205,14 +208,25 @@ impl RenderOnce for Select {
 
         // Đo vị trí nút (con đầu tiên) để E2E bấm đúng chỗ (D81).
         let trigger_key = a11y::element_id_text(&self.id);
+        let state_for_width = state.clone();
         let mut wrapper = div()
             .relative()
-            .flex_none()
-            .w(px(self.width))
+            .when_some(self.width, |el, w| el.flex_none().w(px(w)))
+            .when(self.width.is_none(), |el| el.w_full())
             .child(trigger_el)
-            .on_children_prepainted(move |bounds, _, _| {
+            .on_children_prepainted(move |bounds, _, cx| {
                 if let Some(b) = bounds.first() {
                     a11y::set_bounds(&trigger_key, *b);
+                    let measured = b.size.width.as_f32();
+                    if measured > 0.0 {
+                        state_for_width.update(cx, |s, _| {
+                            if s.trigger_width
+                                .is_none_or(|prev| (prev - measured).abs() > 0.5)
+                            {
+                                s.trigger_width = Some(measured);
+                            }
+                        });
+                    }
                 }
             })
             // Bấm ra ngoài cả nút và danh sách thì đóng. Bấm nút không tính là ngoài.
@@ -266,7 +280,7 @@ impl RenderOnce for Select {
                 entries,
             )
             .at(0.0, shared::CONTROL_H + 4.0)
-            .width(self.width)
+            .width(self.width.or(trigger_width).unwrap_or(240.0))
             .dark(is_dark)
             .dismiss_on_outside(false)
             .on_select({

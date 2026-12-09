@@ -381,6 +381,42 @@ def test_logo_sits_in_the_right_column_and_the_text_stays_left(tmp_path: Path) -
     assert max(red_xs) > w * 0.9, (max(red_xs), w)
 
 
+def test_image_ratio_changes_column_width_and_keeps_aspect_ratio(tmp_path: Path) -> None:
+    """R6.15 criterion 2: imageRatio scales the image column while keeping the 2:1 aspect ratio."""
+    img_path = tmp_path / "rect.png"
+    Image.new("RGB", (200, 100), (220, 0, 0)).save(img_path)
+    raw_bytes = img_path.read_bytes()
+
+    def red_dims(ratio: float) -> tuple[int, int]:
+        template = SignatureTemplate(
+            layout="image-left",
+            image={"path": str(img_path), "fit": "contain"},  # type: ignore[arg-type]
+            image_ratio=ratio,
+            border=None,
+            padding=0,
+        )
+        rendered = render_signature_appearance(template, _data(), 300, 100, image=raw_bytes)
+        page = _page_image(rendered.pdf, scale=2.0)
+        w, h = page.size
+        raw = page.tobytes()
+        coords = [
+            (i % w, i // w)
+            for i in range(w * h)
+            if raw[3 * i] > 180 and raw[3 * i + 1] < 80 and raw[3 * i + 2] < 80
+        ]
+        assert coords, f"image not drawn for ratio={ratio}"
+        xs = [c[0] for c in coords]
+        ys = [c[1] for c in coords]
+        return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+
+    w_small, h_small = red_dims(0.25)
+    w_large, h_large = red_dims(0.60)
+    assert w_large > w_small * 2.0, (w_small, w_large)
+    assert h_large > h_small * 2.0, (h_small, h_large)
+    assert 1.85 <= (w_small / h_small) <= 2.15, (w_small, h_small)
+    assert 1.85 <= (w_large / h_large) <= 2.15, (w_large, h_large)
+
+
 # -- template validation (the UI builds templates from this shape) ------------------------
 
 

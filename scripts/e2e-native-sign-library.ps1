@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.07 E2E: hand-written sign dialog opened from the command palette, signs with a generated .pfx
@@ -244,6 +244,19 @@ open(sys.argv[1], 'wb').write(data)
         }
         throw "could not scroll '$Id' into view"
     }
+    function ClickAt([string]$Id) { ScrollTo $Id; ClickControl $Id }
+    function PickSelect([string]$Id, [int]$Idx) {
+        ScrollTo $Id
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
     function Prepare-SignDialog() {
         Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
         ClickControl 'sign-pick'
@@ -251,23 +264,24 @@ open(sys.argv[1], 'wb').write(data)
         Start-Sleep -Milliseconds 400
         Send 'char pw123' | Out-Null
         WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
-        ClickControl 'NamedInteger("sign-placement", 1)'
-        WaitFor { $null -ne (Ctrl (State) 'NamedInteger("sign-image", 1)') } 'image layout choices appear' 20
-        ClickControl 'NamedInteger("sign-image", 1)'
+        PickSelect 'sign-placement' 1
+        WaitFor { $null -ne (Ctrl (State) 'sign-image') } 'image layout choices appear' 20
+        PickSelect 'sign-image' 1
         WaitFor { $null -ne (Ctrl (State) 'sign-image-lib') } 'library button appears' 20
     }
     function Pick-FromLibrary() {
-        ClickControl 'sign-image-lib'
+        ClickAt 'sign-image-lib'
         WaitFor { $null -ne (Ctrl (State) 'sign-lib-password') } 'library asks for the password' 20
-        ScrollTo 'sign-lib-unlock'
+        ScrollTo 'sign-lib-password'
         Type-Into 'sign-lib-password' 'sai-mat-khau'
-        ClickControl 'sign-lib-unlock'
+        ClickAt 'sign-lib-unlock'
         Start-Sleep -Seconds 2
         Expect 'R6.07 a wrong library password lists nothing' ($null -eq (Ctrl (State) 'NamedInteger("sign-lib-row", 0)')) 'rows visible after a wrong password'
+        ScrollTo 'sign-lib-password'
         Type-Into 'sign-lib-password' 'matkhau123'
-        ClickControl 'sign-lib-unlock'
+        ClickAt 'sign-lib-unlock'
         WaitFor { $null -ne (Ctrl (State) 'NamedInteger("sign-lib-row", 0)') } 'library rows appear after the right password' 30
-        ClickControl 'NamedInteger("sign-lib-row", 0)'
+        ClickAt 'NamedInteger("sign-lib-row", 0)'
         WaitFor { (PickedFiles).Count -eq 1 } 'decrypted image written for the signing job' 20
     }
 
@@ -279,8 +293,8 @@ open(sys.argv[1], 'wb').write(data)
 
     Prepare-SignDialog
     Pick-FromLibrary
-    ClickControl 'NamedInteger("sign-date", 2)'
-    ClickControl 'sign-tz'
+    PickSelect 'sign-date' 2
+    ClickAt 'sign-tz'
     Start-Sleep -Milliseconds 300
     ClickControl 'sign-dialog-run'
     WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'signature applied as a revision' 90
@@ -288,7 +302,8 @@ open(sys.argv[1], 'wb').write(data)
     $probe = @'
 import sys, pikepdf
 d = pikepdf.open(sys.argv[1])
-sig = [x for x in d.Root.AcroForm.Fields if x.get("/FT") == "/Sig"]
+acro = d.Root.get("/AcroForm")
+sig = [x for x in acro.Fields if x.get("/FT") == "/Sig"] if acro and "/Fields" in acro else []
 def has_image(res, depth=0):
     if res is None or depth > 4: return False
     xo = res.get("/XObject")

@@ -7,7 +7,7 @@
 //!
 //! Màu và kích thước tính bằng hàm thuần ([`paint`], [`geometry`]) để kiểm thử không cần cửa sổ.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chef_theme::{Rgba, dark, light, shared};
 use gpui::{
@@ -137,7 +137,7 @@ pub fn geometry(size: Size) -> Geometry {
             padding_x: shared::SPACE_5,
             radius: shared::RADIUS_SM,
             text: shared::TEXT_SM,
-            icon: 14.0,
+            icon: 15.0,
         },
         Size::Md => Geometry {
             height: shared::CONTROL_H,
@@ -296,18 +296,12 @@ pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 {
     }
 }
 
-/// Trạng thái con trỏ của một nút, giữ qua các lần vẽ theo `id`. `changed_at` là lúc đích đổi
-/// lần cuối; màu đi từ `from` tới đích trong `--dur-fast`.
-///
-/// Không dùng `with_animation` để chuyển màu: khóa của animation phải đổi mỗi lần đổi đích, mà đổi
-/// khóa đổi id của phần tử, làm GPUI mất trạng thái nhấn và không phát `on_click` (lỗi tìm ra ở
-/// e2e-native-dialog). Màu được nội suy thủ công và phần tử giữ nguyên qua các lần vẽ.
+/// Trạng thái con trỏ của một nút, giữ qua các lần vẽ theo `id`.
+/// Không chạy animation nhiều khung hình để tránh vẽ lại liên tục và giảm tải RAM/GPU.
 #[derive(Default)]
 pub struct Feedback {
     hovered: bool,
     pressed: bool,
-    from: Visual,
-    changed_at: Option<Instant>,
 }
 
 /// Tiến độ đã làm mượt (0 đến 1) của chuyển màu sau `elapsed`, theo `--dur-fast` và `--ease`.
@@ -434,26 +428,12 @@ impl RenderOnce for Button {
         let focused = self.focus.is_focused(window);
         // Nút vô hiệu không nhận Tab. Nút còn lại là điểm dừng của Tab.
         let focus = self.focus.tab_stop(!is_disabled);
-        let ring = focus_ring(&paint);
         let feedback = window.use_keyed_state(self.id.clone(), cx, |_, _| Feedback::default());
-        let (hovered, pressed, from, changed_at) = {
+        let (hovered, pressed) = {
             let state = feedback.read(cx);
-            (state.hovered, state.pressed, state.from, state.changed_at)
+            (state.hovered, state.pressed)
         };
-        let target = visual(&paint, hovered && !is_disabled, pressed && !is_disabled);
-        // Chưa từng đổi đích (changed_at là None) thì vẽ luôn màu đích, không chuyển.
-        let fade = changed_at.map(|at| fade_progress(Instant::now().saturating_duration_since(at)));
-        let shown = match fade {
-            Some(p) if p < 1.0 => {
-                window.request_animation_frame();
-                Visual {
-                    bg: lerp_color(from.bg, target.bg, p),
-                    border: lerp_color(from.border, target.border, p),
-                    text: lerp_color(from.text, target.text, p),
-                }
-            }
-            _ => target,
-        };
+        let shown = visual(&paint, hovered && !is_disabled, pressed && !is_disabled);
         a11y::register(Registered {
             id: key.clone(),
             role: "button",
@@ -466,6 +446,7 @@ impl RenderOnce for Button {
             bounds: None,
         });
 
+        let icon_only = self.label.is_none() && (self.icon.is_some() || self.loading);
         let mut button = div()
             .id(self.id.clone())
             .track_focus(&focus)
@@ -475,7 +456,8 @@ impl RenderOnce for Button {
             .justify_center()
             .gap(px(shared::SPACE_3))
             .h(px(geo.height))
-            .px(px(geo.padding_x))
+            .when(icon_only, |d| d.w(px(geo.height)).px(px(0.)))
+            .when(!icon_only, |d| d.px(px(geo.padding_x)))
             .rounded(px(geo.radius))
             .border_1()
             .border_color(rgba(shown.border))
@@ -484,7 +466,7 @@ impl RenderOnce for Button {
             .text_size(px(geo.text))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
-            .focus_visible(|s| s.shadow(ring));
+            .focus_visible(|s| s.border_color(rgba(paint.focus)));
 
         if is_disabled {
             button = button.opacity(0.5);
@@ -499,12 +481,10 @@ impl RenderOnce for Button {
                         if f.hovered == *is_hovered {
                             return;
                         }
-                        f.from = visual(&paint, f.hovered, f.pressed);
                         f.hovered = *is_hovered;
                         if !*is_hovered {
                             f.pressed = false;
                         }
-                        f.changed_at = Some(Instant::now());
                     });
                     window.refresh();
                 })
@@ -513,9 +493,7 @@ impl RenderOnce for Button {
                         if f.pressed {
                             return;
                         }
-                        f.from = visual(&paint, f.hovered, f.pressed);
                         f.pressed = true;
-                        f.changed_at = Some(Instant::now());
                     });
                     window.refresh();
                 })
@@ -524,9 +502,7 @@ impl RenderOnce for Button {
                         if !f.pressed {
                             return;
                         }
-                        f.from = visual(&paint, f.hovered, f.pressed);
                         f.pressed = false;
-                        f.changed_at = Some(Instant::now());
                     });
                     window.refresh();
                 });
@@ -623,14 +599,15 @@ mod tests {
 
     #[test]
     fn sizes_match_the_css_scale() {
-        assert_eq!(geometry(Size::Sm).height, 26.0);
+        assert_eq!(geometry(Size::Sm).height, 28.0);
         assert_eq!(geometry(Size::Md).height, 32.0);
         assert_eq!(geometry(Size::Lg).height, 38.0);
         assert_eq!(geometry(Size::Sm).padding_x, 12.0);
         assert_eq!(geometry(Size::Md).padding_x, 16.0);
         assert_eq!(geometry(Size::Lg).padding_x, 20.0);
-        assert_eq!(geometry(Size::Sm).radius, 5.0);
-        assert_eq!(geometry(Size::Md).radius, 7.0);
+        assert_eq!(geometry(Size::Sm).radius, 6.0);
+        assert_eq!(geometry(Size::Md).radius, 6.0);
+        assert_eq!(geometry(Size::Sm).icon, 15.0);
     }
 
     #[test]

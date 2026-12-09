@@ -726,37 +726,32 @@ impl Render for WatermarkDialog {
         // Loại: chữ hoặc ảnh.
         let on_kind = entity.clone();
         main = main.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(label(t("overlay.wm.kind"), dark))
-                .child(
-                    chef_ui::choice::ToggleGroup::new(
-                        "ov-wm-kind",
-                        t("overlay.wm.kind"),
-                        vec![
-                            chef_ui::choice::ToggleItem::new(
-                                ("ov-wm-kind", 0u32),
-                                self.kind_focus[0].clone(),
-                                t("overlay.wm.kindText"),
-                            ),
-                            chef_ui::choice::ToggleItem::new(
-                                ("ov-wm-kind", 1u32),
-                                self.kind_focus[1].clone(),
-                                t("overlay.wm.kindImage"),
-                            ),
-                        ],
-                    )
-                    .selected(usize::from(self.image))
-                    .dark(dark)
-                    .on_change(move |index, _, cx| {
-                        on_kind.update(cx, |me, cx| {
-                            me.image = index == 1;
-                            cx.notify();
-                        });
-                    }),
-                ),
+            div().flex().flex_col().gap(px(6.)).child(
+                chef_ui::choice::ToggleGroup::new(
+                    "ov-wm-kind",
+                    t("overlay.wm.kind"),
+                    vec![
+                        chef_ui::choice::ToggleItem::new(
+                            ("ov-wm-kind", 0u32),
+                            self.kind_focus[0].clone(),
+                            t("overlay.wm.kindText"),
+                        ),
+                        chef_ui::choice::ToggleItem::new(
+                            ("ov-wm-kind", 1u32),
+                            self.kind_focus[1].clone(),
+                            t("overlay.wm.kindImage"),
+                        ),
+                    ],
+                )
+                .selected(usize::from(self.image))
+                .dark(dark)
+                .on_change(move |index, _, cx| {
+                    on_kind.update(cx, |me, cx| {
+                        me.image = index == 1;
+                        cx.notify();
+                    });
+                }),
+            ),
         );
 
         if self.image {
@@ -852,41 +847,36 @@ impl Render for WatermarkDialog {
         // Cách đặt.
         let on_mode = entity.clone();
         main = main.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(label(t("overlay.wm.layout"), dark))
-                .child(
-                    chef_ui::choice::ToggleGroup::new(
-                        "ov-wm-mode",
-                        t("overlay.wm.layout"),
-                        vec![
-                            chef_ui::choice::ToggleItem::new(
-                                ("ov-wm-mode", 0u32),
-                                self.mode_focus[0].clone(),
-                                t("overlay.wm.center"),
-                            ),
-                            chef_ui::choice::ToggleItem::new(
-                                ("ov-wm-mode", 1u32),
-                                self.mode_focus[1].clone(),
-                                t("overlay.wm.tiled"),
-                            ),
-                        ],
-                    )
-                    .selected(usize::from(self.mode == WatermarkMode::Tiled))
-                    .dark(dark)
-                    .on_change(move |index, _, cx| {
-                        on_mode.update(cx, |me, cx| {
-                            me.mode = if index == 1 {
-                                WatermarkMode::Tiled
-                            } else {
-                                WatermarkMode::Center
-                            };
-                            cx.notify();
-                        });
-                    }),
-                ),
+            div().flex().flex_col().gap(px(6.)).child(
+                chef_ui::choice::ToggleGroup::new(
+                    "ov-wm-mode",
+                    t("overlay.wm.layout"),
+                    vec![
+                        chef_ui::choice::ToggleItem::new(
+                            ("ov-wm-mode", 0u32),
+                            self.mode_focus[0].clone(),
+                            t("overlay.wm.center"),
+                        ),
+                        chef_ui::choice::ToggleItem::new(
+                            ("ov-wm-mode", 1u32),
+                            self.mode_focus[1].clone(),
+                            t("overlay.wm.tiled"),
+                        ),
+                    ],
+                )
+                .selected(usize::from(self.mode == WatermarkMode::Tiled))
+                .dark(dark)
+                .on_change(move |index, _, cx| {
+                    on_mode.update(cx, |me, cx| {
+                        me.mode = if index == 1 {
+                            WatermarkMode::Tiled
+                        } else {
+                            WatermarkMode::Center
+                        };
+                        cx.notify();
+                    });
+                }),
+            ),
         );
 
         // Trang áp dụng.

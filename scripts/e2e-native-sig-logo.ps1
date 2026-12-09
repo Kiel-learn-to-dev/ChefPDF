@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.16 E2E: a library logo and a coloured check mark in a signature template. Creates the encrypted
@@ -238,6 +238,18 @@ open(sys.argv[1], 'wb').write(data)
         throw "could not scroll '$Id' into view"
     }
     function ClickAt([string]$Id) { ScrollTo $Id; ClickControl $Id }
+    function PickSelect([string]$Id, [int]$Idx) {
+        ScrollTo $Id
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
 
 
     $libDir = Join-Path $dataDir 'library'
@@ -268,12 +280,21 @@ open(sys.argv[1], 'wb').write(data)
     ClickControl 'tpl-new'
     WaitFor { (Entries).Count -eq 1 } 'new template saved to settings' 20
     WaitFor { $null -ne (Ctrl (State) 'tpl-name') } 'editor appears for the new template' 20
-    Expect 'R6.16 the studio offers the library logo' ($null -ne (Ctrl (State) 'NamedInteger("tpl-logo", 1)')) 'no logo choice'
-    Expect 'R6.16 the check colour is hidden while the check mark is off' ($null -eq (Ctrl (State) 'NamedInteger("tpl-ccolor", 0)')) 'check colour shown without a check mark'
+    WaitFor { $null -ne (Ctrl (State) 'tpl-logo') } 'studio editor appears for the new template' 20
+    Expect 'R6.16 the check colour is hidden while the check mark is off' ($null -eq (Ctrl (State) 'tpl-ccolor')) 'check colour shown without a check mark'
     ClickAt 'NamedInteger("tpl-flag", 2)'
-    WaitFor { $null -ne (Ctrl (State) 'NamedInteger("tpl-ccolor", 2)') } 'check colour choices appear' 20
-    ClickAt 'NamedInteger("tpl-ccolor", 2)'
-    ClickAt 'NamedInteger("tpl-logo", 1)'
+    WaitFor { $null -ne (Ctrl (State) 'tpl-ccolor') } 'check colour choices appear' 20
+    PickSelect 'tpl-ccolor' 2
+    ScrollTo 'tpl-logo'
+    $logoCtrl = Ctrl (State) 'tpl-logo'
+    if ($null -ne $logoCtrl -and $null -ne $logoCtrl.bounds -and [double]$logoCtrl.bounds[1] -gt 520) {
+        Send "scroll 590 400 -240" | Out-Null
+        Start-Sleep -Milliseconds 200
+    }
+    ClickControl 'tpl-logo'
+    WaitFor { $null -ne (Ctrl (State) 'tpl-logo-opt-1') } 'logo options appear' 20
+    Expect 'R6.16 the studio offers the library logo' ($null -ne (Ctrl (State) 'tpl-logo-opt-1')) 'no logo choice'
+    ClickControl 'tpl-logo-opt-1'
     Send 'scroll 590 400 -900' | Out-Null
     Start-Sleep -Milliseconds 400
     Send "screenshot $(Join-Path $env:TEMP 'chef-sigstudio-logo.bmp')" | Out-Null
@@ -283,11 +304,11 @@ open(sys.argv[1], 'wb').write(data)
     Expect 'R6.16 the logo is stored as a library reference, not a path' (([string]$e0.libraryRefs.logo -eq $logoId) -and ($null -eq $e0.template.logo)) "entry=$($e0 | ConvertTo-Json -Compress -Depth 5)"
     Expect 'R6.16 the check mark and its colour were saved' (($e0.template.checkmark -eq $true) -and ($e0.template.checkColor -eq '#C62828')) "tpl=$($e0.template | ConvertTo-Json -Compress -Depth 5)"
 
-    ClickAt 'NamedInteger("tpl-logo", 0)'
+    PickSelect 'tpl-logo' 0
     ClickControl 'tpl-dialog-run'
     WaitFor { $null -eq (@(Entries)[0]).libraryRefs } 'logo removed from the template' 20
     Expect 'R6.16 choosing "no logo" drops the reference' ($null -eq (@(Entries)[0]).libraryRefs) "entry=$(@(Entries)[0] | ConvertTo-Json -Compress -Depth 5)"
-    ClickAt 'NamedInteger("tpl-logo", 1)'
+    PickSelect 'tpl-logo' 1
     ClickControl 'tpl-dialog-run'
     WaitFor { [string](@(Entries)[0]).libraryRefs.logo -eq $logoId } 'logo chosen again' 20
     ClickAt 'tpl-default'
@@ -302,8 +323,8 @@ open(sys.argv[1], 'wb').write(data)
     Start-Sleep -Milliseconds 400
     Send 'char pw123' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
-    ClickControl 'NamedInteger("sign-placement", 1)'
-    WaitFor { $null -ne (Ctrl (State) 'NamedInteger("sign-tpl", 1)') } 'saved templates are offered when signing' 20
+    PickSelect 'sign-placement' 1
+    WaitFor { $null -ne (Ctrl (State) 'sign-tpl') } 'saved templates are offered when signing' 20
     Start-Sleep -Milliseconds 300
     Expect 'R6.16 a locked library asks for its password when the template has a logo' ($null -ne (Ctrl (State) 'sign-logo-password')) 'no password field'
     ClickControl 'sign-dialog-run'
@@ -319,7 +340,8 @@ open(sys.argv[1], 'wb').write(data)
     $probe = @'
 import sys, re, pikepdf
 d = pikepdf.open(sys.argv[1])
-sig = [x for x in d.Root.AcroForm.Fields if x.get("/FT") == "/Sig"]
+acro = d.Root.get("/AcroForm")
+sig = [x for x in acro.Fields if x.get("/FT") == "/Sig"] if acro and "/Fields" in acro else []
 streams = []
 images = []
 def walk(form, depth=0):
@@ -357,13 +379,28 @@ else:
     Open-Command 'mau chu ky' 'Mẫu chữ ký' 'tpl-dialog'
     ClickAt 'NamedInteger("tpl-row", 0)'
     WaitFor { $null -ne (Ctrl (State) 'tpl-name') } 'editor appears for the saved template' 20
-    Expect 'R6.15 the image slot lists every library item, images before logos (as in Electron)' (($null -ne (Ctrl (State) 'NamedInteger("tpl-libimage", 1)')) -and ($null -ne (Ctrl (State) 'NamedInteger("tpl-libimage", 2)')) -and ($null -eq (Ctrl (State) 'NamedInteger("tpl-libimage", 3)'))) 'wrong image choices'
-    ClickAt 'NamedInteger("tpl-libimage", 1)'
-    ClickAt 'NamedInteger("tpl-bg", 3)'
+    Expect 'R6.15 imageRatio is hidden while layout is text-only' ($null -eq (Ctrl (State) 'tpl-ratio')) 'ratio shown for text-only'
+    ScrollTo 'tpl-libimage'
+    $imgCtrl = Ctrl (State) 'tpl-libimage'
+    if ($null -ne $imgCtrl -and $null -ne $imgCtrl.bounds -and [double]$imgCtrl.bounds[1] -gt 520) {
+        Send "scroll 590 400 -240" | Out-Null
+        Start-Sleep -Milliseconds 200
+    }
+    ClickControl 'tpl-libimage'
+    WaitFor { $null -ne (Ctrl (State) 'tpl-libimage-opt-1') } 'image slot options appear' 20
+    Expect 'R6.15 the image slot lists every library item, images before logos (as in Electron)' (($null -ne (Ctrl (State) 'tpl-libimage-opt-1')) -and ($null -ne (Ctrl (State) 'tpl-libimage-opt-2')) -and ($null -eq (Ctrl (State) 'tpl-libimage-opt-3'))) 'wrong image choices'
+    ClickControl 'tpl-libimage-opt-1'
+    WaitFor { $null -ne (Ctrl (State) 'tpl-ratio') } 'imageRatio choices appear for image-left' 20
+    Expect 'R6.15 imageRatio choices appear for image-left' ($null -ne (Ctrl (State) 'tpl-ratio')) 'no ratio choice'
+    ClickAt 'NamedInteger("tpl-valign", 0)'
+    PickSelect 'tpl-padding' 2
+    PickSelect 'tpl-ratio' 2
+    PickSelect 'tpl-bg' 3
     ClickControl 'tpl-dialog-run'
     WaitFor { [string](@(Entries)[0]).libraryRefs.image -eq $sigId } 'template saved with the image reference' 20
     $e1 = @(Entries)[0]
     Expect 'R6.15 the template keeps both library references and moves to an image layout' (([string]$e1.libraryRefs.logo -eq $logoId) -and ($e1.template.layout -eq 'image-left') -and ($null -eq $e1.template.image)) "entry=$($e1 | ConvertTo-Json -Compress -Depth 5)"
+    Expect 'R6.15 valign, padding and imageRatio were saved' (($e1.template.valign -eq 'top') -and ([double]$e1.template.padding -eq 8) -and ([double]$e1.template.imageRatio -eq 0.5)) "tpl=$($e1.template | ConvertTo-Json -Compress -Depth 5)"
     Expect 'R6.16 the cream background was saved' (($e1.template.background.color -eq '#FFF8E1') -and ([double]$e1.template.background.opacity -eq 1)) "bg=$($e1.template.background | ConvertTo-Json -Compress)"
     ClickControl 'tpl-dialog-cancel'
     WaitFor { $null -eq (Ctrl (State) 'tpl-dialog') } 'studio closed' 20
@@ -374,7 +411,7 @@ else:
     Start-Sleep -Milliseconds 400
     Send 'char pw123' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
-    ClickControl 'NamedInteger("sign-placement", 1)'
+    PickSelect 'sign-placement' 1
     WaitFor { $null -ne (Ctrl (State) 'sign-logo-password') } 'locked library asks for its password again' 20
     ScrollTo 'sign-logo-password'
     Type-Into 'sign-logo-password' 'matkhau123'

@@ -39,6 +39,7 @@ use gpui::{
     App, ClipboardItem, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage,
     ScrollWheelEvent, Subscription, Window, actions, canvas, div, img, prelude::*, px, rgb, rgba,
+    svg,
 };
 use image::{Frame, RgbaImage};
 
@@ -217,11 +218,11 @@ pub(crate) const FIT_WIDTH_MARGIN: f32 = 28.0;
 /// Số trang giữ bitmap đầy đủ ngoài vùng nhìn (R2 của BLUEPRINT_RUST §2.2).
 pub(crate) const BUFFER_PAGES: usize = 1;
 /// Chiều cao thanh tìm kiếm phía trên trang, pixel logic.
-const TOOLBAR_H: f32 = 40.0;
+const TOOLBAR_H: f32 = 42.0;
 /// Khung vùng trang trong cửa sổ: x, y, rộng, cao (pixel logic).
 type ContentBounds = (f32, f32, f32, f32);
 /// Chiều cao thanh dưới (số trang và chỉ báo lớp chữ), pixel logic.
-const FOOTER_H: f32 = 24.0;
+const FOOTER_H: f32 = chef_theme::shared::STATUSBAR_H;
 /// Số trang lấy mẫu để biết tài liệu có chữ hay là scan (R2.29). Không đọc cả file.
 const SAMPLE_PAGES: usize = 8;
 /// Chu kỳ kiểm tra kết quả render, mili giây.
@@ -326,6 +327,7 @@ pub struct Viewer {
     draw_gesture: Option<crate::draw::Gesture>,
     draw_color: String,
     draw_width: f32,
+    draw_menu_open: bool,
     /// Khung vùng trang đo ở lần vẽ trước (x, y, rộng, cao; tọa độ cửa sổ). Viewer nằm dưới thanh
     /// tab và có thể có dải cảnh báo, thanh tìm kiếm, nên không suy ra được từ kích thước cửa sổ.
     content_bounds: Rc<Cell<Option<ContentBounds>>>,
@@ -353,11 +355,9 @@ pub struct Viewer {
     source_warning: Option<Verdict>,
     source_warning_review: FocusHandle,
     source_warning_reopen: FocusHandle,
-    rotate_focus: FocusHandle,
     undo_focus: FocusHandle,
     redo_focus: FocusHandle,
     save_focus: FocusHandle,
-    save_as_focus: FocusHandle,
     bookmark_title: Entity<TextInput>,
     bookmark_close_focus: FocusHandle,
     bookmark_apply_focus: FocusHandle,
@@ -929,47 +929,80 @@ impl Viewer {
         let dispatch = entity.clone();
         let dismiss = entity;
         let f = &self.toolbar_more_focus;
+        let doc_disabled = self.operation_pending
+            || self.switch_rx.is_some()
+            || self.edit_blocked
+            || self.doc.is_none();
+        let save_as_disabled = self.operation_pending
+            || self.switch_rx.is_some()
+            || self.edit_blocked
+            || self.session_id.is_none();
         let entries = vec![
             MenuEntry::new(
-                "toolbar-more-fit-width",
+                "toolbar-more-save-as",
                 f[0].clone(),
+                i18n::t("editor.saveAs"),
+            )
+            .disabled(save_as_disabled),
+            MenuEntry::new("toolbar-more-forms", f[1].clone(), i18n::t("forms.title"))
+                .disabled(doc_disabled),
+            MenuEntry::new(
+                "toolbar-more-insert-image",
+                f[2].clone(),
+                i18n::t("overlay.cmd.addImage"),
+            )
+            .disabled(doc_disabled),
+            MenuEntry::new("toolbar-more-links", f[3].clone(), i18n::t("links.cmd"))
+                .disabled(doc_disabled),
+            MenuEntry::new("toolbar-more-layers", f[4].clone(), i18n::t("layers.title"))
+                .disabled(doc_disabled),
+            MenuEntry::new(
+                "toolbar-more-rotate-page",
+                f[5].clone(),
+                i18n::t("editor.rotateFirst"),
+            )
+            .disabled(doc_disabled),
+            MenuEntry::separator("toolbar-more-separator-0", f[6].clone()),
+            MenuEntry::new(
+                "toolbar-more-fit-width",
+                f[7].clone(),
                 i18n::t("zoom.fitWidth"),
             ),
             MenuEntry::new(
                 "toolbar-more-fit-page",
-                f[1].clone(),
+                f[8].clone(),
                 i18n::t("zoom.fitPage"),
             ),
-            MenuEntry::separator("toolbar-more-separator-1", f[2].clone()),
+            MenuEntry::separator("toolbar-more-separator-1", f[9].clone()),
             MenuEntry::new(
                 "toolbar-more-rotate-left",
-                f[3].clone(),
+                f[10].clone(),
                 i18n::t("zoom.rotateLeft"),
             ),
             MenuEntry::new(
                 "toolbar-more-rotate-right",
-                f[4].clone(),
+                f[11].clone(),
                 i18n::t("zoom.rotateRight"),
             ),
-            MenuEntry::separator("toolbar-more-separator-2", f[5].clone()),
+            MenuEntry::separator("toolbar-more-separator-2", f[12].clone()),
             MenuEntry::new(
                 "toolbar-more-continuous",
-                f[6].clone(),
+                f[13].clone(),
                 i18n::t("commands.modeContinuous"),
             ),
             MenuEntry::new(
                 "toolbar-more-two-page",
-                f[7].clone(),
+                f[14].clone(),
                 i18n::t("commands.modeTwoPage"),
             ),
             MenuEntry::new(
                 "toolbar-more-book",
-                f[8].clone(),
+                f[15].clone(),
                 i18n::t("commands.modeBook"),
             ),
             MenuEntry::new(
                 "toolbar-more-slideshow",
-                f[9].clone(),
+                f[16].clone(),
                 i18n::t("commands.modeSlideshow"),
             ),
         ];
@@ -981,6 +1014,12 @@ impl Viewer {
                 dispatch.update(cx, |this, cx| {
                     this.toolbar_more_at = None;
                     match id.as_str() {
+                        "toolbar-more-save-as" => this.begin_save_as(cx),
+                        "toolbar-more-forms" => this.open_forms_dialog(None, cx),
+                        "toolbar-more-insert-image" => this.toggle_insert_image(cx),
+                        "toolbar-more-links" => this.open_links_editor(cx),
+                        "toolbar-more-layers" => this.open_layers_panel(cx),
+                        "toolbar-more-rotate-page" => this.begin_rotate_page(90, cx),
                         "toolbar-more-fit-width" => this.reset_zoom(),
                         "toolbar-more-fit-page" => this.fit_to_page(),
                         "toolbar-more-rotate-left" => this.rotate_view(-1, cx),
@@ -1519,6 +1558,42 @@ impl Viewer {
             initial_dir: self.settings.read(cx).save_dir().map(PathBuf::from),
             dark: theme::is_dark(self.settings.read(cx).mode()),
             settings: Some(self.settings.clone()),
+        }
+    }
+
+    /// Mở hộp thoại công cụ tương ứng với ô trên màn hình Start.
+    pub(crate) fn open_start_tool(
+        &mut self,
+        tile_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::custom_dialogs::{CUSTOM, Custom};
+        let custom_index = |kind: Custom| CUSTOM.iter().position(|spec| spec.kind == kind);
+        match tile_id {
+            "start-merge" => self.open_process(ProcessKind::Merge, window, cx),
+            "start-split" => self.open_process(ProcessKind::Split, window, cx),
+            "start-scan" => {
+                if let Some(index) = custom_index(Custom::Scan) {
+                    self.open_process(ProcessKind::Custom(index), window, cx);
+                }
+            }
+            "start-sign" => {
+                if let Some(index) = custom_index(Custom::SignDoc) {
+                    self.open_process(ProcessKind::Custom(index), window, cx);
+                }
+            }
+            "start-stamp" => {
+                if let Some(index) = custom_index(Custom::Stamp) {
+                    self.open_process(ProcessKind::Custom(index), window, cx);
+                }
+            }
+            "start-compress" => {
+                if let Some(index) = custom_index(Custom::Compress) {
+                    self.open_process(ProcessKind::Custom(index), window, cx);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -4722,11 +4797,9 @@ impl Viewer {
         let focus_for_password = focus.clone();
         let source_warning_review = cx.focus_handle();
         let source_warning_reopen = cx.focus_handle();
-        let rotate_focus = cx.focus_handle();
         let undo_focus = cx.focus_handle();
         let redo_focus = cx.focus_handle();
         let save_focus = cx.focus_handle();
-        let save_as_focus = cx.focus_handle();
         let bookmark_title = cx.new(|cx| TextInput::new(cx, i18n::t("bookmarks.titlePlaceholder")));
         let bookmark_subscription = cx.subscribe(
             &bookmark_title,
@@ -4903,6 +4976,7 @@ impl Viewer {
             draw_gesture: None,
             draw_color: "#E53935".to_string(),
             draw_width: 2.0,
+            draw_menu_open: false,
             content_bounds: Rc::new(Cell::new(None)),
             doc_path: None,
             source_path: None,
@@ -4925,11 +4999,9 @@ impl Viewer {
             source_warning: None,
             source_warning_review,
             source_warning_reopen,
-            rotate_focus,
             undo_focus,
             redo_focus,
             save_focus,
-            save_as_focus,
             bookmark_title,
             bookmark_close_focus,
             bookmark_apply_focus,
@@ -5016,7 +5088,7 @@ impl Viewer {
             document_signed: false,
             page_context_at: None,
             toolbar_more_at: None,
-            toolbar_more_focus: (0..10).map(|_| cx.focus_handle()).collect(),
+            toolbar_more_focus: (0..17).map(|_| cx.focus_handle()).collect(),
             page_context_root: Rc::new(Cell::new(None)),
             page_context_focus: (0..23).map(|_| cx.focus_handle()).collect(),
             pending_open_tabs: Vec::new(),
@@ -6012,6 +6084,7 @@ impl Viewer {
         None
     }
 
+    #[allow(dead_code)]
     fn cycle_draw_tool(&mut self, cx: &mut Context<Self>) {
         if self.operation_pending || self.switch_rx.is_some() || self.edit_blocked {
             return;
@@ -6263,18 +6336,261 @@ impl Viewer {
             cx,
         );
     }
-    fn cycle_draw_color(&mut self, cx: &mut Context<Self>) {
-        self.draw_color = match self.draw_color.as_str() {
-            "#E53935" => "#1565C0".to_string(),
-            "#1565C0" => "#2E7D32".to_string(),
-            _ => "#E53935".to_string(),
-        };
+    fn toggle_draw_menu(&mut self, cx: &mut Context<Self>) {
+        self.draw_menu_open = !self.draw_menu_open;
+        if self.draw_menu_open {
+            self.toolbar_more_at = None;
+        }
         cx.notify();
     }
 
-    fn cycle_draw_width(&mut self, cx: &mut Context<Self>) {
-        self.draw_width = if self.draw_width < 3.0 { 4.0 } else { 2.0 };
+    fn select_draw_tool(&mut self, tool: Option<crate::draw::Tool>, cx: &mut Context<Self>) {
+        if self.operation_pending || self.switch_rx.is_some() || self.edit_blocked {
+            return;
+        }
+        self.draw_tool = tool;
+        self.draw_gesture = None;
+        if tool.is_some() {
+            self.insert_image = None;
+            self.insert_image_drag = None;
+            self.forms_drawing = false;
+            self.forms_draw_drag = None;
+            self.selection = None;
+            self.object_mode = false;
+            self.object_sel = None;
+        }
+        self.draw_menu_open = false;
         cx.notify();
+    }
+
+    fn draw_tool_label(&self) -> String {
+        match self.draw_tool {
+            Some(crate::draw::Tool::Rectangle) => i18n::t("draw.rectangle"),
+            Some(crate::draw::Tool::Line) => i18n::t("draw.line"),
+            Some(crate::draw::Tool::Arrow) => i18n::t("draw.arrow"),
+            Some(crate::draw::Tool::Ellipse) => i18n::t("draw.ellipse"),
+            Some(crate::draw::Tool::Pen) => i18n::t("draw.pen"),
+            Some(crate::draw::Tool::Erase) => i18n::t("draw.erase"),
+            None => i18n::t("draw.tool"),
+        }
+    }
+
+    fn set_draw_color(&mut self, hex: &'static str, cx: &mut Context<Self>) {
+        self.draw_color = hex.to_string();
+        cx.notify();
+    }
+
+    fn set_draw_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        self.draw_width = width;
+        cx.notify();
+    }
+
+    fn draw_color_rgb(hex: &str) -> u32 {
+        match hex {
+            "#1565C0" => 0x1565c0,
+            "#2E7D32" => 0x2e7d32,
+            "#111113" => 0x111113,
+            "#B7791F" => 0xb7791f,
+            _ => 0xe53935,
+        }
+    }
+
+    fn draw_popover(&self, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = crate::theme::palette(dark);
+        let entity = cx.entity();
+        let tools: [(Option<crate::draw::Tool>, &str, &str); 7] = [
+            (
+                Some(crate::draw::Tool::Rectangle),
+                "draw.rectangle",
+                "icons/square.svg",
+            ),
+            (
+                Some(crate::draw::Tool::Line),
+                "draw.line",
+                "icons/minus.svg",
+            ),
+            (
+                Some(crate::draw::Tool::Arrow),
+                "draw.arrow",
+                "icons/arrow-right.svg",
+            ),
+            (
+                Some(crate::draw::Tool::Ellipse),
+                "draw.ellipse",
+                "icons/circle-minus.svg",
+            ),
+            (
+                Some(crate::draw::Tool::Pen),
+                "draw.pen",
+                "icons/pen-line.svg",
+            ),
+            (
+                Some(crate::draw::Tool::Erase),
+                "draw.erase",
+                "icons/eraser.svg",
+            ),
+            (None, "draw.off", "icons/circle-x.svg"),
+        ];
+        let colors: [(&str, u32, &str); 5] = [
+            ("#E53935", 0xe53935, "Đỏ"),
+            ("#1565C0", 0x1565c0, "Xanh dương"),
+            ("#2E7D32", 0x2e7d32, "Xanh lá"),
+            ("#B7791F", 0xb7791f, "Vàng hổ phách"),
+            ("#111113", 0x111113, "Đen"),
+        ];
+        let widths: [f32; 4] = [1.0, 2.0, 4.0, 6.0];
+
+        let mut tool_grid = div().flex().flex_wrap().gap(px(4.));
+        for (idx, (tool, key, icon)) in tools.into_iter().enumerate() {
+            let active = self.draw_tool == tool;
+            let e = entity.clone();
+            tool_grid = tool_grid.child(
+                Button::new(("draw-opt", idx as u32), cx.focus_handle())
+                    .icon(icon)
+                    .label(i18n::t(key))
+                    .size(ButtonSize::Sm)
+                    .variant(if active {
+                        Variant::Primary
+                    } else {
+                        Variant::Ghost
+                    })
+                    .dark(dark)
+                    .on_click(move |_, _, cx| {
+                        e.update(cx, |this, cx| this.select_draw_tool(tool, cx));
+                    }),
+            );
+        }
+
+        let mut swatch_row = div().flex().flex_row().items_center().gap(px(6.));
+        for (idx, (hex_str, rgb_val, label)) in colors.into_iter().enumerate() {
+            let active = self.draw_color.eq_ignore_ascii_case(hex_str);
+            let e = entity.clone();
+            let swatch_id = format!("draw-swatch-{idx}");
+            a11y::register(Registered {
+                id: swatch_id.clone(),
+                role: "button",
+                name: label.to_string(),
+                disabled: false,
+                focused: false,
+                hovered: false,
+                checked: Some(if active { "true" } else { "false" }),
+                value: None,
+                bounds: None,
+            });
+            let swatch_key = swatch_id.clone();
+            let swatch = div()
+                .flex_none()
+                .child(
+                    div()
+                        .id(("draw-swatch", idx as u32))
+                        .w(px(24.))
+                        .h(px(24.))
+                        .rounded(px(999.))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_2()
+                        .border_color(rgb(if active {
+                            palette.accent
+                        } else {
+                            palette.border
+                        }))
+                        .on_click(move |_, _, cx| {
+                            e.update(cx, |this, cx| this.set_draw_color(hex_str, cx));
+                        })
+                        .child(
+                            div()
+                                .w(px(16.))
+                                .h(px(16.))
+                                .rounded(px(999.))
+                                .bg(rgb(rgb_val)),
+                        ),
+                )
+                .on_children_prepainted(move |bounds, _, _| {
+                    if let Some(b) = bounds.first() {
+                        a11y::set_bounds(&swatch_key, *b);
+                    }
+                });
+            swatch_row = swatch_row.child(
+                chef_ui::tooltip::Tooltip::new(("draw-swatch-tip", idx as u32), label, swatch)
+                    .dark(dark),
+            );
+        }
+
+        let mut width_row = div().flex().flex_row().items_center().gap(px(4.));
+        for (idx, w) in widths.into_iter().enumerate() {
+            let active = (self.draw_width - w).abs() < 0.25;
+            let e = entity.clone();
+            width_row = width_row.child(
+                Button::new(("draw-w", idx as u32), cx.focus_handle())
+                    .label(format!("{} px", w as u32))
+                    .size(ButtonSize::Sm)
+                    .variant(if active {
+                        Variant::Secondary
+                    } else {
+                        Variant::Ghost
+                    })
+                    .dark(dark)
+                    .on_click(move |_, _, cx| {
+                        e.update(cx, |this, cx| this.set_draw_width(w, cx));
+                    }),
+            );
+        }
+
+        div()
+            .id("draw-popover")
+            .w(px(288.))
+            .p(px(12.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgb(palette.border))
+            .bg(rgb(palette.surface))
+            .text_color(rgb(palette.text))
+            .shadow_md()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(palette.text_2))
+                    .child(i18n::t("draw.tool")),
+            )
+            .child(tool_grid)
+            .child(div().w_full().h(px(1.)).bg(rgb(palette.border)))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(chef_theme::shared::TEXT_SM))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette.text_2))
+                            .child(i18n::t("draw.color")),
+                    )
+                    .child(swatch_row),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(chef_theme::shared::TEXT_SM))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette.text_2))
+                            .child(i18n::t("draw.width")),
+                    )
+                    .child(width_row),
+            )
     }
 
     fn finish_draw_gesture(&mut self, cx: &mut Context<Self>) {
@@ -7625,9 +7941,6 @@ fn fit_anchor_page(
         })
         .map(|(page, _)| page)
 }
-
-/// Dưới độ rộng này, nhóm zoom, xoay khung nhìn và chế độ trang vào menu ⋯ (D96).
-const TOOLBAR_COLLAPSE_W: f32 = 2200.0;
 
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -9989,7 +10302,19 @@ impl Render for Viewer {
                     entity.update(cx, |this, cx| this.retry_revision_reload(cx))
                 })
         });
-        let collapse_tools = window.viewport_size().width.as_f32() < TOOLBAR_COLLAPSE_W;
+        let toolbar_divider = || {
+            div()
+                .w(px(1.))
+                .h(px(16.))
+                .mx(px(4.))
+                .flex_none()
+                .bg(rgb(palette.border))
+        };
+        let doc_disabled = self.operation_pending
+            || self.switch_rx.is_some()
+            || self.edit_blocked
+            || self.doc.is_none();
+        let draw_swatch_color = Self::draw_color_rgb(&self.draw_color);
         let toolbar = div()
             .w_full()
             .h(px(TOOLBAR_H))
@@ -9997,15 +10322,18 @@ impl Render for Viewer {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(4.))
+            .gap(px(2.))
             .overflow_hidden()
             .bg(rgb(palette.surface))
             .text_color(rgb(palette.text))
             .border_b_1()
             .border_color(rgb(palette.border))
+            // Nhóm 1: Lịch sử & Lưu
             .child(
                 Button::new("viewer-undo", self.undo_focus.clone())
-                    .label(i18n::t("editor.undo"))
+                    .icon("icons/undo-2.svg")
+                    .aria_label(i18n::t("editor.undo"))
+                    .variant(Variant::Ghost)
                     .size(ButtonSize::Sm)
                     .dark(dark)
                     .disabled(
@@ -10023,7 +10351,9 @@ impl Render for Viewer {
             )
             .child(
                 Button::new("viewer-redo", self.redo_focus.clone())
-                    .label(i18n::t("editor.redo"))
+                    .icon("icons/redo-2.svg")
+                    .aria_label(i18n::t("editor.redo"))
+                    .variant(Variant::Ghost)
                     .size(ButtonSize::Sm)
                     .dark(dark)
                     .disabled(
@@ -10041,7 +10371,13 @@ impl Render for Viewer {
             )
             .child(
                 Button::new("viewer-save", self.save_focus.clone())
-                    .label(i18n::t("editor.save"))
+                    .icon("icons/save.svg")
+                    .aria_label(i18n::t("editor.save"))
+                    .variant(if self.dirty {
+                        Variant::Primary
+                    } else {
+                        Variant::Ghost
+                    })
                     .size(ButtonSize::Sm)
                     .dark(dark)
                     .disabled(
@@ -10059,53 +10395,70 @@ impl Render for Viewer {
                         }
                     }),
             )
+            .child(toolbar_divider())
+            // Nhóm 2: Thu phóng
             .child(
-                Button::new("viewer-save-as", self.save_as_focus.clone())
-                    .label(i18n::t("editor.saveAs"))
+                Button::new("zoom-out", cx.focus_handle())
+                    .icon("icons/zoom-out.svg")
+                    .aria_label("Thu nhỏ")
+                    .variant(Variant::Ghost)
                     .size(ButtonSize::Sm)
                     .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.session_id.is_none(),
-                    )
+                    .disabled(self.doc.is_none())
                     .on_click({
                         let entity = entity.clone();
-                        move |_, _, cx| entity.update(cx, |this, cx| this.begin_save_as(cx))
+                        move |_, _, cx| {
+                            entity.update(cx, |v, cx| {
+                                v.zoom_by(1.0 / ZOOM_STEP);
+                                cx.notify();
+                            })
+                        }
                     }),
             )
-            .child(div().w(px(64.)).child(self.zoom_input.clone()))
-            .when(collapse_tools, |toolbar| {
-                toolbar.child(
-                    Button::new("viewer-more", cx.focus_handle())
-                        .label("⋯")
-                        .size(ButtonSize::Sm)
-                        .dark(dark)
-                        .on_click({
-                            let entity = entity.clone();
-                            move |_, window, cx| {
-                                entity.update(cx, |v, cx| v.toggle_toolbar_more(window, cx))
-                            }
-                        }),
-                )
-            })
+            .child(
+                div()
+                    .w(px(68.))
+                    .h(px(chef_theme::shared::CONTROL_H_SM))
+                    .flex_none()
+                    .rounded(px(chef_theme::shared::RADIUS_SM))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .bg(rgb(palette.canvas))
+                    .child(self.zoom_input.clone()),
+            )
+            .child(
+                Button::new("zoom-in", cx.focus_handle())
+                    .icon("icons/zoom-in.svg")
+                    .aria_label("Phóng to")
+                    .variant(Variant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .dark(dark)
+                    .disabled(self.doc.is_none())
+                    .on_click({
+                        let entity = entity.clone();
+                        move |_, _, cx| {
+                            entity.update(cx, |v, cx| {
+                                v.zoom_by(ZOOM_STEP);
+                                cx.notify();
+                            })
+                        }
+                    }),
+            )
+            .child(toolbar_divider())
             .when(self.selection.is_some(), |toolbar| {
                 let highlight_entity = entity.clone();
                 let underline_entity = entity.clone();
                 let strike_entity = entity.clone();
                 let color_entity = entity.clone();
-                let disabled = self.operation_pending
-                    || self.switch_rx.is_some()
-                    || self.edit_blocked
-                    || self.doc.is_none();
                 toolbar
                     .child(
                         Button::new("markup-highlight", cx.focus_handle())
-                            .label(i18n::t("annots.highlight"))
+                            .icon("icons/highlighter.svg")
+                            .aria_label(i18n::t("annots.highlight"))
+                            .variant(Variant::Ghost)
                             .size(ButtonSize::Sm)
                             .dark(dark)
-                            .disabled(disabled)
+                            .disabled(doc_disabled)
                             .on_click(move |_, _, cx| {
                                 highlight_entity.update(cx, |this, cx| {
                                     this.begin_text_markup(crate::annots::MarkupKind::Highlight, cx)
@@ -10114,10 +10467,12 @@ impl Render for Viewer {
                     )
                     .child(
                         Button::new("markup-underline", cx.focus_handle())
-                            .label(i18n::t("annots.underline"))
+                            .icon("icons/underline.svg")
+                            .aria_label(i18n::t("annots.underline"))
+                            .variant(Variant::Ghost)
                             .size(ButtonSize::Sm)
                             .dark(dark)
-                            .disabled(disabled)
+                            .disabled(doc_disabled)
                             .on_click(move |_, _, cx| {
                                 underline_entity.update(cx, |this, cx| {
                                     this.begin_text_markup(crate::annots::MarkupKind::Underline, cx)
@@ -10126,10 +10481,12 @@ impl Render for Viewer {
                     )
                     .child(
                         Button::new("markup-strike", cx.focus_handle())
-                            .label(i18n::t("annots.strike"))
+                            .icon("icons/strikethrough.svg")
+                            .aria_label(i18n::t("annots.strike"))
+                            .variant(Variant::Ghost)
                             .size(ButtonSize::Sm)
                             .dark(dark)
-                            .disabled(disabled)
+                            .disabled(doc_disabled)
                             .on_click(move |_, _, cx| {
                                 strike_entity.update(cx, |this, cx| {
                                     this.begin_text_markup(crate::annots::MarkupKind::Strike, cx)
@@ -10138,10 +10495,12 @@ impl Render for Viewer {
                     )
                     .child(
                         Button::new("markup-change-color", cx.focus_handle())
-                            .label(i18n::t("annots.changeColor"))
+                            .icon("icons/palette.svg")
+                            .aria_label(i18n::t("annots.changeColor"))
+                            .variant(Variant::Ghost)
                             .size(ButtonSize::Sm)
                             .dark(dark)
-                            .disabled(disabled)
+                            .disabled(doc_disabled)
                             .on_click(move |_, _, cx| {
                                 color_entity.update(cx, |this, cx| {
                                     this.begin_change_text_markup_color(
@@ -10151,6 +10510,7 @@ impl Render for Viewer {
                                 })
                             }),
                     )
+                    .child(toolbar_divider())
             })
             .when(
                 self.object_sel
@@ -10159,17 +10519,15 @@ impl Render for Viewer {
                 |toolbar| {
                     let replace_entity = entity.clone();
                     let adjust_entity = entity.clone();
-                    let disabled = self.operation_pending
-                        || self.switch_rx.is_some()
-                        || self.edit_blocked
-                        || self.doc.is_none();
                     toolbar
                         .child(
                             Button::new("image-replace", cx.focus_handle())
+                                .icon("icons/image.svg")
                                 .label(i18n::t("objects.image.replace"))
+                                .variant(Variant::Ghost)
                                 .size(ButtonSize::Sm)
                                 .dark(dark)
-                                .disabled(disabled)
+                                .disabled(doc_disabled)
                                 .on_click(move |_, _, cx| {
                                     replace_entity
                                         .update(cx, |this, cx| this.replace_selected_image(cx))
@@ -10177,40 +10535,36 @@ impl Render for Viewer {
                         )
                         .child(
                             Button::new("image-adjust", cx.focus_handle())
+                                .icon("icons/sliders-horizontal.svg")
                                 .label(i18n::t("objects.image.adjust"))
+                                .variant(Variant::Ghost)
                                 .size(ButtonSize::Sm)
                                 .dark(dark)
-                                .disabled(disabled)
+                                .disabled(doc_disabled)
                                 .on_click(move |_, _, cx| {
                                     adjust_entity.update(cx, |this, cx| this.open_image_adjust(cx))
                                 }),
                         )
+                        .child(toolbar_divider())
                 },
             )
+            // Nhóm 3: Chú thích & Chọn đối tượng
             .child(
                 Button::new("object-select", cx.focus_handle())
-                    .label(format!(
-                        "{}: {}",
-                        i18n::t("objects.select"),
-                        i18n::t(if self.object_mode {
-                            "objects.on"
-                        } else {
-                            "draw.off"
-                        })
-                    ))
+                    .icon("icons/mouse-pointer-2.svg")
+                    .aria_label(if self.object_mode {
+                        "Chọn đối tượng: Bật"
+                    } else {
+                        "Chọn đối tượng: Tắt"
+                    })
                     .size(ButtonSize::Sm)
                     .variant(if self.object_mode {
-                        Variant::Secondary
+                        Variant::Primary
                     } else {
                         Variant::Ghost
                     })
                     .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
+                    .disabled(doc_disabled)
                     .on_click({
                         let object_entity = entity.clone();
                         move |_, _, cx| {
@@ -10219,285 +10573,94 @@ impl Render for Viewer {
                     }),
             )
             .child(
-                Button::new("draw-tool", cx.focus_handle())
-                    .label(format!(
-                        "{}: {}",
-                        i18n::t("draw.tool"),
-                        i18n::t(match self.draw_tool {
-                            Some(crate::draw::Tool::Rectangle) => "draw.rectangle",
-                            Some(crate::draw::Tool::Line) => "draw.line",
-                            Some(crate::draw::Tool::Arrow) => "draw.arrow",
-                            Some(crate::draw::Tool::Ellipse) => "draw.ellipse",
-                            Some(crate::draw::Tool::Pen) => "draw.pen",
-                            Some(crate::draw::Tool::Erase) => "draw.erase",
-                            None => "draw.off",
-                        })
-                    ))
-                    .size(ButtonSize::Sm)
-                    .variant(if self.draw_tool.is_some() {
-                        Variant::Secondary
-                    } else {
-                        Variant::Ghost
-                    })
-                    .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        Button::new("draw-tool", cx.focus_handle())
+                            .icon("icons/pencil.svg")
+                            .aria_label(self.draw_tool_label())
+                            .size(ButtonSize::Sm)
+                            .variant(if self.draw_tool.is_some() || self.draw_menu_open {
+                                Variant::Primary
+                            } else {
+                                Variant::Ghost
+                            })
+                            .dark(dark)
+                            .disabled(doc_disabled)
+                            .on_click({
+                                let draw_entity = entity.clone();
+                                move |_, _, cx| {
+                                    draw_entity.update(cx, |this, cx| this.toggle_draw_menu(cx))
+                                }
+                            }),
                     )
-                    .on_click({
-                        let draw_entity = entity.clone();
-                        move |_, _, cx| draw_entity.update(cx, |this, cx| this.cycle_draw_tool(cx))
-                    }),
-            )
-            .child(
-                Button::new("draw-color", cx.focus_handle())
-                    .label(format!("{} {}", i18n::t("draw.color"), self.draw_color))
-                    .size(ButtonSize::Sm)
-                    .dark(dark)
-                    .disabled(self.operation_pending || self.switch_rx.is_some())
-                    .on_click({
-                        let draw_entity = entity.clone();
-                        move |_, _, cx| draw_entity.update(cx, |this, cx| this.cycle_draw_color(cx))
-                    }),
-            )
-            .child(
-                Button::new("draw-width", cx.focus_handle())
-                    .label(format!("{} {}", i18n::t("draw.width"), self.draw_width))
-                    .size(ButtonSize::Sm)
-                    .dark(dark)
-                    .disabled(self.operation_pending || self.switch_rx.is_some())
-                    .on_click({
-                        let draw_entity = entity.clone();
-                        move |_, _, cx| draw_entity.update(cx, |this, cx| this.cycle_draw_width(cx))
+                    .when(self.draw_tool.is_some(), |row| {
+                        row.child(
+                            div()
+                                .w(px(6.))
+                                .h(px(6.))
+                                .rounded(px(999.))
+                                .bg(rgb(draw_swatch_color)),
+                        )
                     }),
             )
             .child(
                 Button::new("notes-manager", cx.focus_handle())
-                    .label(i18n::t("notes.open"))
+                    .icon("icons/sticky-note.svg")
+                    .aria_label(i18n::t("notes.open"))
+                    .variant(if self.notes_open {
+                        Variant::Secondary
+                    } else {
+                        Variant::Ghost
+                    })
                     .size(ButtonSize::Sm)
                     .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
+                    .disabled(doc_disabled)
                     .on_click({
                         let entity = entity.clone();
                         move |_, _, cx| entity.update(cx, |this, cx| this.open_notes_editor(cx))
                     }),
             )
-            .child(
-                Button::new("links-manager", cx.focus_handle())
-                    .label(i18n::t("links.cmd"))
-                    .size(ButtonSize::Sm)
-                    .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
-                    .on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| entity.update(cx, |this, cx| this.open_links_editor(cx))
-                    }),
-            )
-            .child(
-                Button::new("insert-image", cx.focus_handle())
-                    .label(i18n::t("overlay.cmd.addImage"))
-                    .size(ButtonSize::Sm)
-                    .variant(if self.insert_image.is_some() {
-                        Variant::Secondary
-                    } else {
-                        Variant::Ghost
-                    })
-                    .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
-                    .on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| entity.update(cx, |this, cx| this.toggle_insert_image(cx))
-                    }),
-            )
-            .child(
-                Button::new("layers-manager", cx.focus_handle())
-                    .label(i18n::t("layers.title"))
-                    .size(ButtonSize::Sm)
-                    .variant(if self.layers_open {
-                        Variant::Secondary
-                    } else {
-                        Variant::Ghost
-                    })
-                    .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
-                    .on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| entity.update(cx, |this, cx| this.open_layers_panel(cx))
-                    }),
-            )
-            .child(
-                Button::new("viewer-forms", cx.focus_handle())
-                    .icon("icons/file-check-2.svg")
-                    .label(i18n::t("forms.title"))
-                    .size(ButtonSize::Sm)
-                    .variant(if self.forms_open {
-                        Variant::Secondary
-                    } else {
-                        Variant::Ghost
-                    })
-                    .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
-                    .on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| {
-                            entity.update(cx, |this, cx| this.open_forms_dialog(None, cx))
-                        }
-                    }),
-            )
-            .child(
-                Button::new("viewer-rotate", self.rotate_focus.clone())
-                    .label(i18n::t("editor.rotateFirst"))
-                    .size(ButtonSize::Sm)
-                    .dark(dark)
-                    .disabled(
-                        self.operation_pending
-                            || self.switch_rx.is_some()
-                            || self.edit_blocked
-                            || self.doc.is_none(),
-                    )
-                    .on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| entity.update(cx, |this, cx| this.begin_rotate_page(90, cx))
-                    }),
-            )
             .children(retry_reload)
-            .child(div().flex_1().child(self.search.clone()))
-            .when(!collapse_tools, |toolbar| {
-                toolbar
-                    .child(
-                        Button::new("zoom-fit-width", cx.focus_handle())
-                            .label(i18n::t("zoom.fitWidth"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| {
-                                    entity.update(cx, |v, cx| {
-                                        v.reset_zoom();
-                                        cx.notify();
-                                    })
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("zoom-fit-page", cx.focus_handle())
-                            .label(i18n::t("zoom.fitPage"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| {
-                                    entity.update(cx, |v, cx| {
-                                        v.fit_to_page();
-                                        cx.notify();
-                                    })
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("zoom-rotate-left", cx.focus_handle())
-                            .label(i18n::t("zoom.rotateLeft"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| entity.update(cx, |v, cx| v.rotate_view(-1, cx))
-                            }),
-                    )
-                    .child(
-                        Button::new("zoom-rotate-right", cx.focus_handle())
-                            .label(i18n::t("zoom.rotateRight"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| entity.update(cx, |v, cx| v.rotate_view(1, cx))
-                            }),
-                    )
-                    .child(
-                        Button::new("mode-continuous", cx.focus_handle())
-                            .label(i18n::t("commands.modeContinuous"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| {
-                                    entity.update(cx, |v, cx| {
-                                        v.set_page_mode(PageMode::Continuous, cx)
-                                    })
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("mode-two-page", cx.focus_handle())
-                            .label(i18n::t("commands.modeTwoPage"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| {
-                                    entity
-                                        .update(cx, |v, cx| v.set_page_mode(PageMode::TwoPage, cx))
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("mode-book", cx.focus_handle())
-                            .label(i18n::t("commands.modeBook"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, _, cx| {
-                                    entity.update(cx, |v, cx| v.set_page_mode(PageMode::Book, cx))
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("mode-slideshow", cx.focus_handle())
-                            .label(i18n::t("commands.modeSlideshow"))
-                            .size(ButtonSize::Sm)
-                            .dark(dark)
-                            .on_click({
-                                let entity = entity.clone();
-                                move |_, window, cx| {
-                                    entity.update(cx, |v, cx| v.enter_slideshow(window, cx))
-                                }
-                            }),
-                    )
-            })
+            .child(div().flex_1().min_w(px(8.)))
+            // Nhóm 4: Tìm kiếm & Xem thêm
             .child(
                 div()
+                    .w(px(192.))
+                    .h(px(chef_theme::shared::CONTROL_H_SM))
                     .flex_none()
-                    .text_color(rgb(palette.text_2))
-                    .child(label),
+                    .rounded(px(chef_theme::shared::RADIUS_SM))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .bg(rgb(palette.canvas))
+                    .child(self.search.clone()),
+            )
+            .when(!label.is_empty(), |toolbar| {
+                toolbar.child(
+                    div()
+                        .flex_none()
+                        .px(px(4.))
+                        .text_size(px(chef_theme::shared::TEXT_XS))
+                        .text_color(rgb(palette.text_2))
+                        .child(label),
+                )
+            })
+            .child(
+                Button::new("viewer-more", cx.focus_handle())
+                    .icon("icons/ellipsis.svg")
+                    .aria_label("Công cụ và chế độ xem")
+                    .variant(Variant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .dark(dark)
+                    .on_click({
+                        let entity = entity.clone();
+                        move |_, window, cx| {
+                            entity.update(cx, |v, cx| v.toggle_toolbar_more(window, cx))
+                        }
+                    }),
             );
         let page_context = self
             .page_context_at
@@ -10505,6 +10668,13 @@ impl Render for Viewer {
         let toolbar_more = self
             .toolbar_more_at
             .map(|(x, y)| self.toolbar_more_menu(x, y, dark, cx));
+        let draw_popover = self.draw_menu_open.then(|| {
+            div()
+                .absolute()
+                .top(px(TOOLBAR_H + 4.0))
+                .left(px(276.0))
+                .child(self.draw_popover(dark, cx))
+        });
         let page_context_root = self.page_context_root.clone();
         let root =
             div()
@@ -10624,7 +10794,10 @@ impl Render for Viewer {
                     this.enter_slideshow(window, cx)
                 }))
                 .on_action(cx.listener(|this, _: &ExitSlideshow, window, cx| {
-                    if this.forms_drawing || this.forms_draw_drag.is_some() {
+                    if this.draw_menu_open {
+                        this.draw_menu_open = false;
+                        cx.notify();
+                    } else if this.forms_drawing || this.forms_draw_drag.is_some() {
                         this.forms_drawing = false;
                         this.forms_draw_drag = None;
                         this.message = None;
@@ -11863,62 +12036,100 @@ impl Render for Viewer {
             this.sidebar_scroll_y = 0.0;
             cx.notify();
         });
-        let mut sidebar_header = div()
+        let surface_sunken = crate::theme::hex(if dark {
+            chef_theme::dark::C_SURFACE_SUNKEN
+        } else {
+            chef_theme::light::C_SURFACE_SUNKEN
+        });
+        let segmented = div()
             .w_full()
-            .h(px(SIDEBAR_HEADER_H))
+            .mx(px(8.0))
+            .p(px(2.0))
+            .rounded(px(6.0))
+            .bg(rgb(surface_sunken))
             .flex()
             .flex_row()
             .items_center()
-            .justify_center()
-            .gap(px(6.0))
-            .border_b_1()
-            .border_color(rgb(palette.border));
-        sidebar_header = sidebar_header
+            .gap(px(2.0))
             .child(
                 div()
                     .id("sidebar-pages")
-                    .px(px(8.0))
-                    .py(px(5.0))
+                    .flex_1()
+                    .h(px(24.0))
+                    .rounded(px(4.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .cursor_pointer()
-                    .bg(rgb(if !self.sidebar_outline && !self.sidebar_grid {
-                        palette.surface
-                    } else {
-                        palette.canvas
-                    }))
-                    .text_color(rgb(palette.text))
+                    .text_size(px(chef_theme::shared::TEXT_XS))
+                    .when(!self.sidebar_outline && !self.sidebar_grid, |d| {
+                        d.bg(rgb(palette.surface))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(palette.text))
+                    })
+                    .when(self.sidebar_outline || self.sidebar_grid, |d| {
+                        d.text_color(rgb(palette.text_2))
+                    })
                     .child(i18n::t("sidebar.thumbnails"))
                     .on_mouse_down(MouseButton::Left, pages_toggle),
             )
             .child(
                 div()
                     .id("sidebar-grid")
-                    .px(px(8.0))
-                    .py(px(5.0))
+                    .flex_1()
+                    .h(px(24.0))
+                    .rounded(px(4.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .cursor_pointer()
-                    .bg(rgb(if self.sidebar_grid {
-                        palette.surface
-                    } else {
-                        palette.canvas
-                    }))
-                    .text_color(rgb(palette.text))
+                    .text_size(px(chef_theme::shared::TEXT_XS))
+                    .when(self.sidebar_grid, |d| {
+                        d.bg(rgb(palette.surface))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(palette.text))
+                    })
+                    .when(!self.sidebar_grid, |d| d.text_color(rgb(palette.text_2)))
                     .child(i18n::t("sidebar.grid"))
                     .on_mouse_down(MouseButton::Left, grid_toggle),
             )
             .child(
                 div()
                     .id("sidebar-outline")
-                    .px(px(8.0))
-                    .py(px(5.0))
+                    .flex_1()
+                    .h(px(24.0))
+                    .rounded(px(4.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .cursor_pointer()
-                    .bg(rgb(if self.sidebar_outline {
-                        palette.surface
-                    } else {
-                        palette.canvas
-                    }))
-                    .text_color(rgb(palette.text))
+                    .text_size(px(chef_theme::shared::TEXT_XS))
+                    .when(self.sidebar_outline, |d| {
+                        d.bg(rgb(palette.surface))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(palette.text))
+                    })
+                    .when(!self.sidebar_outline, |d| d.text_color(rgb(palette.text_2)))
                     .child(i18n::t("sidebar.outline"))
                     .on_mouse_down(MouseButton::Left, outline_toggle),
-            );
+            )
+            .on_children_prepainted(|bounds, _, _| {
+                for (id, bounds) in ["sidebar-pages", "sidebar-grid", "sidebar-outline"]
+                    .into_iter()
+                    .zip(bounds.iter())
+                {
+                    a11y::set_bounds(id, *bounds);
+                }
+            });
+        let sidebar_header = div()
+            .w_full()
+            .h(px(SIDEBAR_HEADER_H))
+            .flex()
+            .flex_row()
+            .items_center()
+            .border_b_1()
+            .border_color(rgb(palette.border))
+            .child(segmented);
         for (id, name, checked) in [
             (
                 "sidebar-pages",
@@ -11944,14 +12155,6 @@ impl Render for Viewer {
                 bounds: None,
             });
         }
-        sidebar_header = sidebar_header.on_children_prepainted(|bounds, _, _| {
-            for (id, bounds) in ["sidebar-pages", "sidebar-grid", "sidebar-outline"]
-                .into_iter()
-                .zip(bounds.iter())
-            {
-                a11y::set_bounds(id, *bounds);
-            }
-        });
         let sidebar_scroll = cx.listener(|this, ev: &ScrollWheelEvent, _window, cx| {
             cx.stop_propagation();
             let delta = ev.delta.pixel_delta(px(LINE_PX)).y.as_f32();
@@ -12317,7 +12520,8 @@ impl Render for Viewer {
                 .child(content)
                 .into_any_element()
         };
-        // Thanh dưới: số trang và lớp chữ của tài liệu.
+        // Thanh dưới: điều hướng trang, đọc ban đêm và lớp chữ của tài liệu.
+        let current_page = visible.first().copied().unwrap_or(0);
         let footer = div()
             .w_full()
             .h(px(FOOTER_H))
@@ -12330,26 +12534,112 @@ impl Render for Viewer {
             .text_color(rgb(palette.text_2))
             .border_t_1()
             .border_color(rgb(palette.border))
-            .child(format!(
-                "Trang {} / {}",
-                visible.first().copied().unwrap_or(0) + 1,
-                page_count
-            ))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.))
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .id("footer-prev-page")
+                            .w(px(22.))
+                            .h(px(22.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(palette.canvas)))
+                            .child(
+                                svg()
+                                    .path("icons/chevron-left.svg")
+                                    .size(px(13.))
+                                    .text_color(rgb(if current_page > 0 {
+                                        palette.text
+                                    } else {
+                                        palette.text_2
+                                    })),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                                    this.go_page(-1);
+                                    cx.notify();
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px(px(4.))
+                            .text_size(px(chef_theme::shared::TEXT_XS))
+                            .text_color(rgb(palette.text))
+                            .child(format!("Trang {} / {}", current_page + 1, page_count)),
+                    )
+                    .child(
+                        div()
+                            .id("footer-next-page")
+                            .w(px(22.))
+                            .h(px(22.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(palette.canvas)))
+                            .child(
+                                svg()
+                                    .path("icons/chevron-right.svg")
+                                    .size(px(13.))
+                                    .text_color(rgb(if current_page + 1 < page_count {
+                                        palette.text
+                                    } else {
+                                        palette.text_2
+                                    })),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                                    this.go_page(1);
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
                     .child(
                         div()
                             .id("night-toggle")
+                            .h(px(22.))
                             .px(px(6.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
                             .cursor_pointer()
+                            .text_size(px(chef_theme::shared::TEXT_XS))
                             .text_color(rgb(if self.night {
-                                palette.text
+                                palette.accent
                             } else {
                                 palette.text_2
                             }))
+                            .child(
+                                svg()
+                                    .path(if self.night {
+                                        "icons/sun.svg"
+                                    } else {
+                                        "icons/moon.svg"
+                                    })
+                                    .size(px(12.))
+                                    .text_color(rgb(if self.night {
+                                        palette.accent
+                                    } else {
+                                        palette.text_2
+                                    })),
+                            )
                             .child(if self.night {
                                 "Tắt đọc ban đêm"
                             } else {
@@ -12363,7 +12653,15 @@ impl Render for Viewer {
                                 }),
                             ),
                     )
-                    .child(self.kind.map_or("", |k| k.label())),
+                    .when(self.kind.is_some(), |row| {
+                        row.child(div().w(px(1.)).h(px(12.)).bg(rgb(palette.border)))
+                            .child(
+                                div()
+                                    .text_size(px(chef_theme::shared::TEXT_XS))
+                                    .text_color(rgb(palette.text_2))
+                                    .child(self.kind.map_or("", |k| k.label())),
+                            )
+                    }),
             );
         root.child(toolbar)
             .children(source_banner)
@@ -12382,7 +12680,11 @@ impl Render for Viewer {
                 // Menu bọc phần tử trong luồng; neo vào góc root để `at(x, y)` tính từ root.
                 div().absolute().top(px(0.0)).left(px(0.0)).child(menu)
             }))
-            .children(toolbar_more)
+            .children(toolbar_more.map(|menu| {
+                // Menu bọc phần tử trong luồng; neo vào góc root để `at(x, y)` tính từ root.
+                div().absolute().top(px(0.0)).left(px(0.0)).child(menu)
+            }))
+            .children(draw_popover)
     }
 }
 

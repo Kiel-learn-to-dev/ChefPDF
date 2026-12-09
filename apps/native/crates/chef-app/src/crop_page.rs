@@ -6,18 +6,19 @@
 use chef_ui::dialog::Width;
 use chef_ui::form::TextField;
 use chef_ui::i18n::{t, t_with};
+use chef_ui::select::{self, Select};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::TextInput;
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Subscription,
-    Window, div, prelude::*, px, rgba,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
+    Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
 use crate::page_range::{format_page_ranges, parse_page_ranges};
 use crate::process::{
     Colors, ProcessContext, ProcessEvent, ProcessView, Runner, focus_handles, parse_decimal,
-    radios, text_entity, wire,
+    radios, select_field, text_entity, wire,
 };
 
 // ---------------------------------------------------------------------------
@@ -260,7 +261,6 @@ pub struct CropDialog {
     kind_focus: Vec<FocusHandle>,
     method_focus: Vec<FocusHandle>,
     scope_focus: Vec<FocusHandle>,
-    paper_focus: Vec<FocusHandle>,
     fit_focus: Vec<FocusHandle>,
     return_to: FocusHandle,
     runner: Runner,
@@ -324,7 +324,6 @@ impl CropDialog {
             kind_focus: focus_handles(cx, 2),
             method_focus: focus_handles(cx, 3),
             scope_focus: focus_handles(cx, Scope::ALL.len()),
-            paper_focus: focus_handles(cx, Paper::ALL.len()),
             fit_focus: focus_handles(cx, 2),
             return_to,
             runner: Runner::default(),
@@ -364,7 +363,7 @@ impl CropDialog {
 }
 
 impl Render for CropDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
         let colors = Colors::of(dark);
         let entity = cx.entity();
@@ -481,22 +480,24 @@ impl Render for CropDialog {
             }
             Kind::Resize => {
                 let paper_e = entity.clone();
-                main = main.child(label(t("pageTools.resize.size"))).child(radios(
-                    "resize-paper",
+                let paper_options: Vec<SharedString> =
+                    Paper::ALL.iter().map(|p| t(p.i18n_key()).into()).collect();
+                let selected_paper = Paper::ALL
+                    .iter()
+                    .position(|p| *p == self.paper)
+                    .unwrap_or(1);
+                main = main.child(select_field(
                     t("pageTools.resize.size"),
-                    Paper::ALL.iter().map(|p| t(p.i18n_key())).collect(),
-                    &self.paper_focus,
-                    Paper::ALL
-                        .iter()
-                        .position(|p| *p == self.paper)
-                        .unwrap_or(1),
-                    (dark, true),
-                    move |i, _, cx| {
-                        paper_e.update(cx, |me, cx| {
-                            me.paper = Paper::ALL.get(i).copied().unwrap_or(Paper::A4);
-                            cx.notify();
-                        });
-                    },
+                    Select::new("resize-paper", t("pageTools.resize.size"), paper_options)
+                        .selected(selected_paper)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            paper_e.update(cx, |me, cx| {
+                                me.paper = Paper::ALL.get(i).copied().unwrap_or(Paper::A4);
+                                cx.notify();
+                            });
+                        }),
+                    dark,
                 ));
                 if self.paper == Paper::Custom {
                     main = main.child(
@@ -581,7 +582,11 @@ impl Render for CropDialog {
         let mut order = self.kind_focus.clone();
         order.extend(match self.kind {
             Kind::Crop => self.method_focus.clone(),
-            Kind::Resize => [self.paper_focus.clone(), self.fit_focus.clone()].concat(),
+            Kind::Resize => [
+                vec![select::trigger_focus("resize-paper", window, cx)],
+                self.fit_focus.clone(),
+            ]
+            .concat(),
         });
         order.extend(self.scope_focus.iter().cloned());
         let source: Vec<&Entity<TextInput>> = match (self.kind, self.method) {

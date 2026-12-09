@@ -14,19 +14,24 @@ use chef_ui::choice::{ToggleGroup, ToggleItem};
 use chef_ui::dialog::Width;
 use chef_ui::form::{CheckState, Checkbox, TextField};
 use chef_ui::i18n::{t, t_with};
+use chef_ui::select::{self, Select};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::TextInput;
 use gpui::{
     AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    Subscription, Window, div, prelude::*, px, rgba,
+    SharedString, Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::Value;
 
 use crate::custom_dialogs::{self, Custom};
-use crate::process::{Colors, ProcessContext, ProcessEvent, ProcessView, Runner, wire};
+use crate::process::{
+    Colors, ProcessContext, ProcessEvent, ProcessView, Runner, select_field, wire,
+};
 use crate::settings_dialog::SettingsPanel;
 use crate::sign_dialogs::DATE_FORMATS;
-use crate::sign_template_model::{ALIGNS, LAYOUTS, parse_template_file, template_file_text};
+use crate::sign_template_model::{
+    ALIGNS, LAYOUTS, VALIGNS, parse_template_file, template_file_text,
+};
 use crate::sign_template_view::{
     ListError, MAX_TEMPLATES, add_entry, duplicate_entry, layout_box, remove_entry, render_rows,
     replace_entry, sample_values,
@@ -63,21 +68,14 @@ pub struct TemplateStudio {
     /// Đã bấm Xóa một lần trên mẫu mặc định và đang chờ xác nhận.
     confirm_delete: bool,
     row_focus: Vec<FocusHandle>,
-    layout_focus: Vec<FocusHandle>,
     line_focus: Vec<FocusHandle>,
-    date_focus: Vec<FocusHandle>,
-    size_focus: Vec<FocusHandle>,
     align_focus: Vec<FocusHandle>,
+    valign_focus: Vec<FocusHandle>,
     flag_focus: Vec<FocusHandle>,
-    tcolor_focus: Vec<FocusHandle>,
-    bcolor_focus: Vec<FocusHandle>,
-    ccolor_focus: Vec<FocusHandle>,
-    bg_focus: Vec<FocusHandle>,
     /// Ảnh và logo của bản nháp (id mục thư viện, theo thứ tự `SLOTS`) và danh sách thư viện (chỉ đọc danh
     /// sách, không cần mở khóa).
     refs: [Option<String>; 2],
     library: Vec<crate::sig_library::Item>,
-    slot_focus: [Vec<FocusHandle>; 2],
     new_focus: FocusHandle,
     dup_focus: FocusHandle,
     del_focus: FocusHandle,
@@ -111,6 +109,36 @@ fn index_of(list: &[&str], value: Option<&str>) -> usize {
         .unwrap_or(0)
 }
 
+const PADDINGS: [f64; 4] = [0.0, 4.0, 8.0, 14.0];
+const IMAGE_RATIOS: [f64; 4] = [0.25, 0.35, 0.50, 0.65];
+
+fn nearest_index(choices: &[f64], value: Option<f64>, fallback: usize) -> usize {
+    let Some(v) = value.filter(|v| v.is_finite()) else {
+        return fallback;
+    };
+    choices
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| ((*a - v).abs()).total_cmp(&((*b - v).abs())))
+        .map_or(fallback, |(i, _)| i)
+}
+
+fn padding_index(template: &Value) -> usize {
+    nearest_index(
+        &PADDINGS,
+        template.get("padding").and_then(Value::as_f64),
+        1,
+    )
+}
+
+fn image_ratio_index(template: &Value) -> usize {
+    nearest_index(
+        &IMAGE_RATIOS,
+        template.get("imageRatio").and_then(Value::as_f64),
+        1,
+    )
+}
+
 fn date_index(template: &Value) -> usize {
     let pattern = template.get("dateFormat").and_then(Value::as_str);
     DATE_FORMATS
@@ -131,19 +159,23 @@ const GAP: f64 = 4.0;
 const CHECK_MAX: f64 = 20.0;
 const LOGO_MAX_SHARE: f64 = 0.3;
 
-/// Cột của khung xem trước (điểm, gốc trên trái), chia như lõi: logo ở phải, dấu ✓ trước chữ.
+/// Cột của khung xem trước (điểm, gốc trên trái), chia như lõi: ảnh trái/phải, logo ở phải, dấu ✓ trước chữ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PreviewColumns {
     /// Gốc và bề rộng truyền cho `layout_box` (đã cộng lề `padding` hai bên để vùng chữ khớp với lõi).
     text_x: f64,
     text_w: f64,
+    /// (x, y, rộng, cao) của ảnh chữ ký (khi `image-left` / `image-right`).
+    image: Option<(f64, f64, f64, f64)>,
+    /// Lớp ảnh mờ làm nền khi `layout == "image-background"`.
+    image_bg: bool,
     /// (x, y, cạnh) của dấu ✓.
     check: Option<(f64, f64, f64)>,
     /// (x, y, rộng, cao) của logo.
     logo: Option<(f64, f64, f64, f64)>,
 }
 
-fn preview_columns(template: &Value, has_logo: bool) -> PreviewColumns {
+fn preview_columns(template: &Value, has_image: bool, has_logo: bool) -> PreviewColumns {
     let pad = template
         .get("padding")
         .and_then(Value::as_f64)
@@ -157,13 +189,39 @@ fn preview_columns(template: &Value, has_logo: bool) -> PreviewColumns {
         (BOX_W - 2.0 * inset).max(0.0),
         (BOX_H - 2.0 * inset).max(0.0),
     );
-    let mut right = inset + cw;
+    let layout = template
+        .get("layout")
+        .and_then(Value::as_str)
+        .unwrap_or("text-only");
+    let ratio = template
+        .get("imageRatio")
+        .and_then(Value::as_f64)
+        .filter(|r| r.is_finite())
+        .unwrap_or(0.35)
+        .clamp(0.1, 0.9);
+    let (mut left, mut right) = (inset, inset + cw);
+    let image = if has_image && matches!(layout, "image-left" | "image-right") {
+        let share = cw * ratio;
+        if layout == "image-left" {
+            let box_ = (left, inset, share, ch);
+            left += share + GAP;
+            Some(box_)
+        } else {
+            let box_ = (right - share, inset, share, ch);
+            right -= share + GAP;
+            Some(box_)
+        }
+    } else {
+        None
+    };
+    let image_bg = has_image && layout == "image-background";
     let logo = has_logo.then(|| {
         let w = ch.min(cw * LOGO_MAX_SHARE);
+        let box_ = (right - w, inset, w, ch);
         right -= w + GAP;
-        (inset + cw - w, inset, w, ch)
+        box_
     });
-    let (mut tx, mut tw) = (inset, right - inset);
+    let (mut tx, mut tw) = (left, (right - left).max(0.0));
     let slot = CHECK_MAX.min(ch * 0.7);
     let check = (template.get("checkmark").and_then(Value::as_bool) == Some(true)
         && tw > 2.0 * slot + GAP)
@@ -176,6 +234,8 @@ fn preview_columns(template: &Value, has_logo: bool) -> PreviewColumns {
     PreviewColumns {
         text_x: tx - pad,
         text_w: tw + 2.0 * pad,
+        image,
+        image_bg,
         check,
         logo,
     }
@@ -214,25 +274,15 @@ impl TemplateStudio {
             error: false,
             confirm_delete: false,
             row_focus: handles(cx, MAX_TEMPLATES),
-            layout_focus: handles(cx, LAYOUTS.len()),
             line_focus: handles(cx, STUDIO_SOURCES.len()),
-            date_focus: handles(cx, DATE_FORMATS.len()),
-            size_focus: handles(cx, FONT_SIZES.len()),
             align_focus: handles(cx, ALIGNS.len()),
+            valign_focus: handles(cx, VALIGNS.len()),
             flag_focus: handles(cx, 4),
-            tcolor_focus: handles(cx, COLOR_CHOICES.len()),
-            bcolor_focus: handles(cx, COLOR_CHOICES.len()),
-            ccolor_focus: handles(cx, COLOR_CHOICES.len()),
-            bg_focus: handles(cx, BACKGROUNDS.len()),
             refs: [None, None],
             library: crate::sig_library::Library::load(
                 crate::settings::user_data_dir().join("library"),
             )
             .items,
-            slot_focus: [
-                handles(cx, LIBRARY_CHOICES + 1),
-                handles(cx, LIBRARY_CHOICES + 1),
-            ],
             new_focus: cx.focus_handle(),
             dup_focus: cx.focus_handle(),
             del_focus: cx.focus_handle(),
@@ -445,7 +495,9 @@ impl TemplateStudio {
     fn preview(&self, dark: bool) -> gpui::AnyElement {
         let t0 = &self.draft;
         let rows = render_rows(t0, &sample_values());
-        let cols = preview_columns(t0, self.refs[1].is_some());
+        let show_image =
+            self.refs[0].is_some() || t0.get("layout").and_then(Value::as_str) != Some("text-only");
+        let cols = preview_columns(t0, show_image, self.refs[1].is_some());
         let laid = layout_box(cols.text_w, BOX_H, t0, &rows);
         let border = t0
             .pointer("/border/color")
@@ -470,6 +522,45 @@ impl TemplateStudio {
             ))
             .border_1()
             .border_color(rgba(border.unwrap_or(0x00000000)));
+        if cols.image_bg {
+            frame = frame.child(
+                div()
+                    .id("tpl-preview-bg")
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .size_full()
+                    .border_1()
+                    .border_dashed()
+                    .border_color(rgba(if dark { 0x8A909955 } else { 0x9AA0A666 }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .text_color(rgba(if dark { 0x8A909966 } else { 0x6B728066 }))
+                    .child(t("tpl.image")),
+            );
+        }
+        if let Some((x, y, w, h)) = cols.image {
+            frame = frame.child(
+                div()
+                    .id("tpl-preview-image")
+                    .absolute()
+                    .left(px((x * ZOOM) as f32))
+                    .top(px((y * ZOOM) as f32))
+                    .w(px((w * ZOOM) as f32))
+                    .h(px((h * ZOOM) as f32))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(rgba(if dark { 0x8A9099FF } else { 0x9AA0A6FF }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .text_color(rgba(if dark { 0x8A9099FF } else { 0x6B7280FF }))
+                    .child(t("tpl.image")),
+            );
+        }
         if let Some((x, y, size)) = cols.check {
             let check = t0
                 .get("checkColor")
@@ -529,7 +620,7 @@ impl TemplateStudio {
 }
 
 impl Render for TemplateStudio {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
         let colors = Colors::of(dark);
         let entity = cx.entity();
@@ -584,68 +675,73 @@ impl Render for TemplateStudio {
             div()
                 .flex()
                 .flex_wrap()
-                .gap(px(8.))
+                .gap(px(6.))
                 .child(
                     Button::new("tpl-new", self.new_focus.clone())
                         .label(t("tpl.new"))
-                        .variant(Variant::Primary)
+                        .variant(Variant::Secondary)
                         .size(Size::Sm)
                         .dark(dark)
                         .on_click(move |_, _, cx| new_e.update(cx, |me, cx| me.create(cx))),
                 )
                 .child(
-                    Button::new("tpl-dup", self.dup_focus.clone())
-                        .label(t("tpl.duplicate"))
-                        .size(Size::Sm)
-                        .dark(dark)
-                        .disabled(!has_sel)
-                        .on_click(move |_, _, cx| dup_e.update(cx, |me, cx| me.duplicate(cx))),
-                )
-                .child(
-                    Button::new("tpl-default", self.default_focus.clone())
-                        .label(t(if is_default {
-                            "tpl.unsetDefault"
-                        } else {
-                            "tpl.setDefault"
-                        }))
-                        .size(Size::Sm)
-                        .dark(dark)
-                        .disabled(!has_sel)
-                        .on_click(move |_, _, cx| def_e.update(cx, |me, cx| me.make_default(cx))),
-                )
-                .child(
-                    Button::new("tpl-del", self.del_focus.clone())
-                        .label(t("tpl.delete"))
-                        .variant(Variant::Danger)
-                        .size(Size::Sm)
-                        .dark(dark)
-                        .disabled(!has_sel)
-                        .on_click(move |_, _, cx| del_e.update(cx, |me, cx| me.delete(cx))),
-                )
-                .child(
                     Button::new("tpl-import", self.import_focus.clone())
                         .label(t("tpl.import"))
+                        .variant(Variant::Ghost)
                         .size(Size::Sm)
                         .dark(dark)
                         .on_click(move |_, _, cx| import_e.update(cx, |me, cx| me.import(cx))),
                 )
-                .child(
-                    Button::new("tpl-export", self.export_focus.clone())
-                        .label(t("tpl.export"))
-                        .size(Size::Sm)
-                        .dark(dark)
-                        .disabled(!has_sel)
-                        .on_click(move |_, _, cx| exp_e.update(cx, |me, cx| me.export(cx))),
-                ),
+                .when(has_sel, |row| {
+                    row.child(
+                        Button::new("tpl-dup", self.dup_focus.clone())
+                            .label(t("tpl.duplicate"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| dup_e.update(cx, |me, cx| me.duplicate(cx))),
+                    )
+                    .child(
+                        Button::new("tpl-default", self.default_focus.clone())
+                            .label(t(if is_default {
+                                "tpl.unsetDefault"
+                            } else {
+                                "tpl.setDefault"
+                            }))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| {
+                                def_e.update(cx, |me, cx| me.make_default(cx))
+                            }),
+                    )
+                    .child(
+                        Button::new("tpl-export", self.export_focus.clone())
+                            .label(t("tpl.export"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| exp_e.update(cx, |me, cx| me.export(cx))),
+                    )
+                    .child(
+                        Button::new("tpl-del", self.del_focus.clone())
+                            .label(t("tpl.delete"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .on_click(move |_, _, cx| del_e.update(cx, |me, cx| me.delete(cx))),
+                    )
+                }),
         );
-        order.extend([
-            self.new_focus.clone(),
-            self.dup_focus.clone(),
-            self.default_focus.clone(),
-            self.del_focus.clone(),
-            self.import_focus.clone(),
-            self.export_focus.clone(),
-        ]);
+        order.extend([self.new_focus.clone(), self.import_focus.clone()]);
+        if has_sel {
+            order.extend([
+                self.dup_focus.clone(),
+                self.default_focus.clone(),
+                self.export_focus.clone(),
+                self.del_focus.clone(),
+            ]);
+        }
 
         if has_sel {
             let d = self.draft.clone();
@@ -660,19 +756,13 @@ impl Render for TemplateStudio {
 
             // Bố cục ảnh.
             let layout_e = entity.clone();
-            let items: Vec<ToggleItem> = LAYOUTS
+            let layout_options: Vec<SharedString> = LAYOUTS
                 .iter()
-                .enumerate()
-                .map(|(i, l)| {
-                    ToggleItem::new(
-                        ("tpl-layout", i as u32),
-                        self.layout_focus[i].clone(),
-                        t(&format!("tpl.layouts.{l}")),
-                    )
-                })
+                .map(|l| t(&format!("tpl.layouts.{l}")).into())
                 .collect();
-            main = main.child(
-                ToggleGroup::new("tpl-layout", t("tpl.layout"), items)
+            main = main.child(select_field(
+                t("tpl.layout"),
+                Select::new("tpl-layout", t("tpl.layout"), layout_options)
                     .selected(index_of(&LAYOUTS, d.get("layout").and_then(Value::as_str)))
                     .dark(dark)
                     .on_change(move |i, _, cx| {
@@ -687,8 +777,9 @@ impl Render for TemplateStudio {
                             )
                         })
                     }),
-            );
-            order.extend(self.layout_focus.iter().cloned());
+                dark,
+            ));
+            order.push(select::trigger_focus("tpl-layout", window, cx));
 
             // Dòng thông tin nào hiện.
             main = main.child(heading(t("tpl.lines")));
@@ -719,15 +810,11 @@ impl Render for TemplateStudio {
 
             // Ngày giờ.
             let date_e = entity.clone();
-            let date_items: Vec<ToggleItem> = DATE_FORMATS
-                .iter()
-                .enumerate()
-                .map(|(i, (_, key))| {
-                    ToggleItem::new(("tpl-date", i as u32), self.date_focus[i].clone(), t(key))
-                })
-                .collect();
-            main = main.child(
-                ToggleGroup::new("tpl-date", t("tpl.dateFormat"), date_items)
+            let date_options: Vec<SharedString> =
+                DATE_FORMATS.iter().map(|(_, key)| t(key).into()).collect();
+            main = main.child(select_field(
+                t("tpl.dateFormat"),
+                Select::new("tpl-date", t("tpl.dateFormat"), date_options)
                     .selected(date_index(&d))
                     .dark(dark)
                     .on_change(move |i, _, cx| {
@@ -742,31 +829,25 @@ impl Render for TemplateStudio {
                             )
                         })
                     }),
-            );
-            order.extend(self.date_focus.iter().cloned());
+                dark,
+            ));
+            order.push(select::trigger_focus("tpl-date", window, cx));
 
-            // Cỡ chữ và căn ngang.
+            // Cỡ chữ và căn lề.
             let size_e = entity.clone();
-            let size_items: Vec<ToggleItem> = FONT_SIZES
-                .iter()
-                .enumerate()
-                .map(|(i, s)| {
-                    ToggleItem::new(
-                        ("tpl-size", i as u32),
-                        self.size_focus[i].clone(),
-                        format!("{s}"),
-                    )
-                })
-                .collect();
-            main = main.child(
-                ToggleGroup::new("tpl-size", t("tpl.fontSize"), size_items)
+            let size_options: Vec<SharedString> =
+                FONT_SIZES.iter().map(|s| format!("{s}").into()).collect();
+            main = main.child(select_field(
+                t("tpl.fontSize"),
+                Select::new("tpl-size", t("tpl.fontSize"), size_options)
                     .selected(size_index(&d))
                     .dark(dark)
                     .on_change(move |i, _, cx| {
                         size_e.update(cx, |me, cx| me.edit(|t| set_size(t, i), cx))
                     }),
-            );
-            order.extend(self.size_focus.iter().cloned());
+                dark,
+            ));
+            order.push(select::trigger_focus("tpl-size", window, cx));
             let align_e = entity.clone();
             let align_items: Vec<ToggleItem> = ALIGNS
                 .iter()
@@ -779,24 +860,117 @@ impl Render for TemplateStudio {
                     )
                 })
                 .collect();
+            let valign_e = entity.clone();
+            let valign_items: Vec<ToggleItem> = VALIGNS
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    ToggleItem::new(
+                        ("tpl-valign", i as u32),
+                        self.valign_focus[i].clone(),
+                        t(&format!("tpl.valigns.{v}")),
+                    )
+                })
+                .collect();
             main = main.child(
-                ToggleGroup::new("tpl-align", t("tpl.align"), align_items)
-                    .selected(index_of(&ALIGNS, d.get("align").and_then(Value::as_str)))
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(12.))
+                    .child(
+                        ToggleGroup::new("tpl-align", t("tpl.align"), align_items)
+                            .selected(index_of(&ALIGNS, d.get("align").and_then(Value::as_str)))
+                            .dark(dark)
+                            .on_change(move |i, _, cx| {
+                                align_e.update(cx, |me, cx| {
+                                    me.edit(
+                                        |t| {
+                                            let mut n = t.clone();
+                                            n["align"] = ALIGNS[i].into();
+                                            n
+                                        },
+                                        cx,
+                                    )
+                                })
+                            }),
+                    )
+                    .child(
+                        ToggleGroup::new("tpl-valign", t("tpl.valign"), valign_items)
+                            .selected(index_of(&VALIGNS, d.get("valign").and_then(Value::as_str)))
+                            .dark(dark)
+                            .on_change(move |i, _, cx| {
+                                valign_e.update(cx, |me, cx| {
+                                    me.edit(
+                                        |t| {
+                                            let mut n = t.clone();
+                                            n["valign"] = VALIGNS[i].into();
+                                            n
+                                        },
+                                        cx,
+                                    )
+                                })
+                            }),
+                    ),
+            );
+            order.extend(self.align_focus.iter().cloned());
+            order.extend(self.valign_focus.iter().cloned());
+
+            let pad_e = entity.clone();
+            let pad_options: Vec<SharedString> = PADDINGS
+                .iter()
+                .map(|p| format!("{p:.0} pt").into())
+                .collect();
+            main = main.child(select_field(
+                t("tpl.padding"),
+                Select::new("tpl-padding", t("tpl.padding"), pad_options)
+                    .selected(padding_index(&d))
                     .dark(dark)
                     .on_change(move |i, _, cx| {
-                        align_e.update(cx, |me, cx| {
+                        pad_e.update(cx, |me, cx| {
                             me.edit(
                                 |t| {
                                     let mut n = t.clone();
-                                    n["align"] = ALIGNS[i].into();
+                                    n["padding"] = (PADDINGS[i] as i64).into();
                                     n
                                 },
                                 cx,
                             )
                         })
                     }),
-            );
-            order.extend(self.align_focus.iter().cloned());
+                dark,
+            ));
+            order.push(select::trigger_focus("tpl-padding", window, cx));
+
+            if matches!(
+                d.get("layout").and_then(Value::as_str),
+                Some("image-left" | "image-right")
+            ) {
+                let ratio_e = entity.clone();
+                let ratio_options: Vec<SharedString> = IMAGE_RATIOS
+                    .iter()
+                    .map(|r| format!("{:.0}%", r * 100.0).into())
+                    .collect();
+                main = main.child(select_field(
+                    t("tpl.imageRatio"),
+                    Select::new("tpl-ratio", t("tpl.imageRatio"), ratio_options)
+                        .selected(image_ratio_index(&d))
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            ratio_e.update(cx, |me, cx| {
+                                me.edit(
+                                    |t| {
+                                        let mut n = t.clone();
+                                        n["imageRatio"] = IMAGE_RATIOS[i].into();
+                                        n
+                                    },
+                                    cx,
+                                )
+                            })
+                        }),
+                    dark,
+                ));
+                order.push(select::trigger_focus("tpl-ratio", window, cx));
+            }
 
             // Các tùy chọn bật tắt.
             let flags: [(&str, &str); 4] = [
@@ -858,14 +1032,12 @@ impl Render for TemplateStudio {
                 (
                     "tpl-tcolor",
                     "tpl.textColor",
-                    &self.tcolor_focus,
                     color_index(d.get("textColor").and_then(Value::as_str)),
                     set_text_color as fn(&Value, usize) -> Value,
                 ),
                 (
                     "tpl-bcolor",
                     "tpl.borderColor",
-                    &self.bcolor_focus,
                     color_index(d.pointer("/border/color").and_then(Value::as_str)),
                     set_border_color,
                 ),
@@ -874,49 +1046,42 @@ impl Render for TemplateStudio {
                 groups.push((
                     "tpl-ccolor",
                     "tpl.checkColor",
-                    &self.ccolor_focus,
                     color_index(d.get("checkColor").and_then(Value::as_str)),
                     set_check_color,
                 ));
             }
-            for (name, label, focus, current, apply) in groups {
+            let color_options: Vec<SharedString> =
+                COLOR_CHOICES.iter().map(|(_, key)| t(key).into()).collect();
+            for (name, label, current, apply) in groups {
                 let color_e = entity.clone();
-                let items: Vec<ToggleItem> = COLOR_CHOICES
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (_, key))| {
-                        ToggleItem::new((name, i as u32), focus[i].clone(), t(key))
-                    })
-                    .collect();
-                main = main.child(
-                    ToggleGroup::new(name, t(label), items)
+                main = main.child(select_field(
+                    t(label),
+                    Select::new(name, t(label), color_options.clone())
                         .selected(current)
                         .dark(dark)
                         .on_change(move |i, _, cx| {
                             color_e.update(cx, |me, cx| me.edit(|t| apply(t, i), cx))
                         }),
-                );
-                order.extend(focus.iter().cloned());
+                    dark,
+                ));
+                order.push(select::trigger_focus(name, window, cx));
             }
 
             // Nền khung.
             let bg_e = entity.clone();
-            let bg_items: Vec<ToggleItem> = BACKGROUNDS
-                .iter()
-                .enumerate()
-                .map(|(i, (.., key))| {
-                    ToggleItem::new(("tpl-bg", i as u32), self.bg_focus[i].clone(), t(key))
-                })
-                .collect();
-            main = main.child(
-                ToggleGroup::new("tpl-bg", t("tpl.background"), bg_items)
+            let bg_options: Vec<SharedString> =
+                BACKGROUNDS.iter().map(|(.., key)| t(key).into()).collect();
+            main = main.child(select_field(
+                t("tpl.background"),
+                Select::new("tpl-bg", t("tpl.background"), bg_options)
                     .selected(background_index(&d))
                     .dark(dark)
                     .on_change(move |i, _, cx| {
                         bg_e.update(cx, |me, cx| me.edit(|t| set_background(t, i), cx))
                     }),
-            );
-            order.extend(self.bg_focus.iter().cloned());
+                dark,
+            ));
+            order.push(select::trigger_focus("tpl-bg", window, cx));
 
             // Ảnh chữ ký và logo lấy từ thư viện chữ ký. Lõi đặt ảnh theo bố cục, logo ở cột phải.
             for (k, (slot, name, label, empty)) in SLOTS.iter().enumerate() {
@@ -929,18 +1094,9 @@ impl Render for TemplateStudio {
                     choices.truncate(LIBRARY_CHOICES - 1);
                     choices.push(item.clone());
                 }
-                let focus = &self.slot_focus[k];
-                let mut items = vec![ToggleItem::new(
-                    (*name, 0u32),
-                    focus[0].clone(),
-                    t("tpl.noImage"),
-                )];
-                for (i, item) in choices.iter().enumerate() {
-                    items.push(ToggleItem::new(
-                        (*name, i as u32 + 1),
-                        focus[i + 1].clone(),
-                        item.name.clone(),
-                    ));
+                let mut options: Vec<SharedString> = vec![t("tpl.noImage").into()];
+                for item in &choices {
+                    options.push(item.name.clone().into());
                 }
                 let selected = self.refs[k]
                     .as_ref()
@@ -949,8 +1105,9 @@ impl Render for TemplateStudio {
                 let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
                 let slot_e = entity.clone();
                 let is_image = *slot == Slot::Image;
-                main = main.child(
-                    ToggleGroup::new(*name, t(label), items)
+                main = main.child(select_field(
+                    t(label),
+                    Select::new(*name, t(label), options)
                         .selected(selected)
                         .dark(dark)
                         .on_change(move |i, _, cx| {
@@ -971,8 +1128,9 @@ impl Render for TemplateStudio {
                                 cx.notify();
                             })
                         }),
-                );
-                order.extend(focus.iter().take(choices.len() + 1).cloned());
+                    dark,
+                ));
+                order.push(select::trigger_focus(*name, window, cx));
                 if choices.is_empty() {
                     main = main.child(
                         div()
@@ -1050,16 +1208,16 @@ mod tests {
     #[test]
     fn preview_columns_follow_the_core_layout() {
         let plain = serde_json::json!({"padding": 4.0, "border": null});
-        let c = preview_columns(&plain, false);
+        let c = preview_columns(&plain, false, false);
         assert_eq!(
             (c.text_x, c.text_w),
             (0.0, BOX_W),
             "không ✓, không logo: cả khung"
         );
-        assert!(c.check.is_none() && c.logo.is_none());
+        assert!(c.check.is_none() && c.logo.is_none() && c.image.is_none() && !c.image_bg);
 
         let full = serde_json::json!({"padding": 4.0, "border": {"width": 1.0}, "checkmark": true});
-        let c = preview_columns(&full, true);
+        let c = preview_columns(&full, false, true);
         let (inset, ch) = (5.0, BOX_H - 10.0);
         let (lx, ly, lw, lh) = c.logo.unwrap();
         assert_eq!((ly, lh), (inset, ch));
@@ -1071,6 +1229,55 @@ mod tests {
         let (area_x, area_w) = (c.text_x + 4.0, c.text_w - 8.0);
         assert!((area_x - (inset + ks + GAP)).abs() < 1e-9);
         assert!((area_x + area_w - (lx - GAP)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn preview_columns_support_image_layouts_and_ratios() {
+        let left = serde_json::json!({
+            "layout": "image-left", "padding": 4.0, "border": null, "imageRatio": 0.5
+        });
+        let c = preview_columns(&left, true, false);
+        let cw = BOX_W - 8.0;
+        let (ix, iy, iw, ih) = c.image.unwrap();
+        assert_eq!((ix, iy, ih), (4.0, 4.0, BOX_H - 8.0));
+        assert!((iw - cw * 0.5).abs() < 1e-9);
+        assert!((c.text_x + 4.0 - (4.0 + iw + GAP)).abs() < 1e-9);
+        assert!(!c.image_bg);
+
+        let right_logo = serde_json::json!({
+            "layout": "image-right", "padding": 4.0, "border": null, "imageRatio": 0.25
+        });
+        let c = preview_columns(&right_logo, true, true);
+        let (ix, _, iw, _) = c.image.unwrap();
+        let (lx, _, lw, _) = c.logo.unwrap();
+        assert!((iw - cw * 0.25).abs() < 1e-9);
+        assert!((ix + iw - (BOX_W - 4.0)).abs() < 1e-9);
+        assert!((lx + lw - (ix - GAP)).abs() < 1e-9);
+
+        let bg = serde_json::json!({"layout": "image-background", "padding": 4.0});
+        let c = preview_columns(&bg, true, false);
+        assert!(c.image.is_none() && c.image_bg);
+    }
+
+    #[test]
+    fn padding_and_ratio_indices_pick_nearest_preset() {
+        assert_eq!(padding_index(&serde_json::json!({})), 1);
+        assert_eq!(padding_index(&serde_json::json!({"padding": 0})), 0);
+        assert_eq!(padding_index(&serde_json::json!({"padding": 8.0})), 2);
+        assert_eq!(padding_index(&serde_json::json!({"padding": 13.5})), 3);
+        assert_eq!(image_ratio_index(&serde_json::json!({})), 1);
+        assert_eq!(
+            image_ratio_index(&serde_json::json!({"imageRatio": 0.25})),
+            0
+        );
+        assert_eq!(
+            image_ratio_index(&serde_json::json!({"imageRatio": 0.5})),
+            2
+        );
+        assert_eq!(
+            image_ratio_index(&serde_json::json!({"imageRatio": 0.65})),
+            3
+        );
     }
 
     #[test]
@@ -1114,6 +1321,9 @@ mod tests {
             "tpl.showTimezone",
             "tpl.fontSize",
             "tpl.align",
+            "tpl.valign",
+            "tpl.padding",
+            "tpl.imageRatio",
             "tpl.bold",
             "tpl.checkmark",
             "tpl.border",
@@ -1147,6 +1357,9 @@ mod tests {
         }
         for a in ALIGNS {
             all.push(format!("tpl.aligns.{a}"));
+        }
+        for v in VALIGNS {
+            all.push(format!("tpl.valigns.{v}"));
         }
         for s in STUDIO_SOURCES {
             all.push(format!("tpl.sources.{s}"));

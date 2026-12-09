@@ -469,6 +469,7 @@ impl RenderOnce for Menu {
             .border_color(rgba(c.border))
             .rounded(px(shared::RADIUS_LG))
             .shadow(shadow_md(self.dark))
+            .occlude()
             .on_action({
                 let nav = nav.clone();
                 move |_: &MenuNext, window, cx| {

@@ -13,11 +13,12 @@ use chef_ui::choice::{ToggleGroup, ToggleItem};
 use chef_ui::dialog::Width;
 use chef_ui::form::{CheckState, Checkbox, TextField};
 use chef_ui::i18n::{t, t_with};
+use chef_ui::select::{self, Select};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::TextInput;
 use gpui::{
     AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    Subscription, Window, div, prelude::*, px, rgba,
+    SharedString, Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
@@ -25,7 +26,8 @@ use crate::cert_model::{Expiry, StoreRow, store_rows};
 use crate::custom_dialogs::{self, Custom};
 use crate::initials_model::InitialsForm;
 use crate::process::{
-    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
+    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, select_field, spawn_job,
+    wire,
 };
 use crate::sign_anchor::{AnchorForm, place_from_anchor_params, validate_anchor_form};
 use crate::sign_request::{
@@ -305,7 +307,6 @@ pub struct SignDocDialog {
     level: usize,
     /// Thứ tự trong `CERTIFY`: không, khóa mọi thay đổi, điền form, điền form và chú thích.
     certify: usize,
-    certify_focus: Vec<FocusHandle>,
     /// Đóng dấu kèm (R6.26): dấu giáp lai (ảnh) và chữ ký nháy (chữ) trên mọi trang, đóng trước khi ký.
     seam_on: bool,
     seam_path: Option<String>,
@@ -317,21 +318,16 @@ pub struct SignDocDialog {
     tsa_urls: Vec<String>,
     error: Option<String>,
     pick_focus: FocusHandle,
-    placement_focus: Vec<FocusHandle>,
     add_field_focus: FocusHandle,
     /// Tên ô ký rỗng có sẵn sẽ ký vào (lõi vẽ khung ngay trong ô đó; không gửi page/rect).
     pending_field: Option<String>,
-    level_focus: Vec<FocusHandle>,
-    /// Ảnh trong khung chữ ký nhìn thấy (R6.15 một phần): cách đặt, file ảnh và tiêu điểm.
+    /// Ảnh trong khung chữ ký nhìn thấy (R6.15 một phần): cách đặt và file ảnh.
     img_layout: usize,
     img_path: Option<String>,
-    img_focus: Vec<FocusHandle>,
     img_pick_focus: FocusHandle,
-    /// Chọn ảnh từ thư viện mã hóa (R6.07, R6.15): kho, danh sách, ô mật khẩu và file tạm đã giải mã.
-    /// Mẫu đã lưu trong Studio: danh sách, lựa chọn (0 là mặc định của lõi) và tiêu điểm.
+    /// Mẫu đã lưu trong Studio: danh sách và lựa chọn (0 là mặc định của lõi).
     tpl_entries: Vec<Value>,
     tpl_choice: usize,
-    tpl_focus: Vec<FocusHandle>,
     lib_vault: crate::sig_vault::Vault,
     lib: crate::sig_library::Library,
     lib_open: bool,
@@ -351,7 +347,6 @@ pub struct SignDocDialog {
     /// Định dạng ngày giờ (chỉ số trong `DATE_FORMATS`) và có kèm múi giờ không.
     date_format: usize,
     show_tz: bool,
-    date_focus: Vec<FocusHandle>,
     tz_focus: FocusHandle,
     return_to: FocusHandle,
     runner: Runner,
@@ -403,7 +398,6 @@ impl SignDocDialog {
             anchor: cx.new(|cx| TextInput::new(cx, t("signDoc.anchor"))),
             level: 0,
             certify: 0,
-            certify_focus: (0..CERTIFY.len()).map(|_| cx.focus_handle()).collect(),
             seam_on: false,
             seam_path: None,
             seam_focus: cx.focus_handle(),
@@ -418,19 +412,13 @@ impl SignDocDialog {
             tsa_urls,
             error: None,
             pick_focus: cx.focus_handle(),
-            placement_focus: (0..4).map(|_| cx.focus_handle()).collect(),
             add_field_focus: cx.focus_handle(),
             pending_field: None,
-            level_focus: (0..2).map(|_| cx.focus_handle()).collect(),
             img_layout: 0,
             img_path: None,
-            img_focus: (0..IMAGE_LAYOUTS.len())
-                .map(|_| cx.focus_handle())
-                .collect(),
             img_pick_focus: cx.focus_handle(),
             tpl_entries: Vec::new(),
             tpl_choice: 0,
-            tpl_focus: (0..=TEMPLATE_CHOICES).map(|_| cx.focus_handle()).collect(),
             lib_vault: crate::sig_vault::Vault::new(
                 crate::settings::user_data_dir().join("library"),
             ),
@@ -455,7 +443,6 @@ impl SignDocDialog {
             applied: false,
             date_format: 0,
             show_tz: false,
-            date_focus: (0..DATE_FORMATS.len()).map(|_| cx.focus_handle()).collect(),
             tz_focus: cx.focus_handle(),
             return_to,
             runner: Runner::default(),
@@ -1160,7 +1147,7 @@ impl SignDocDialog {
 }
 
 impl Render for SignDocDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
         let colors = Colors::of(dark);
         let entity = cx.entity();
@@ -1173,44 +1160,21 @@ impl Render for SignDocDialog {
         let level_entity = entity.clone();
         let anchor_input = self.anchor.clone();
         let certify_entity = entity.clone();
-        let certify_items = CERTIFY
-            .iter()
-            .enumerate()
-            .map(|(i, (_, key))| {
-                ToggleItem::new(
-                    ("sign-certify", i as u32),
-                    self.certify_focus[i].clone(),
-                    t(key),
-                )
-            })
-            .collect::<Vec<_>>();
-        let placement_items = [
+        let certify_options: Vec<SharedString> =
+            CERTIFY.iter().map(|(_, key)| t(key).into()).collect();
+        let placement_options: Vec<SharedString> = [
             "signDoc.hidden",
             "signDoc.bottomRight",
             "signDoc.byAnchor",
             "signDoc.byField",
         ]
         .iter()
-        .enumerate()
-        .map(|(i, key)| {
-            ToggleItem::new(
-                ("sign-placement", i as u32),
-                self.placement_focus[i].clone(),
-                t(key),
-            )
-        })
-        .collect::<Vec<_>>();
-        let level_items = ["signDoc.levelBB", "signDoc.levelBT"]
+        .map(|key| t(key).into())
+        .collect();
+        let level_options: Vec<SharedString> = ["signDoc.levelBB", "signDoc.levelBT"]
             .iter()
-            .enumerate()
-            .map(|(i, key)| {
-                ToggleItem::new(
-                    ("sign-level", i as u32),
-                    self.level_focus[i].clone(),
-                    t(key),
-                )
-            })
-            .collect::<Vec<_>>();
+            .map(|key| t(key).into())
+            .collect();
 
         let signer_entity = entity.clone();
         let signer_items = ["signDoc.signerFile", "signDoc.signerStore"]
@@ -1342,8 +1306,9 @@ impl Render for SignDocDialog {
                 )
                 .dark(dark),
             )
-            .child(
-                ToggleGroup::new("sign-placement", t("signDoc.placement"), placement_items)
+            .child(select_field(
+                t("signDoc.placement"),
+                Select::new("sign-placement", t("signDoc.placement"), placement_options)
                     .selected(self.placement)
                     .dark(dark)
                     .on_change(move |i, _, cx| {
@@ -1352,7 +1317,8 @@ impl Render for SignDocDialog {
                             cx.notify();
                         });
                     }),
-            )
+                dark,
+            ))
             .when(self.placement == 2, |d| {
                 d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
             })
@@ -1369,26 +1335,20 @@ impl Render for SignDocDialog {
             )
             .when(self.placement != 0 && !self.tpl_entries.is_empty(), |d| {
                 let tpl_entity = cx.entity();
-                let mut items = vec![ToggleItem::new(
-                    ("sign-tpl", 0u32),
-                    self.tpl_focus[0].clone(),
-                    t("signDoc.tplNone"),
-                )];
-                for (i, entry) in self.tpl_entries.iter().enumerate() {
-                    items.push(ToggleItem::new(
-                        ("sign-tpl", i as u32 + 1),
-                        self.tpl_focus[i + 1].clone(),
-                        crate::template_studio_model::entry_name(entry),
-                    ));
+                let mut options: Vec<SharedString> = vec![t("signDoc.tplNone").into()];
+                for entry in &self.tpl_entries {
+                    options.push(crate::template_studio_model::entry_name(entry).into());
                 }
-                d.child(
-                    ToggleGroup::new("sign-tpl", t("signDoc.tpl"), items)
+                d.child(select_field(
+                    t("signDoc.tpl"),
+                    Select::new("sign-tpl", t("signDoc.tpl"), options)
                         .selected(self.tpl_choice)
                         .dark(dark)
                         .on_change(move |i, _, cx| {
                             tpl_entity.update(cx, |me, cx| me.choose_template(i, cx));
                         }),
-                )
+                    dark,
+                ))
             })
             .when(self.needs_library(), |d| {
                 let mut block = div().flex().flex_col().gap(px(6.));
@@ -1446,15 +1406,11 @@ impl Render for SignDocDialog {
                 let layout_entity = cx.entity();
                 let pick_entity = cx.entity();
                 let lib_toggle_entity = cx.entity();
-                let items: Vec<ToggleItem> = IMAGE_LAYOUTS
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (_, key))| {
-                        ToggleItem::new(("sign-image", i as u32), self.img_focus[i].clone(), t(key))
-                    })
-                    .collect();
-                d.child(
-                    ToggleGroup::new("sign-image", t("signDoc.image"), items)
+                let img_options: Vec<SharedString> =
+                    IMAGE_LAYOUTS.iter().map(|(_, key)| t(key).into()).collect();
+                d.child(select_field(
+                    t("signDoc.image"),
+                    Select::new("sign-image", t("signDoc.image"), img_options)
                         .selected(self.img_layout)
                         .dark(dark)
                         .on_change(move |i, _, cx| {
@@ -1463,29 +1419,25 @@ impl Render for SignDocDialog {
                                 cx.notify();
                             });
                         }),
-                )
+                    dark,
+                ))
                 .child({
                     let date_entity = cx.entity();
-                    let date_items: Vec<ToggleItem> = DATE_FORMATS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (_, key))| {
-                            ToggleItem::new(
-                                ("sign-date", i as u32),
-                                self.date_focus[i].clone(),
-                                t(key),
-                            )
-                        })
-                        .collect();
-                    ToggleGroup::new("sign-date", t("signDoc.dateFormat"), date_items)
-                        .selected(self.date_format)
-                        .dark(dark)
-                        .on_change(move |i, _, cx| {
-                            date_entity.update(cx, |me, cx| {
-                                me.date_format = i;
-                                cx.notify();
-                            });
-                        })
+                    let date_options: Vec<SharedString> =
+                        DATE_FORMATS.iter().map(|(_, key)| t(key).into()).collect();
+                    select_field(
+                        t("signDoc.dateFormat"),
+                        Select::new("sign-date", t("signDoc.dateFormat"), date_options)
+                            .selected(self.date_format)
+                            .dark(dark)
+                            .on_change(move |i, _, cx| {
+                                date_entity.update(cx, |me, cx| {
+                                    me.date_format = i;
+                                    cx.notify();
+                                });
+                            }),
+                        dark,
+                    )
                 })
                 .child({
                     let tz_entity = cx.entity();
@@ -1549,8 +1501,9 @@ impl Render for SignDocDialog {
                     .child(lib_section)
                 })
             })
-            .child(
-                ToggleGroup::new("sign-level", t("signDoc.level"), level_items)
+            .child(select_field(
+                t("signDoc.level"),
+                Select::new("sign-level", t("signDoc.level"), level_options)
                     .selected(self.level)
                     .dark(dark)
                     .on_change(move |i, _, cx| {
@@ -1560,9 +1513,11 @@ impl Render for SignDocDialog {
                             cx.notify();
                         });
                     }),
-            )
-            .child(
-                ToggleGroup::new("sign-certify", t("sign.certify.title"), certify_items)
+                dark,
+            ))
+            .child(select_field(
+                t("sign.certify.title"),
+                Select::new("sign-certify", t("sign.certify.title"), certify_options)
                     .selected(self.certify)
                     .dark(dark)
                     .on_change(move |i, _, cx| {
@@ -1571,7 +1526,8 @@ impl Render for SignDocDialog {
                             cx.notify();
                         });
                     }),
-            )
+                dark,
+            ))
             .when(self.certify != 0, |d| {
                 d.child(
                     div()
@@ -1689,19 +1645,14 @@ impl Render for SignDocDialog {
         order.push(self.reason.read(cx).focus_handle(cx));
         order.extend(self.reason_focus.iter().take(self.reasons.len()).cloned());
         order.push(self.location.read(cx).focus_handle(cx));
-        order.extend(self.placement_focus.iter().cloned());
+        order.push(select::trigger_focus("sign-placement", window, cx));
         order.push(self.add_field_focus.clone());
         if self.placement == 2 {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }
         if self.placement != 0 {
             if !self.tpl_entries.is_empty() {
-                order.extend(
-                    self.tpl_focus
-                        .iter()
-                        .take(self.tpl_entries.len() + 1)
-                        .cloned(),
-                );
+                order.push(select::trigger_focus("sign-tpl", window, cx));
             }
             if self.needs_library()
                 && self.lib_vault.exists()
@@ -1711,7 +1662,8 @@ impl Render for SignDocDialog {
                 order.push(self.lib_password.read(cx).focus_handle(cx));
                 order.push(self.logo_unlock_focus.clone());
             }
-            order.extend(self.date_focus.iter().cloned());
+            order.push(select::trigger_focus("sign-image", window, cx));
+            order.push(select::trigger_focus("sign-date", window, cx));
             if self.lib_open {
                 if self.lib_vault.is_unlocked() {
                     order.extend(self.lib_row_focus.iter().cloned());
@@ -1721,13 +1673,12 @@ impl Render for SignDocDialog {
                 }
             }
             order.push(self.tz_focus.clone());
-            order.extend(self.img_focus.iter().cloned());
             if self.img_layout > 0 {
                 order.push(self.img_pick_focus.clone());
             }
         }
-        order.extend(self.level_focus.iter().cloned());
-        order.extend(self.certify_focus.iter().cloned());
+        order.push(select::trigger_focus("sign-level", window, cx));
+        order.push(select::trigger_focus("sign-certify", window, cx));
         order.push(self.seam_focus.clone());
         if self.seam_on {
             order.push(self.seam_pick_focus.clone());

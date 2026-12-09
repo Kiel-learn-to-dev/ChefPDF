@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.11 E2E: hand-written sign dialog opened from the command palette, signs with a generated .pfx
@@ -237,6 +237,18 @@ open(sys.argv[1], 'wb').write(data)
         throw "could not scroll '$Id' into view"
     }
     function ClickAt([string]$Id) { ScrollTo $Id; ClickControl $Id }
+    function PickSelect([string]$Id, [int]$Idx) {
+        ScrollTo $Id
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
 
     Open-Command 'mau chu ky' 'Mẫu chữ ký' 'tpl-dialog'
     Expect 'R6.11 no templates yet, the editor is hidden' ($null -eq (Ctrl (State) 'tpl-name')) 'editor visible with nothing selected'
@@ -246,11 +258,11 @@ open(sys.argv[1], 'wb').write(data)
     WaitFor { $null -ne (Ctrl (State) 'tpl-name') } 'editor appears for the new template' 20
     Type-Into 'tpl-name' 'Mau A'
     ClickAt 'NamedInteger("tpl-line", 1)'
-    ClickAt 'NamedInteger("tpl-date", 2)'
+    PickSelect 'tpl-date' 2
     ClickAt 'NamedInteger("tpl-flag", 0)'
     ClickAt 'NamedInteger("tpl-flag", 1)'
-    ClickAt 'NamedInteger("tpl-tcolor", 2)'
-    ClickAt 'NamedInteger("tpl-bcolor", 3)'
+    PickSelect 'tpl-tcolor' 2
+    PickSelect 'tpl-bcolor' 3
     ClickControl 'tpl-dialog-run'
     WaitFor { (@(Entries)[0]).name -eq 'Mau A' } 'template saved with its new name' 20
     $e0 = @(Entries)[0]
@@ -301,8 +313,8 @@ open(sys.argv[1], 'wb').write(data)
     Start-Sleep -Milliseconds 400
     Send 'char pw123' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
-    ClickControl 'NamedInteger("sign-placement", 1)'
-    WaitFor { $null -ne (Ctrl (State) 'NamedInteger("sign-tpl", 1)') } 'saved templates are offered when signing' 20
+    PickSelect 'sign-placement' 1
+    WaitFor { $null -ne (Ctrl (State) 'sign-tpl') } 'saved templates are offered when signing' 20
     ClickControl 'sign-dialog-run'
     WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'signature applied as a revision' 90
     Send 'action saveedit' | Out-Null

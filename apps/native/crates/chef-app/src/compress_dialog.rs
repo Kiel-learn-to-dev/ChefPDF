@@ -3,7 +3,7 @@
 //! ghi qua `SettingsPanel`), ước tính dung lượng (`compress.estimate`) và nén theo dung lượng đích
 //! (`compress.fitSize`). Chạy phát `ApplyRevision` nên có hoàn tác. Logic thuần ở `compress_model.rs`.
 
-use chef_ui::button::{Button, Size};
+use chef_ui::button::Button;
 use chef_ui::dialog::Width;
 use chef_ui::form::TextField;
 use chef_ui::i18n::{t, t_with};
@@ -328,10 +328,9 @@ impl Render for CompressDialog {
         );
         let select_focus = select::trigger_focus(PRESET_SELECT, window, cx);
         let on_preset = entity.clone();
-        let preset_row = div().flex().items_center().gap(px(8.)).child(
+        let preset_row = div().flex().items_center().w_full().gap(px(8.)).child(
             Select::new(PRESET_SELECT, t("compress.presetCustom"), options)
                 .selected(self.preset)
-                .width(260.0)
                 .dark(dark)
                 .on_change(move |index, _, cx| {
                     on_preset.update(cx, |me, cx| me.choose_preset(index, cx));
@@ -350,7 +349,7 @@ impl Render for CompressDialog {
                     .items_end()
                     .gap(px(8.))
                     .child(
-                        div().w(px(160.)).child(
+                        div().flex_1().min_w_0().child(
                             TextField::new(
                                 "compress-preset-name",
                                 t("compress.presetName"),
@@ -362,7 +361,6 @@ impl Render for CompressDialog {
                     .child(
                         Button::new("compress-preset-save", self.save_focus.clone())
                             .label(t("compress.presetSaveConfirm"))
-                            .size(Size::Sm)
                             .dark(dark)
                             .on_click(move |_, _, cx| {
                                 on_save.update(cx, |me, cx| me.save_preset(cx));
@@ -371,7 +369,6 @@ impl Render for CompressDialog {
                     .child(
                         Button::new("compress-preset-delete", self.delete_focus.clone())
                             .label(t("compress.presetDelete"))
-                            .size(Size::Sm)
                             .dark(dark)
                             .disabled(!can_delete)
                             .on_click(move |_, _, cx| {
@@ -399,7 +396,7 @@ impl Render for CompressDialog {
                     .items_end()
                     .gap(px(8.))
                     .child(
-                        div().w(px(160.)).child(
+                        div().flex_1().min_w_0().child(
                             TextField::new(
                                 "compress-fit",
                                 t("compress.fitLabel"),
@@ -414,7 +411,6 @@ impl Render for CompressDialog {
                                 "compress.fitButton",
                                 &[("mb", self.fit_input.read(cx).text().trim())],
                             ))
-                            .size(Size::Sm)
                             .dark(dark)
                             .disabled(!can_fit)
                             .on_click(move |_, _, cx| {
@@ -436,7 +432,6 @@ impl Render for CompressDialog {
                     .child(
                         Button::new("compress-estimate", self.estimate_focus.clone())
                             .label(t("compress.estimateButton"))
-                            .size(Size::Sm)
                             .dark(dark)
                             .disabled(!can_work)
                             .on_click(move |_, _, cx| {

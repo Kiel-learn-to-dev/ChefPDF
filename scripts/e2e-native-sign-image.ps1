@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.15 E2E: hand-written sign dialog opened from the command palette, signs with a generated .pfx
@@ -200,24 +200,58 @@ open(sys.argv[1], 'wb').write(data)
         return ($null -ne $s.view -and [int]$s.view.pageCount -eq 2)
     } 'initial 2-page sample.pdf loaded'
 
+    function ScrollTo([string]$Id) {
+        # Ngưỡng theo px logic (không phụ thuộc DPR): đầu hộp thoại che đến khoảng 190, chân hộp thoại từ khoảng 750.
+        $prevY = $null; $still = 0
+        foreach ($i in 1..50) {
+            $st = State
+            $c = Ctrl $st $Id
+            if ($null -ne $c -and $null -ne $c.bounds) {
+                $top = [double]$c.bounds[1]; $bottom = $top + [double]$c.bounds[3]
+                if ($top -gt 200 -and $bottom -lt 740) { return }
+                # Cuộn mà vị trí đứng yên hai lần liền: hết đường cuộn (hộp ngắn hoặc điều khiển ở đáy), bấm như đang thấy.
+                if ($null -ne $prevY -and $top -eq $prevY) { $still++ } else { $still = 0 }
+                if ($still -ge 2) { return }
+                $prevY = $top
+                $dy = if ($top -le 200) { 120 } else { -120 }
+            } else { $dy = -120 }
+            Send "scroll 590 400 $dy" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        throw "could not scroll '$Id' into view"
+    }
+    function ClickAt([string]$Id) { ScrollTo $Id; ClickControl $Id }
+    function PickSelect([string]$Id, [int]$Idx) {
+        ScrollTo $Id
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
+
     Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
     ClickControl 'sign-pick'
     ClickControl 'sign-password'
     Start-Sleep -Milliseconds 400
     Send 'char pw123' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
-    Expect 'R6.15 no image options while the signature is hidden' ($null -eq (Ctrl (State) 'NamedInteger("sign-image", 1)')) 'image options visible for a hidden signature'
-    ClickControl 'NamedInteger("sign-placement", 1)'
-    WaitFor { $null -ne (Ctrl (State) 'NamedInteger("sign-image", 1)') } 'image layout choices appear' 20
-    ClickControl 'NamedInteger("sign-image", 1)'
+    Expect 'R6.15 no image options while the signature is hidden' ($null -eq (Ctrl (State) 'sign-image')) 'image options visible for a hidden signature'
+    PickSelect 'sign-placement' 1
+    WaitFor { $null -ne (Ctrl (State) 'sign-image') } 'image layout choices appear' 20
+    PickSelect 'sign-image' 1
     WaitFor { $null -ne (Ctrl (State) 'sign-image-pick') } 'image pick button appears' 20
     ClickControl 'sign-dialog-run'
     Start-Sleep -Milliseconds 800
     Expect 'R6.15 signing with an image layout but no image is refused' (($null -ne (Ctrl (State) 'sign-dialog')) -and ((Get-CurrentRevisionIndex) -ne 1)) 'signed without an image'
-    ClickControl 'NamedInteger("sign-date", 2)'
-    ClickControl 'sign-tz'
+    PickSelect 'sign-date' 2
+    ClickAt 'sign-tz'
     Start-Sleep -Milliseconds 300
-    ClickControl 'sign-image-pick'
+    ClickAt 'sign-image-pick'
     Start-Sleep -Milliseconds 400
     ClickControl 'sign-dialog-run'
     WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'signature applied as a revision' 90
@@ -225,7 +259,8 @@ open(sys.argv[1], 'wb').write(data)
     $probe = @'
 import sys, pikepdf
 d = pikepdf.open(sys.argv[1])
-sig = [x for x in d.Root.AcroForm.Fields if x.get("/FT") == "/Sig"]
+acro = d.Root.get("/AcroForm")
+sig = [x for x in acro.Fields if x.get("/FT") == "/Sig"] if acro and "/Fields" in acro else []
 def has_image(res, depth=0):
     if res is None or depth > 4: return False
     xo = res.get("/XObject")

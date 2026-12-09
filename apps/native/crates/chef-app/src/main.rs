@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Action, App, Bounds, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
+    Action, App, Bounds, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    prelude::*, px, size,
 };
 use gpui_platform::application;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -348,7 +349,7 @@ fn open_probe_window(cx: &mut App, min: Option<gpui::Size<gpui::Pixels>>) {
         PROBE_HEIGHT
     };
     let min = if task_dialog_probe { None } else { min };
-    let visible = std::env::var("CHEF_E2E_PROBE_VISIBLE").as_deref() == Ok("1") || e2e_visible();
+    let visible = std::env::var("CHEF_E2E_PROBE_VISIBLE").as_deref() == Ok("1");
     let origin = if visible {
         gpui::point(px(96.), px(96.))
     } else {
@@ -685,6 +686,11 @@ fn main() {
                         WindowOptions {
                             window_bounds: Some(WindowBounds::Windowed(bounds)),
                             window_min_size: min,
+                            titlebar: Some(TitlebarOptions {
+                                title: Some("Chef PDF".into()),
+                                appears_transparent: true,
+                                traffic_light_position: None,
+                            }),
                             // Tạo ẩn: GPUI không đặt vị trí khi show = false, còn show_offscreen tự làm.
                             show: false,
                             ..Default::default()
@@ -959,6 +965,11 @@ fn main() {
                                 cx,
                             ))),
                             window_min_size: min,
+                            titlebar: Some(TitlebarOptions {
+                                title: Some("Chef PDF".into()),
+                                appears_transparent: true,
+                                traffic_light_position: None,
+                            }),
                             ..Default::default()
                         },
                         |_, cx| {

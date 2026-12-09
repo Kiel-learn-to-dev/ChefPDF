@@ -7,20 +7,21 @@
 //! từng file mã hóa, vùng ký tự đặt, nhập PIN một lần cho lô token, kéo thả file, nối với quy trình.
 
 use chef_ui::button::{Button, Size, Variant};
-use chef_ui::choice::{ToggleGroup, ToggleItem};
 use chef_ui::dialog::Width;
 use chef_ui::form::{CheckState, Checkbox, TextField};
 use chef_ui::i18n::{t, t_with};
+use chef_ui::select::{self, Select};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::TextInput;
 use gpui::{
     AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    Subscription, Window, div, prelude::*, px, rgba,
+    SharedString, Subscription, Window, div, prelude::*, px, rgba,
 };
 
 use crate::custom_dialogs::{self, Custom};
 use crate::process::{
-    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
+    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, select_field, spawn_job,
+    wire,
 };
 use crate::sign_anchor::{AnchorForm, FixedForm};
 use crate::sign_batch::{
@@ -98,7 +99,6 @@ pub struct BatchSignDialog {
     pick_focus: FocusHandle,
     clear_focus: FocusHandle,
     retry_focus: FocusHandle,
-    placement_focus: Vec<FocusHandle>,
     verify_focus: FocusHandle,
     stop_focus: FocusHandle,
     return_to: FocusHandle,
@@ -152,7 +152,6 @@ impl BatchSignDialog {
             pick_focus: cx.focus_handle(),
             clear_focus: cx.focus_handle(),
             retry_focus: cx.focus_handle(),
-            placement_focus: (0..3).map(|_| cx.focus_handle()).collect(),
             verify_focus: cx.focus_handle(),
             stop_focus: cx.focus_handle(),
             return_to,
@@ -306,7 +305,7 @@ impl BatchSignDialog {
 }
 
 impl Render for BatchSignDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
         let colors = Colors::of(dark);
         let entity = cx.entity();
@@ -320,21 +319,14 @@ impl Render for BatchSignDialog {
         let verify_entity = entity.clone();
         let stop_entity = entity.clone();
         let anchor_input = self.anchor.clone();
-        let placement_items = [
+        let placement_options: Vec<SharedString> = [
             "signDoc.hidden",
             "signBatch.place.fixed",
             "signDoc.byAnchor",
         ]
         .iter()
-        .enumerate()
-        .map(|(i, key)| {
-            ToggleItem::new(
-                ("sign-batch-placement", i as u32),
-                self.placement_focus[i].clone(),
-                t(key),
-            )
-        })
-        .collect::<Vec<_>>();
+        .map(|key| t(key).into())
+        .collect();
 
         let mut file_list = div().flex().flex_col().gap(px(2.));
         for row in &self.files {
@@ -418,11 +410,12 @@ impl Render for BatchSignDialog {
                 )
                 .dark(dark),
             )
-            .child(
-                ToggleGroup::new(
+            .child(select_field(
+                t("signDoc.placement"),
+                Select::new(
                     "sign-batch-placement",
                     t("signDoc.placement"),
-                    placement_items,
+                    placement_options,
                 )
                 .selected(self.placement)
                 .dark(dark)
@@ -432,7 +425,8 @@ impl Render for BatchSignDialog {
                         cx.notify();
                     });
                 }),
-            )
+                dark,
+            ))
             .when(self.placement == 2, |d| {
                 d.child(
                     TextField::new("sign-batch-anchor", t("signDoc.anchor"), anchor_input)
@@ -558,7 +552,7 @@ impl Render for BatchSignDialog {
             self.password.read(cx).focus_handle(cx),
             self.reason.read(cx).focus_handle(cx),
         ];
-        order.extend(self.placement_focus.iter().cloned());
+        order.push(select::trigger_focus("sign-batch-placement", window, cx));
         if self.placement == 2 {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }

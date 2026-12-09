@@ -130,7 +130,8 @@ try {
     $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
 
     WaitFor { $c = Control 'draw-tool'; $null -ne $c -and -not $c.disabled } 'draw tool button'
-    for ($i = 0; $i -lt 6; $i++) { Click-Control 'draw-tool'; Start-Sleep -Milliseconds 150 }
+    Click-Control 'draw-tool'
+    Click-Control 'NamedInteger("draw-opt", 5)'
     WaitFor { (Control 'draw-tool').name -match 'Erase|Tẩy' } 'erase tool selected'
 
     Draw-Drag 500 330 900 520 'erase region'

@@ -896,8 +896,8 @@
       "description": "Biến các trang của \"{{name}}\" thành ảnh như bản quét. Chữ không còn chọn được. Có thể hoàn tác."
     },
     "overlay_watermark": {
-      "title": "Watermark",
-      "run": "Thêm watermark",
+      "title": "Đóng dấu mờ (Watermark)",
+      "run": "Thêm dấu mờ",
       "description": "Thêm chữ hoặc ảnh mờ lên các trang của \"{{name}}\". Có thể gỡ sạch sau này."
     },
     "stamp_text": {
@@ -1976,9 +1976,9 @@
     "general": "Chung",
     "language": "Ngôn ngữ",
     "theme": "Giao diện",
-    "themeSystem": "Theo hệ thống",
+    "themeSystem": "Mặc định (Sáng)",
     "themeLight": "Sáng",
-    "themeDark": "Tối",
+    "themeDark": "Xám",
     "files": "Lưu file",
     "defaultSaveDir": "Thư mục lưu mặc định",
     "defaultSaveDirHint": "Để trống thì lưu cạnh file gốc.",

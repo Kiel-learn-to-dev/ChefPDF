@@ -136,8 +136,13 @@ try {
     $script:pipe = [regex]::Match($logText, 'chef-native-\d+').Value
     $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
 
+    function Open-MoreTool([string]$ItemId) {
+        Click-Control 'viewer-more'
+        Click-Control $ItemId
+    }
+
     # 1-2. Open Links manager and add internal page link (page 1 -> page 2)
-    Click-Control 'links-manager'
+    Open-MoreTool 'toolbar-more-links'
     WaitFor { (Control 'links-add') -ne $null } 'links manager open'
     Click-Control 'links-add'
     Click-Control 'links-kind'
@@ -201,7 +206,7 @@ try {
     Write-Host 'VERIFIED page link jumped to page 2'
 
     # 9. Delete link 1, save, then Ctrl+Z undo + save -> both links restored
-    Click-Control 'links-manager'
+    Open-MoreTool 'toolbar-more-links'
     WaitFor { (Control 'links-row-1') -ne $null } 'links dialog reopened'
     Click-Control 'links-row-1'
     Click-Control 'links-delete'

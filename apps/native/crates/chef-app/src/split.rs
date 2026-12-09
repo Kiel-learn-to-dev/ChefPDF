@@ -6,17 +6,17 @@
 use std::path::{Path, PathBuf};
 
 use chef_ui::button::{Button, Size, Variant};
-use chef_ui::choice::{RadioGroup, RadioItem};
 use chef_ui::dialog::Width;
 use chef_ui::form::TextField;
 use chef_ui::i18n::{t, t_with};
+use chef_ui::select::{self, Select};
 use chef_ui::task_dialog::{
     ApplyTo, TaskAdvanced, TaskApplyTo, TaskDialog, TaskPreset, TaskResult, display_basename,
 };
 use chef_ui::text_input::TextInput;
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Subscription,
-    Window, div, prelude::*, px, rgba,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
+    Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ use crate::page_range::{
 };
 use crate::process::{
     Colors, JobFail, JobOk, ProcessContext, ProcessEvent, ProcessView, Runner, Target, file_stem,
-    parent_dir, spawn_jobs, text_entity, wire,
+    parent_dir, select_field, spawn_jobs, text_entity, wire,
 };
 
 /// Số tên file hiện trong cột xem trước.
@@ -281,7 +281,6 @@ pub struct SplitDialog {
     advanced_open: bool,
     apply_to: ApplyTo,
     extra_files: Vec<String>,
-    mode_focus: Vec<FocusHandle>,
     browse_focus: FocusHandle,
     advanced_focus: FocusHandle,
     var_focus: Vec<FocusHandle>,
@@ -333,9 +332,6 @@ impl SplitDialog {
             advanced_open: false,
             apply_to: ApplyTo::ThisFile,
             extra_files: Vec::new(),
-            mode_focus: (0..SplitMode::ALL.len())
-                .map(|_| cx.focus_handle())
-                .collect(),
             browse_focus: cx.focus_handle(),
             advanced_focus: cx.focus_handle(),
             var_focus: (0..TEMPLATE_VARIABLES.len())
@@ -497,7 +493,7 @@ impl SplitDialog {
 }
 
 impl Render for SplitDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
         let colors = Colors::of(dark);
         let entity = cx.entity();
@@ -530,11 +526,9 @@ impl Render for SplitDialog {
 
         // Chọn cách tách.
         let mode_entity = entity.clone();
-        let items: Vec<RadioItem> = SplitMode::ALL
+        let mode_options: Vec<SharedString> = SplitMode::ALL
             .iter()
-            .zip(&self.mode_focus)
-            .enumerate()
-            .map(|(index, (mode, focus))| {
+            .map(|mode| {
                 let key = match mode {
                     SplitMode::Ranges => "split.mode.ranges",
                     SplitMode::EveryN => "split.mode.everyN",
@@ -542,17 +536,25 @@ impl Render for SplitDialog {
                     SplitMode::MaxSize => "split.mode.maxSize",
                     SplitMode::OddEven => "split.mode.oddEven",
                 };
-                RadioItem::new(("split-mode", index as u32), focus.clone(), t(key))
+                t(key).into()
             })
             .collect();
-        let mode_group = RadioGroup::new("split-mode-group", t("split.modeLabel"), items)
-            .selected(SplitMode::ALL.iter().position(|m| *m == self.mode))
-            .dark(dark)
-            .on_change(move |index, _, cx| {
-                if let Some(mode) = SplitMode::ALL.get(index).copied() {
-                    mode_entity.update(cx, |me, cx| me.set_mode(mode, cx));
-                }
-            });
+        let selected_mode = SplitMode::ALL
+            .iter()
+            .position(|m| *m == self.mode)
+            .unwrap_or(0);
+        let mode_select = select_field(
+            t("split.modeLabel"),
+            Select::new("split-mode", t("split.modeLabel"), mode_options)
+                .selected(selected_mode)
+                .dark(dark)
+                .on_change(move |index, _, cx| {
+                    if let Some(mode) = SplitMode::ALL.get(index).copied() {
+                        mode_entity.update(cx, |me, cx| me.set_mode(mode, cx));
+                    }
+                }),
+            dark,
+        );
 
         let hint = |text: String| {
             div()
@@ -560,19 +562,7 @@ impl Render for SplitDialog {
                 .text_color(rgba(colors.muted))
                 .child(text)
         };
-        let mut fields = div().flex().flex_col().gap(px(12.)).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .text_size(px(chef_theme::shared::TEXT_MD))
-                        .text_color(rgba(colors.text))
-                        .child(t("split.modeLabel")),
-                )
-                .child(mode_group),
-        );
+        let mut fields = div().flex().flex_col().gap(px(12.)).child(mode_select);
         match self.mode {
             SplitMode::Ranges => {
                 let invalid = issue == Some(SplitIssue::RangesInvalid);
@@ -765,7 +755,7 @@ impl Render for SplitDialog {
                 });
             });
 
-        let mut tab_order: Vec<FocusHandle> = self.mode_focus.clone();
+        let mut tab_order: Vec<FocusHandle> = vec![select::trigger_focus("split-mode", window, cx)];
         for field in [&self.ranges, &self.n, &self.max_mb, &self.output_dir] {
             tab_order.push(field.read(cx).focus_handle(cx));
         }

@@ -17,11 +17,12 @@ use chef_rpc::ops::JobEnd;
 use chef_rpc::{CallError, Supervisor};
 use chef_ui::choice::{RadioGroup, RadioItem};
 use chef_ui::i18n;
+use chef_ui::select::Select;
 use chef_ui::task_dialog::{TaskDialog, TaskResult};
 use chef_ui::text_input::{TextInput, TextInputEvent};
 use gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription,
-    Window,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight, SharedString,
+    Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -512,6 +513,28 @@ pub fn radios(
         .horizontal(horizontal)
         .dark(dark)
         .on_change(on_change)
+}
+
+/// Ô chọn thả xuống có nhãn phía trên, cùng khoảng cách và kiểu chữ với `TextField`.
+pub fn select_field(label: impl Into<SharedString>, select: Select, dark: bool) -> gpui::Div {
+    let text_2 = if dark {
+        chef_theme::dark::C_TEXT_2
+    } else {
+        chef_theme::light::C_TEXT_2
+    };
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(chef_theme::shared::SPACE_2))
+        .child(
+            div()
+                .text_size(px(chef_theme::shared::TEXT_SM))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(chef_ui::button::pack(text_2)))
+                .child(label.into()),
+        )
+        .child(select)
 }
 
 /// `n` tiêu điểm mới cho một nhóm chọn.

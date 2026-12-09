@@ -14,11 +14,12 @@ use chef_ui::choice::Slider;
 use chef_ui::dialog::Width;
 use chef_ui::form::{CheckState, Checkbox, TextField};
 use chef_ui::i18n::{t, t_with};
+use chef_ui::select::{self, Select};
 use chef_ui::task_dialog::{TaskDialog, TaskResult, display_basename};
 use chef_ui::text_input::TextInput;
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Subscription,
-    Window, div, prelude::*, px, rgba,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
+    Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
@@ -28,7 +29,7 @@ use crate::page_range::{
 };
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, Target, file_stem,
-    focus_handles, parent_dir, parse_decimal, radios, spawn_jobs, text_entity, wire,
+    parent_dir, parse_decimal, select_field, spawn_jobs, text_entity, wire,
 };
 
 /// Số tên file hiện trong cột xem trước.
@@ -267,7 +268,6 @@ pub struct SmartSplitDialog {
     pattern: Entity<TextInput>,
     output_dir: Entity<TextInput>,
     template: Entity<TextInput>,
-    mode_focus: Vec<FocusHandle>,
     source_focus: FocusHandle,
     browse_focus: FocusHandle,
     ignore_focus: FocusHandle,
@@ -324,7 +324,6 @@ impl SmartSplitDialog {
             pattern,
             output_dir,
             template,
-            mode_focus: focus_handles(cx, SmartMode::ALL.len()),
             source_focus: cx.focus_handle(),
             browse_focus: cx.focus_handle(),
             ignore_focus: cx.focus_handle(),
@@ -512,7 +511,7 @@ impl SmartSplitDialog {
 }
 
 impl Render for SmartSplitDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.ctx.dark;
         let colors = Colors::of(dark);
         let entity = cx.entity();
@@ -570,29 +569,32 @@ impl Render for SmartSplitDialog {
             );
 
         let mode_e = entity.clone();
+        let mode_options: Vec<SharedString> = SmartMode::ALL
+            .iter()
+            .map(|m| t(m.i18n_key()).into())
+            .collect();
+        let selected_mode = SmartMode::ALL
+            .iter()
+            .position(|m| *m == self.mode)
+            .unwrap_or(0);
         let mut main = div()
             .flex()
             .flex_col()
             .gap(px(12.))
             .child(source_row)
-            .child(label(t("pageTools.smart.mode.label")));
-        main = main.child(radios(
-            "smart-mode",
-            t("pageTools.smart.mode.label"),
-            SmartMode::ALL.iter().map(|m| t(m.i18n_key())).collect(),
-            &self.mode_focus,
-            SmartMode::ALL
-                .iter()
-                .position(|m| *m == self.mode)
-                .unwrap_or(0),
-            (dark, false),
-            move |i, _, cx| {
-                mode_e.update(cx, |me, cx| {
-                    me.mode = SmartMode::ALL.get(i).copied().unwrap_or(SmartMode::Blank);
-                    cx.notify();
-                });
-            },
-        ));
+            .child(select_field(
+                t("pageTools.smart.mode.label"),
+                Select::new("smart-mode", t("pageTools.smart.mode.label"), mode_options)
+                    .selected(selected_mode)
+                    .dark(dark)
+                    .on_change(move |i, _, cx| {
+                        mode_e.update(cx, |me, cx| {
+                            me.mode = SmartMode::ALL.get(i).copied().unwrap_or(SmartMode::Blank);
+                            cx.notify();
+                        });
+                    }),
+                dark,
+            ));
         match self.mode {
             SmartMode::Blank => {
                 let (slider_e, drop_e, prev_e) = (entity.clone(), entity.clone(), entity.clone());
@@ -827,7 +829,7 @@ impl Render for SmartSplitDialog {
                 &[("name", &self.ctx.file_name)],
             ));
         }
-        let mut order = self.mode_focus.clone();
+        let mut order = vec![select::trigger_focus("smart-mode", window, cx)];
         order.extend([self.source_focus.clone(), self.browse_focus.clone()]);
         order.push(self.output_dir.read(cx).focus_handle(cx));
         order.push(self.template.read(cx).focus_handle(cx));

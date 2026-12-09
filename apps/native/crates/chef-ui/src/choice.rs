@@ -14,12 +14,12 @@ use std::rc::Rc;
 
 use chef_theme::{dark, light, shared};
 use gpui::{
-    App, BoxShadow, ElementId, FocusHandle, FontWeight, IntoElement, KeyBinding, RenderOnce,
-    SharedString, Window, actions, div, point, prelude::*, px, relative, rgba,
+    App, ElementId, FocusHandle, FontWeight, IntoElement, KeyBinding, RenderOnce, SharedString,
+    Window, actions, div, prelude::*, px, relative, rgba,
 };
 
 use crate::a11y::{self, Registered};
-use crate::button::{pack, ring};
+use crate::button::pack;
 
 actions!(
     chef_ui_choice,
@@ -125,7 +125,6 @@ struct Colors {
     text: u32,
     text_2: u32,
     accent: u32,
-    focus: u32,
 }
 
 impl Colors {
@@ -140,7 +139,6 @@ impl Colors {
                 text: pack(dark::C_TEXT),
                 text_2: pack(dark::C_TEXT_2),
                 accent: pack(dark::C_ACCENT),
-                focus: pack(dark::C_FOCUS),
             }
         } else {
             Colors {
@@ -152,14 +150,9 @@ impl Colors {
                 text: pack(light::C_TEXT),
                 text_2: pack(light::C_TEXT_2),
                 accent: pack(light::C_ACCENT),
-                focus: pack(light::C_FOCUS),
             }
         }
     }
-}
-
-fn focus_ring(c: &Colors) -> Vec<BoxShadow> {
-    vec![ring(c.surface, 2.0), ring(c.focus, 4.0)]
 }
 
 /// Một mục của nhóm chọn một (`.radio-row`).
@@ -338,7 +331,10 @@ impl RenderOnce for RadioGroup {
                 .gap(px(shared::SPACE_4))
                 .text_size(px(shared::TEXT_MD))
                 .text_color(rgba(c.text))
-                .focus_visible(|s| s.shadow(focus_ring(&c)))
+                .rounded(px(shared::RADIUS_SM))
+                .border_1()
+                .border_color(rgba(0))
+                .focus_visible(|s| s.border_color(rgba(c.accent)))
                 .when(!self.horizontal && i > 0, |r| r.mt(px(shared::SPACE_4)))
                 .child(dot)
                 .child(text);
@@ -470,8 +466,9 @@ impl RenderOnce for ToggleGroup {
             .flex()
             .flex_none()
             .items_center()
+            .h(px(shared::CONTROL_H))
             .gap(px(shared::SPACE_1))
-            .p(px(shared::SPACE_1))
+            .p(px(2.))
             .rounded(px(shared::RADIUS_MD))
             .bg(rgba(c.surface_sunken))
             .border_1()
@@ -493,6 +490,8 @@ impl RenderOnce for ToggleGroup {
                 }
             });
 
+        let show_label = !self.name.is_empty();
+        let label_text = self.name.clone();
         for (i, item) in self.items.into_iter().enumerate() {
             let on = i == self.selected;
             a11y::register(Registered {
@@ -512,19 +511,19 @@ impl RenderOnce for ToggleGroup {
                 .track_focus(&focus)
                 .flex()
                 .items_center()
-                .h(px(26.))
-                .px(px(shared::SPACE_5))
-                .rounded(px(shared::RADIUS_SM))
+                .h_full()
+                .px(px(10.))
+                .rounded(px(4.))
                 .text_size(px(shared::TEXT_SM))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgba(if on { c.text } else { c.text_2 }))
                 .cursor_pointer()
-                .focus_visible(|s| s.shadow(focus_ring(&c)))
+                .border_1()
+                .border_color(rgba(if on { c.border } else { 0 }))
+                .focus_visible(|s| s.border_color(rgba(c.accent)))
                 .child(item.label.clone());
             if on {
-                segment = segment
-                    .bg(rgba(c.surface))
-                    .shadow(vec![shadow_sm_bar(self.dark)]);
+                segment = segment.bg(rgba(c.surface));
             } else {
                 segment = segment.hover(|s| s.text_color(rgba(c.text)));
             }
@@ -541,7 +540,23 @@ impl RenderOnce for ToggleGroup {
                 },
             ));
         }
-        root
+        if show_label {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(shared::SPACE_2))
+                .child(
+                    div()
+                        .text_size(px(shared::TEXT_SM))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgba(c.text_2))
+                        .child(label_text),
+                )
+                .child(root)
+                .into_any_element()
+        } else {
+            root.into_any_element()
+        }
     }
 }
 
@@ -555,17 +570,6 @@ fn move_focus(
     let current = focus.iter().position(|f| f.is_focused(window));
     if let Some(next) = next_enabled(enabled, current, forward) {
         window.focus(&focus[next], cx);
-    }
-}
-
-/// Bóng `--shadow-sm` của mục đang chọn trong nhóm nút bật.
-fn shadow_sm_bar(is_dark: bool) -> BoxShadow {
-    let color = if is_dark { 0x0000_0059 } else { 0x1018_2814 };
-    BoxShadow {
-        color: rgba(color).into(),
-        offset: point(px(0.), px(1.)),
-        blur_radius: px(1.5),
-        spread_radius: px(0.),
     }
 }
 
@@ -655,7 +659,9 @@ impl RenderOnce for Slider {
             .items_center()
             .w(px(self.width))
             .h(px(20.))
-            .focus_visible(|s| s.shadow(focus_ring(&c)))
+            .border_1()
+            .border_color(rgba(0))
+            .focus_visible(|s| s.border_color(rgba(c.accent)))
             .rounded(px(shared::RADIUS_FULL));
 
         if let Some(listener) = self.on_change.clone() {
@@ -745,8 +751,7 @@ impl RenderOnce for Slider {
                     .rounded(px(shared::RADIUS_FULL))
                     .bg(rgba(c.surface))
                     .border_1()
-                    .border_color(rgba(c.border_strong))
-                    .shadow(vec![shadow_sm_bar(self.dark)]),
+                    .border_color(rgba(c.border_strong)),
             );
         root = root.child(track);
         root

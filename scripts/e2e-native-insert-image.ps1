@@ -158,16 +158,21 @@ try {
     $script:pipe = [regex]::Match($logText, 'chef-native-\d+').Value
     $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
 
+    function Open-MoreTool([string]$ItemId) {
+        Click-Control 'viewer-more'
+        Click-Control $ItemId
+        WaitFor { (Control $ItemId) -eq $null } "more menu closed after $ItemId"
+    }
+
     # 1. Insert first image proportionally
-    Click-Control 'insert-image'
-    WaitFor { (Control 'insert-image').name -ne '' } 'insert image active'
+    Open-MoreTool 'toolbar-more-insert-image'
     Pointer-Drag 450 260 650 460
     WaitFor { (Job-Count 'overlay.addImage') -ge 1 } 'first overlay.addImage'
     Save-Doc 'first image'
     Py $verifyPy @('first', $source)
 
     # 2. Insert second image overflowing past page right boundary (page right ~1162 logical px)
-    Click-Control 'insert-image'
+    Open-MoreTool 'toolbar-more-insert-image'
     Pointer-Drag 1040 450 1280 570
     WaitFor { (Job-Count 'overlay.addImage') -ge 2 } 'clipped overlay.addImage'
     Save-Doc 'clipped image'

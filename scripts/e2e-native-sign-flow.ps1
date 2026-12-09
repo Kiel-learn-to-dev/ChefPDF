@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.23 E2E: hand-written sign dialog opened from the command palette, signs with a generated .pfx
@@ -210,18 +210,36 @@ open(sys.argv[1], 'wb').write(data)
         Start-Sleep -Milliseconds 200
     }
     function ScrollTo([string]$Id) {
-        foreach ($i in 1..30) {
+        $prevY = $null; $still = 0
+        foreach ($i in 1..50) {
             $st = State
             $c = Ctrl $st $Id
-            if ($null -ne $c -and $null -ne $c.bounds -and (($c.bounds[1] + $c.bounds[3]) * [double]$st.controls.scale) -lt 740 -and ($c.bounds[1] * [double]$st.controls.scale) -gt 150) { return }
-            $dy = -240
-            if ($null -ne $c -and $null -ne $c.bounds -and ($c.bounds[1] * [double]$st.controls.scale) -lt 150) { $dy = 240 }
+            if ($null -ne $c -and $null -ne $c.bounds) {
+                $top = [double]$c.bounds[1]; $bottom = $top + [double]$c.bounds[3]
+                if ($top -gt 200 -and $bottom -lt 740) { return }
+                if ($null -ne $prevY -and $top -eq $prevY) { $still++ } else { $still = 0 }
+                if ($still -ge 2) { return }
+                $prevY = $top
+                $dy = if ($top -le 200) { 120 } else { -120 }
+            } else { $dy = -120 }
             Send "scroll 590 400 $dy" | Out-Null
             Start-Sleep -Milliseconds 200
         }
         throw "could not scroll '$Id' into view"
     }
     function ClickAt([string]$Id) { ScrollTo $Id; ClickControl $Id }
+    function PickSelect([string]$Id, [int]$Idx) {
+        ScrollTo $Id
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        ClickControl $Id
+        $opt = "$Id-opt-$Idx"
+        WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
+        ClickControl $opt
+    }
     function Open-Sign() {
         Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
         ClickControl 'sign-pick'
@@ -262,7 +280,7 @@ print(";".join(out))
 
     # 2) Ký vào ô có sẵn: không tạo thêm ô.
     Open-Sign
-    ClickControl 'NamedInteger("sign-placement", 3)'
+    PickSelect 'sign-placement' 3
     ClickControl 'sign-dialog-run'
     SaveAndWait 2
     WaitFor { (Probe $fields) -match 'signed' } 'signature saved in the ready-made field' 60
@@ -271,7 +289,7 @@ print(";".join(out))
 
     # 3) Người thứ hai ký tiếp: chữ ký trước vẫn hợp lệ, thứ tự ký được ghi.
     Open-Sign
-    ClickControl 'NamedInteger("sign-placement", 1)'
+    PickSelect 'sign-placement' 1
     ClickControl 'sign-dialog-run'
     SaveAndWait 3
     WaitFor { (Probe $verify) -match '^2 ' } 'two signatures saved' 60

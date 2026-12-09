@@ -532,7 +532,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_x, bounds.top()),
                         size(px(2.), bounds.size.height),
                     ),
-                    gpui::blue(),
+                    gpui::rgba(crate::button::pack(chef_theme::light::C_ACCENT)),
                 )),
             )
         } else {
@@ -548,7 +548,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    gpui::rgba(0x3311ff30),
+                    gpui::rgba(0xe11d_2e2e),
                 )),
                 None,
             )
@@ -639,7 +639,9 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .overflow_hidden()
-            .h(px(28.))
+            .h(px(chef_theme::shared::CONTROL_H_SM))
+            .rounded(px(chef_theme::shared::RADIUS_MD))
+            .text_size(px(chef_theme::shared::TEXT_MD))
             .w_full()
             .px(px(8.))
             .items_center()

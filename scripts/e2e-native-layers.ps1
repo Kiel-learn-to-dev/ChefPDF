@@ -170,9 +170,14 @@ try {
     $script:pipe = [regex]::Match($logText, 'chef-native-\d+').Value
     $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
 
+    function Open-MoreTool([string]$ItemId) {
+        Click-Control 'viewer-more'
+        Click-Control $ItemId
+    }
+
     # 1. Open layers panel & toggle Watermarks visibility (cache invalidation + immediate render + saved PDF pixel check)
-    WaitFor { $c = Control 'layers-manager'; $null -ne $c -and -not $c.disabled } 'layers button'
-    Click-Control 'layers-manager'
+    WaitFor { $c = Control 'viewer-more'; $null -ne $c -and -not $c.disabled } 'more button'
+    Open-MoreTool 'toolbar-more-layers'
     WaitFor { $null -ne (Control 'layers-row-0') -and $null -ne (Control 'layers-row-1') } 'layers rows listed'
     $rendersBeforeToggle = (State).renders
     Click-Control 'layers-toggle-0'
@@ -191,7 +196,7 @@ try {
     Py $verifyPy @('hidden-watermark', $source)
 
     # 2. Reopen panel, rename Watermarks -> Brand Mark, save and verify /Name persists
-    Click-Control 'layers-manager'
+    Open-MoreTool 'toolbar-more-layers'
     WaitFor { $null -ne (Control 'layers-row-0') } 'layers panel reopened'
     Click-Control 'layers-row-0'
     Type-Field 'layers-name' 'Brand Mark'
@@ -203,7 +208,7 @@ try {
     Py $verifyPy @('renamed', $source)
 
     # 3. View-by-type filter (text, then path, then off)
-    Click-Control 'layers-manager'
+    Open-MoreTool 'toolbar-more-layers'
     WaitFor { $null -ne (Control 'layers-filter-text') } 'filter buttons ready'
     Click-Control 'layers-filter-text'
     WaitFor {
