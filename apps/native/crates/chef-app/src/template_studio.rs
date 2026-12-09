@@ -25,7 +25,8 @@ use serde_json::Value;
 
 use crate::custom_dialogs::{self, Custom};
 use crate::process::{
-    Colors, ProcessContext, ProcessEvent, ProcessView, Runner, select_field, wire,
+    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, select_field, spawn_job,
+    wire,
 };
 use crate::settings_dialog::SettingsPanel;
 use crate::sign_dialogs::DATE_FORMATS;
@@ -33,14 +34,15 @@ use crate::sign_template_model::{
     ALIGNS, LAYOUTS, VALIGNS, parse_template_file, template_file_text,
 };
 use crate::sign_template_view::{
-    ListError, MAX_TEMPLATES, add_entry, duplicate_entry, layout_box, remove_entry, render_rows,
-    replace_entry, sample_values,
+    ListError, MAX_TEMPLATES, add_entry, bind_template, bound_template, duplicate_entry,
+    layout_box, remove_entry, render_rows, replace_entry, sample_values, values_from_cert,
 };
 use crate::template_studio_model::{
     BACKGROUNDS, COLOR_CHOICES, FONT_SIZES, LIBRARY_CHOICES, STUDIO_SOURCES, Slot,
-    background_index, color_index, entry_id, entry_name, entry_template, fresh_id, library_ref,
-    line_enabled, new_entry, save_draft, set_background, set_border_color, set_check_color,
-    set_line, set_size, set_text_color, size_index, slot_items, with_library_ref,
+    background_index, color_index, date_parts_from_unix, entry_cert_fingerprint, entry_id,
+    entry_name, entry_template, fresh_id, library_ref, line_enabled, line_text, new_entry,
+    save_draft, set_background, set_border_color, set_check_color, set_line, set_line_text,
+    set_size, set_text_color, size_index, slot_items, with_library_ref,
 };
 
 /// Hai ô thư viện của mẫu theo thứ tự hiển thị, với id điều khiển và khóa i18n.
@@ -63,6 +65,17 @@ pub struct TemplateStudio {
     draft: Value,
     name: Entity<TextInput>,
     header: Entity<TextInput>,
+    signer_override: Entity<TextInput>,
+    custom_line: Entity<TextInput>,
+    data_source: usize,
+    data_source_focus: Vec<FocusHandle>,
+    cert_pfx_path: Option<String>,
+    cert_password: Entity<TextInput>,
+    cert_info: Option<Value>,
+    cert_values: Option<crate::sign_template_view::SignValues>,
+    cert_pick_focus: FocusHandle,
+    cert_read_focus: FocusHandle,
+    bind_cert_focus: FocusHandle,
     message: Option<String>,
     error: bool,
     /// Đã bấm Xóa một lần trên mẫu mặc định và đang chờ xác nhận.
@@ -250,6 +263,33 @@ fn parse_hex(s: &str) -> Option<u32> {
         .map(|v| (v << 8) | 0xFF)
 }
 
+fn cert_fingerprint(info: &Value) -> Option<String> {
+    info.get("fingerprintSha256")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase)
+}
+
+fn cert_display_name(info: &Value) -> String {
+    info.pointer("/identity/personName")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            info.get("subjectCommonName")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn shown_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map_or_else(|| path.to_string(), str::to_string)
+}
+
 impl TemplateStudio {
     fn new(ctx: ProcessContext, return_to: FocusHandle, cx: &mut Context<Self>) -> Self {
         let (entries, default_id) = match ctx.settings.as_ref() {
@@ -270,6 +310,21 @@ impl TemplateStudio {
             draft: Value::Null,
             name: cx.new(|cx| TextInput::new(cx, t("tpl.name"))),
             header: cx.new(|cx| TextInput::new(cx, t("tpl.header"))),
+            signer_override: cx.new(|cx| TextInput::new(cx, t("tpl.lineTextHint"))),
+            custom_line: cx.new(|cx| TextInput::new(cx, t("tpl.customText"))),
+            data_source: 0,
+            data_source_focus: handles(cx, 2),
+            cert_pfx_path: None,
+            cert_password: cx.new(|cx| {
+                let mut input = TextInput::new(cx, t("tpl.pfxPassword"));
+                input.set_secure(true, cx);
+                input
+            }),
+            cert_info: None,
+            cert_values: None,
+            cert_pick_focus: cx.focus_handle(),
+            cert_read_focus: cx.focus_handle(),
+            bind_cert_focus: cx.focus_handle(),
             message: None,
             error: false,
             confirm_delete: false,
@@ -328,14 +383,22 @@ impl TemplateStudio {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string();
+                let signer_override = line_text(&self.draft, "signerName");
+                let custom_line = line_text(&self.draft, "custom");
                 self.name.update(cx, |i, cx| i.set_text(&name, cx));
                 self.header.update(cx, |i, cx| i.set_text(&header, cx));
+                self.signer_override
+                    .update(cx, |i, cx| i.set_text(&signer_override, cx));
+                self.custom_line
+                    .update(cx, |i, cx| i.set_text(&custom_line, cx));
             }
             None => {
                 self.draft = Value::Null;
                 self.refs = [None, None];
                 self.name.update(cx, |i, cx| i.set_text("", cx));
                 self.header.update(cx, |i, cx| i.set_text("", cx));
+                self.signer_override.update(cx, |i, cx| i.set_text("", cx));
+                self.custom_line.update(cx, |i, cx| i.set_text("", cx));
             }
         }
         cx.notify();
@@ -418,11 +481,18 @@ impl TemplateStudio {
         let Some(index) = self.selected else {
             return;
         };
-        let (name, header) = (
+        let (name, header, signer_override, custom_line) = (
             self.name.read(cx).text().to_string(),
             self.header.read(cx).text().to_string(),
+            self.signer_override.read(cx).text().to_string(),
+            self.custom_line.read(cx).text().to_string(),
         );
-        let mut saved = save_draft(&self.entries[index], &self.draft, &name, &header);
+        let draft = set_line_text(
+            &set_line_text(&self.draft, "signerName", &signer_override),
+            "custom",
+            &custom_line,
+        );
+        let mut saved = save_draft(&self.entries[index], &draft, &name, &header);
         for (k, (slot, ..)) in SLOTS.iter().enumerate() {
             saved = with_library_ref(&saved, *slot, self.refs[k].as_deref());
         }
@@ -430,6 +500,89 @@ impl TemplateStudio {
         self.persist(cx);
         self.select(Some(index), cx);
         self.say(t("tpl.saved"), false, cx);
+    }
+
+    fn pick_cert_pfx(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = crate::dialogs::open_pfx(self.ctx.initial_dir.as_deref()) {
+            self.cert_pfx_path = Some(path.display().to_string());
+            self.cert_password.update(cx, |i, cx| i.set_text("", cx));
+            self.cert_info = None;
+            self.cert_values = None;
+            self.message = None;
+            self.error = false;
+            cx.notify();
+        }
+    }
+
+    /// Đọc chứng thư `.pfx`/`.p12` qua `sign.certInfo` để xem trước dữ liệu thật và gắn mẫu (R6.12, R6.13).
+    /// Mật khẩu chỉ gửi một lần trong tham số, xóa khỏi ô ngay khi gửi.
+    fn read_cert(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.cert_pfx_path.clone() else {
+            return;
+        };
+        if self.runner.running {
+            return;
+        }
+        let password = self.cert_password.read(cx).text().to_string();
+        self.cert_password.update(cx, |i, cx| i.set_text("", cx));
+        self.message = None;
+        self.error = false;
+        let ctx = self.ctx.clone();
+        let mut params = serde_json::json!({"pfxPath": path});
+        if !password.is_empty() {
+            params["password"] = serde_json::json!(password);
+        }
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.certInfo",
+            params,
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => {
+                        let info = ok.data;
+                        let now = date_parts_from_unix(crate::cert_manager::now_secs(), 420);
+                        let values = values_from_cert(&info, now);
+                        let who = cert_display_name(&info);
+                        let fp = cert_fingerprint(&info);
+                        me.cert_info = Some(info);
+                        me.cert_values = Some(values);
+                        if let Some(bound) = bound_template(&me.entries, fp.as_deref())
+                            && let Some(idx) = me
+                                .entries
+                                .iter()
+                                .position(|e| entry_id(e) == entry_id(bound))
+                        {
+                            me.select(Some(idx), cx);
+                        }
+                        me.say(t_with("tpl.certLoaded", &[("name", &who)]), false, cx);
+                    }
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(message)) => {
+                        me.cert_info = None;
+                        me.cert_values = None;
+                        me.say(message, true, cx);
+                    }
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn bind_to_cert(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_id() else {
+            self.say(t("tpl.saveFirst"), true, cx);
+            return;
+        };
+        let Some(fp) = self.cert_info.as_ref().and_then(cert_fingerprint) else {
+            return;
+        };
+        self.entries = bind_template(&self.entries, &id, on.then_some(fp.as_str()));
+        self.persist(cx);
+        self.say(t(if on { "tpl.bound" } else { "tpl.unbound" }), false, cx);
     }
 
     fn export(&mut self, cx: &mut Context<Self>) {
@@ -491,10 +644,26 @@ impl TemplateStudio {
         }
     }
 
-    /// Khung xem trước gần đúng bằng cùng công thức xếp chữ (`layout_box`) với dữ liệu mẫu.
-    fn preview(&self, dark: bool) -> gpui::AnyElement {
-        let t0 = &self.draft;
-        let rows = render_rows(t0, &sample_values());
+    /// Khung xem trước gần đúng bằng cùng công thức xếp chữ (`layout_box`) với dữ liệu mẫu hoặc chứng thư.
+    fn preview(&self, dark: bool, cx: &Context<Self>) -> gpui::AnyElement {
+        let t_live = set_line_text(
+            &set_line_text(
+                &self.draft,
+                "signerName",
+                self.signer_override.read(cx).text(),
+            ),
+            "custom",
+            self.custom_line.read(cx).text(),
+        );
+        let t0 = &t_live;
+        let values = if self.data_source == 1
+            && let Some(v) = &self.cert_values
+        {
+            v.clone()
+        } else {
+            sample_values()
+        };
+        let rows = render_rows(t0, &values);
         let show_image =
             self.refs[0].is_some() || t0.get("layout").and_then(Value::as_str) != Some("text-only");
         let cols = preview_columns(t0, show_image, self.refs[1].is_some());
@@ -650,6 +819,9 @@ impl Render for TemplateStudio {
             let mut label = entry_name(entry);
             if entry_id(entry) == self.default_id {
                 label = format!("{label} · {}", t("tpl.defaultBadge"));
+            }
+            if entry_cert_fingerprint(entry).is_some() {
+                label = format!("{label} · {}", t("tpl.boundBadge"));
             }
             let mut b = Button::new(("tpl-row", i as u32), self.row_focus[i].clone())
                 .label(label)
@@ -807,6 +979,25 @@ impl Render for TemplateStudio {
             }
             main = main.child(lines);
             order.extend(self.line_focus.iter().cloned());
+            main = main
+                .child(
+                    TextField::new(
+                        "tpl-signer-override",
+                        t("tpl.lineText"),
+                        self.signer_override.clone(),
+                    )
+                    .dark(dark),
+                )
+                .child(
+                    TextField::new(
+                        "tpl-custom-line",
+                        t("tpl.customText"),
+                        self.custom_line.clone(),
+                    )
+                    .dark(dark),
+                );
+            order.push(self.signer_override.read(cx).focus_handle(cx));
+            order.push(self.custom_line.read(cx).focus_handle(cx));
 
             // Ngày giờ.
             let date_e = entity.clone();
@@ -1141,10 +1332,137 @@ impl Render for TemplateStudio {
                 }
             }
 
+            // Nguồn dữ liệu xem thử và gắn mẫu với chứng thư (R6.12, R6.13).
+            let src_e = entity.clone();
+            let src_items = ["tpl.sourceSample", "tpl.sourceCert"]
+                .iter()
+                .enumerate()
+                .map(|(i, key)| {
+                    ToggleItem::new(
+                        ("tpl-data-source", i as u32),
+                        self.data_source_focus[i].clone(),
+                        t(key),
+                    )
+                })
+                .collect::<Vec<_>>();
+            main = main.child(
+                ToggleGroup::new("tpl-data-source", t("tpl.dataSource"), src_items)
+                    .selected(self.data_source)
+                    .dark(dark)
+                    .on_change(move |i, _, cx| {
+                        src_e.update(cx, |me, cx| {
+                            me.data_source = i;
+                            cx.notify();
+                        });
+                    }),
+            );
+            order.extend(self.data_source_focus.iter().cloned());
+
+            if self.data_source == 1 {
+                let pick_e = entity.clone();
+                main = main.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            Button::new("tpl-pick-pfx", self.cert_pick_focus.clone())
+                                .label(t("tpl.pickPfx"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .on_click(move |_, _, cx| {
+                                    pick_e.update(cx, |me, cx| me.pick_cert_pfx(cx));
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(small))
+                                .text_color(rgba(colors.muted))
+                                .child(
+                                    self.cert_pfx_path
+                                        .as_deref()
+                                        .map_or_else(|| t("signDoc.noFile"), shown_name),
+                                ),
+                        ),
+                );
+                order.push(self.cert_pick_focus.clone());
+
+                if self.cert_pfx_path.is_some() {
+                    let read_e = entity.clone();
+                    main = main
+                        .child(
+                            TextField::new(
+                                "tpl-pfx-password",
+                                t("tpl.pfxPassword"),
+                                self.cert_password.clone(),
+                            )
+                            .dark(dark),
+                        )
+                        .child(
+                            div().flex().child(
+                                Button::new("tpl-read-cert", self.cert_read_focus.clone())
+                                    .label(t("tpl.readCert"))
+                                    .size(Size::Sm)
+                                    .dark(dark)
+                                    .disabled(self.runner.running)
+                                    .on_click(move |_, _, cx| {
+                                        read_e.update(cx, |me, cx| me.read_cert(cx));
+                                    }),
+                            ),
+                        );
+                    order.push(self.cert_password.read(cx).focus_handle(cx));
+                    order.push(self.cert_read_focus.clone());
+                }
+
+                if let Some(info) = &self.cert_info {
+                    let who = cert_display_name(info);
+                    let fp = cert_fingerprint(info);
+                    let bound_entry = bound_template(&self.entries, fp.as_deref());
+                    let is_bound_here =
+                        bound_entry.is_some_and(|e| Some(entry_id(e)) == self.selected_id());
+                    let mut cert_note = t_with("tpl.usingCert", &[("name", &who)]);
+                    if let Some(other) =
+                        bound_entry.filter(|e| Some(entry_id(e)) != self.selected_id())
+                    {
+                        cert_note = format!(
+                            "{cert_note} · {}",
+                            t_with("tpl.boundElsewhere", &[("name", &entry_name(other))])
+                        );
+                    }
+                    let bind_e = entity.clone();
+                    main = main
+                        .child(
+                            div()
+                                .id("tpl-cert-note")
+                                .text_size(px(small))
+                                .text_color(rgba(colors.muted))
+                                .child(cert_note),
+                        )
+                        .child(
+                            Checkbox::new(
+                                "tpl-bind-cert",
+                                self.bind_cert_focus.clone(),
+                                t("tpl.bindCert"),
+                                if is_bound_here {
+                                    CheckState::Checked
+                                } else {
+                                    CheckState::Unchecked
+                                },
+                            )
+                            .dark(dark)
+                            .on_change(move |state, _, cx| {
+                                let on = *state == CheckState::Checked;
+                                bind_e.update(cx, |me, cx| me.bind_to_cert(on, cx));
+                            }),
+                        );
+                    order.push(self.bind_cert_focus.clone());
+                }
+            }
+
             // Xem trước gần đúng.
             main = main
                 .child(heading(t("tpl.preview.label")))
-                .child(self.preview(dark))
+                .child(self.preview(dark, cx))
                 .child(
                     div()
                         .text_size(px(small))
@@ -1347,6 +1665,24 @@ mod tests {
             "tpl.imageEmpty",
             "tpl.logoLabel",
             "tpl.background",
+            "tpl.lineText",
+            "tpl.lineTextHint",
+            "tpl.customText",
+            "tpl.dataSource",
+            "tpl.sourceSample",
+            "tpl.sourceCert",
+            "tpl.pickPfx",
+            "tpl.pfxPassword",
+            "tpl.readCert",
+            "tpl.usingCert",
+            "tpl.certLoaded",
+            "tpl.boundElsewhere",
+            "tpl.bindCert",
+            "tpl.bound",
+            "tpl.unbound",
+            "tpl.boundBadge",
+            "tpl.saveFirst",
+            "signDoc.noFile",
             "signDoc.logoLocked",
             "signDoc.logoMissing",
             "signDoc.logoOf",

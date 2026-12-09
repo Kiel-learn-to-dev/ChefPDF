@@ -129,6 +129,8 @@ pub struct SigItem {
     pub summary_vi: Option<String>,
     pub summary_en: Option<String>,
     pub signed_at: Option<String>,
+    pub timestamp_time: Option<String>,
+    pub timestamp_ok: Option<bool>,
     pub level: Option<String>,
 }
 
@@ -156,13 +158,29 @@ pub fn parse_items(data: &Value) -> Vec<SigItem> {
                         signer_cert_cn: v.get("signerCert").and_then(|c| s(c, "subjectCommonName")),
                         summary_vi: s(v, "summaryVi"),
                         summary_en: s(v, "summaryEn"),
-                        signed_at: s(v, "signedAt"),
+                        signed_at: s(v, "signingTime").or_else(|| s(v, "signedAt")),
+                        timestamp_time: s(v, "timestampTime"),
+                        timestamp_ok: v.get("timestampOk").and_then(Value::as_bool),
                         level: s(v, "level"),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Dòng hiển thị dấu thời gian TSA (tách riêng với giờ máy `signed_at`, R6.14).
+pub fn timestamp_line(item: &SigItem, label: &str, bad_label: &str) -> Option<String> {
+    let ts = item
+        .timestamp_time
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let mut out = format!("{label}: {ts}");
+    if item.timestamp_ok == Some(false) {
+        out.push_str(&format!(" · {bad_label}"));
+    }
+    Some(out)
 }
 
 /// Sắp theo mức nghiêm trọng, ổn định (giữ thứ tự tài liệu trong cùng trạng thái).
@@ -394,6 +412,8 @@ mod tests {
             summary_vi: None,
             summary_en: None,
             signed_at: None,
+            timestamp_time: None,
+            timestamp_ok: None,
             level: None,
         }
     }
@@ -534,5 +554,41 @@ mod tests {
         assert!(!can_remove(&rows[0].entry) && can_remove(&rows[2].entry));
         assert_eq!(rows[2].fingerprint, "AA");
         assert!(parse_trust(&json!({}), now).is_empty());
+    }
+
+    #[test]
+    fn tsa_timestamp_is_parsed_and_formatted_distinctly_from_machine_time() {
+        let items = parse_items(&json!({"signatures":[
+            {
+                "fieldName": "Sig1",
+                "status": "valid",
+                "signingTime": "2026-10-31T08:00:00+07:00",
+                "timestampTime": "2026-10-31T08:05:12+07:00",
+                "timestampOk": true
+            },
+            {
+                "fieldName": "Sig2",
+                "status": "invalid",
+                "signingTime": "2026-10-31T08:00:00+07:00",
+                "timestampTime": "2026-10-31T08:06:00+07:00",
+                "timestampOk": false
+            }
+        ]}));
+        assert_eq!(
+            items[0].signed_at.as_deref(),
+            Some("2026-10-31T08:00:00+07:00")
+        );
+        assert_eq!(
+            timestamp_line(&items[0], "Dấu thời gian", "không hợp lệ").as_deref(),
+            Some("Dấu thời gian: 2026-10-31T08:05:12+07:00")
+        );
+        assert_eq!(
+            timestamp_line(&items[1], "Dấu thời gian", "không hợp lệ").as_deref(),
+            Some("Dấu thời gian: 2026-10-31T08:06:00+07:00 · không hợp lệ")
+        );
+        assert_eq!(
+            timestamp_line(&item("Sig3", SigStatus::Valid), "TSA", "bad"),
+            None
+        );
     }
 }

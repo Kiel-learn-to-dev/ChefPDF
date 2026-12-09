@@ -170,7 +170,29 @@ fn date_index_of(template: &Value) -> usize {
 }
 
 /// Số mẫu đã lưu hiện trong hộp thoại ký.
-const TEMPLATE_CHOICES: usize = 6;
+const TEMPLATE_CHOICES: usize = crate::sign_template_view::MAX_TEMPLATES;
+
+/// Chỉ số mẫu trong danh sách (`1..=len`, `0` là mặc định của lõi): ưu tiên mẫu gắn với chứng thư
+/// `fingerprint`, rồi tới mẫu mặc định `default_id`.
+pub fn template_choice_for_cert(
+    entries: &[Value],
+    default_id: &str,
+    fingerprint: Option<&str>,
+) -> usize {
+    let by_cert = crate::sign_template_view::bound_template(entries, fingerprint)
+        .map(crate::template_studio_model::entry_id);
+    let wanted = by_cert.or_else(|| {
+        crate::template_studio_model::default_template_of(entries, default_id)
+            .map(crate::template_studio_model::entry_id)
+    });
+    wanted
+        .and_then(|id| {
+            entries
+                .iter()
+                .position(|e| crate::template_studio_model::entry_id(e) == id)
+        })
+        .map_or(0, |i| i + 1)
+}
 
 /// Tên file để hiển thị (bỏ thư mục) để dòng không tràn khỏi hộp thoại.
 fn shown_name(path: &str) -> String {
@@ -328,6 +350,10 @@ pub struct SignDocDialog {
     /// Mẫu đã lưu trong Studio: danh sách và lựa chọn (0 là mặc định của lõi).
     tpl_entries: Vec<Value>,
     tpl_choice: usize,
+    default_tpl_id: String,
+    cert_fingerprint: Option<String>,
+    cert_summary: Option<String>,
+    read_cert_focus: FocusHandle,
     lib_vault: crate::sig_vault::Vault,
     lib: crate::sig_library::Library,
     lib_open: bool,
@@ -374,6 +400,7 @@ impl SignDocDialog {
         ctx: ProcessContext,
         tsa_urls: Vec<String>,
         reasons: Vec<String>,
+        default_location: String,
         return_to: FocusHandle,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -393,7 +420,13 @@ impl SignDocDialog {
                 input
             }),
             reason: cx.new(|cx| TextInput::new(cx, t("signDoc.reason"))),
-            location: cx.new(|cx| TextInput::new(cx, t("signDoc.location"))),
+            location: cx.new(|cx| {
+                let mut input = TextInput::new(cx, t("signDoc.location"));
+                if !default_location.is_empty() {
+                    input.set_text(&default_location, cx);
+                }
+                input
+            }),
             placement: 0,
             anchor: cx.new(|cx| TextInput::new(cx, t("signDoc.anchor"))),
             level: 0,
@@ -419,6 +452,10 @@ impl SignDocDialog {
             img_pick_focus: cx.focus_handle(),
             tpl_entries: Vec::new(),
             tpl_choice: 0,
+            default_tpl_id: String::new(),
+            cert_fingerprint: None,
+            cert_summary: None,
+            read_cert_focus: cx.focus_handle(),
             lib_vault: crate::sig_vault::Vault::new(
                 crate::settings::user_data_dir().join("library"),
             ),
@@ -462,16 +499,15 @@ impl SignDocDialog {
             (panel.sign_templates(), panel.sign_template_default())
         };
         list.truncate(TEMPLATE_CHOICES);
-        let wanted = crate::template_studio_model::default_template_of(&list, &default_id)
-            .map(crate::template_studio_model::entry_id);
+        self.default_tpl_id = default_id.clone();
         self.tpl_entries = list;
-        if let Some(id) = wanted
-            && let Some(i) = self
-                .tpl_entries
-                .iter()
-                .position(|e| crate::template_studio_model::entry_id(e) == id)
-        {
-            self.choose_template(i + 1, cx);
+        let idx = template_choice_for_cert(
+            &self.tpl_entries,
+            &self.default_tpl_id,
+            self.cert_fingerprint.as_deref(),
+        );
+        if idx > 0 {
+            self.choose_template(idx, cx);
         }
     }
 
@@ -521,9 +557,78 @@ impl SignDocDialog {
     fn pick(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = crate::dialogs::open_pfx(self.ctx.initial_dir.as_deref()) {
             self.pfx_path = Some(path.display().to_string());
+            self.cert_fingerprint = None;
+            self.cert_summary = None;
             self.error = None;
             cx.notify();
         }
+    }
+
+    /// Đọc chứng thư `.pfx`/`.p12` qua `sign.certInfo` để tự đổi sang mẫu gắn với chứng thư (R6.12).
+    /// Giữ lại mật khẩu trong ô để người dùng có thể bấm Ký ngay sau khi đọc (xóa khi gửi ký hoặc đóng).
+    fn read_pfx_cert(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.pfx_path.clone() else {
+            return;
+        };
+        if self.runner.running {
+            return;
+        }
+        let password = self.password.read(cx).text().to_string();
+        self.error = None;
+        let ctx = self.ctx.clone();
+        let mut params = json!({"pfxPath": path});
+        if !password.is_empty() {
+            params["password"] = json!(password);
+        }
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.certInfo",
+            params,
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(ok) => {
+                        let fp = ok
+                            .data
+                            .get("fingerprintSha256")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_lowercase);
+                        let who = ok
+                            .data
+                            .pointer("/identity/personName")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| {
+                                ok.data
+                                    .get("subjectCommonName")
+                                    .and_then(Value::as_str)
+                                    .filter(|s| !s.is_empty())
+                            })
+                            .unwrap_or_default()
+                            .to_string();
+                        me.cert_fingerprint = fp.clone();
+                        me.cert_summary = (!who.is_empty()).then_some(who);
+                        let idx = template_choice_for_cert(
+                            &me.tpl_entries,
+                            &me.default_tpl_id,
+                            fp.as_deref(),
+                        );
+                        me.choose_template(idx, cx);
+                    }
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(message)) => {
+                        me.cert_fingerprint = None;
+                        me.cert_summary = None;
+                        me.error = Some(message);
+                    }
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
     }
 
     /// Xóa file tạm chứa ảnh thư viện đã giải mã (nếu có).
@@ -881,7 +986,11 @@ impl SignDocDialog {
                 self.password.update(cx, |input, cx| input.set_text("", cx));
                 if let Some(settings) = self.ctx.settings.clone() {
                     let reason = options.reason.clone();
-                    settings.update(cx, |panel, cx| panel.remember_sign_reason(&reason, cx));
+                    let location = options.location.clone();
+                    settings.update(cx, |panel, cx| {
+                        panel.remember_sign_reason(&reason, cx);
+                        panel.set_sign_default_location(&location, cx);
+                    });
                 }
                 self.applied = true;
                 cx.emit(ProcessEvent::ApplyRevision {
@@ -1233,6 +1342,8 @@ impl Render for SignDocDialog {
                 }
             }
         } else {
+            let read_cert_entity = entity.clone();
+            let cert_summary = self.cert_summary.clone();
             main = main
                 .child(
                     div()
@@ -1246,6 +1357,17 @@ impl Render for SignDocDialog {
                                 .dark(dark)
                                 .on_click(move |_, _, cx| {
                                     pick_entity.update(cx, |me, cx| me.pick(cx));
+                                }),
+                        )
+                        .child(
+                            Button::new("sign-read-cert", self.read_cert_focus.clone())
+                                .label(t("sign.signer.readCert"))
+                                .size(Size::Sm)
+                                .variant(chef_ui::button::Variant::Ghost)
+                                .dark(dark)
+                                .disabled(self.pfx_path.is_none() || self.runner.running)
+                                .on_click(move |_, _, cx| {
+                                    read_cert_entity.update(cx, |me, cx| me.read_pfx_cert(cx));
                                 }),
                         )
                         .child(
@@ -1266,7 +1388,16 @@ impl Render for SignDocDialog {
                         self.password.clone(),
                     )
                     .dark(dark),
-                );
+                )
+                .when_some(cert_summary, |d, name| {
+                    d.child(
+                        div()
+                            .id("sign-cert-summary")
+                            .text_size(px(small))
+                            .text_color(rgba(colors.muted))
+                            .child(t_with("tpl.usingCert", &[("name", &name)])),
+                    )
+                });
         }
         let reason_entity = cx.entity();
         let reason_chips = div().flex().flex_row().flex_wrap().gap(px(6.)).children(
@@ -1640,6 +1771,7 @@ impl Render for SignDocDialog {
             order.extend(self.store_focus.iter().cloned());
         } else {
             order.push(self.pick_focus.clone());
+            order.push(self.read_cert_focus.clone());
             order.push(self.password.read(cx).focus_handle(cx));
         }
         order.push(self.reason.read(cx).focus_handle(cx));
@@ -1729,8 +1861,13 @@ pub fn open(
         .map(|k| t(k).to_string())
         .collect();
     let reasons = reason_choices(&remembered, &presets);
+    let default_location = ctx
+        .settings
+        .as_ref()
+        .map(|s| s.read(cx).sign_default_location())
+        .unwrap_or_default();
     custom_dialogs::mount(window, cx, |cx| {
-        SignDocDialog::new(ctx, tsa_urls, reasons, return_to, cx)
+        SignDocDialog::new(ctx, tsa_urls, reasons, default_location, return_to, cx)
     })
 }
 
@@ -2123,6 +2260,8 @@ mod tests {
             "sign.certify.formFill",
             "sign.certify.annotate",
             "sign.certify.warning",
+            "sign.signer.readCert",
+            "tpl.usingCert",
         ];
         for lang in [chef_ui::i18n::Lang::Vi, chef_ui::i18n::Lang::En] {
             let catalog = chef_ui::i18n::catalog(lang);
@@ -2130,5 +2269,51 @@ mod tests {
                 assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
             }
         }
+    }
+
+    #[test]
+    fn template_choice_for_cert_switches_without_mixing() {
+        let entries = vec![
+            json!({"id": "t1", "name": "Mau A", "certFingerprint": "aaaa"}),
+            json!({"id": "t2", "name": "Mau B", "certFingerprint": "bbbb"}),
+            json!({"id": "t3", "name": "Mau Chung"}),
+        ];
+        assert_eq!(template_choice_for_cert(&entries, "t3", Some("AAAA")), 1);
+        assert_eq!(template_choice_for_cert(&entries, "t3", Some("bbbb")), 2);
+        assert_eq!(template_choice_for_cert(&entries, "t3", Some("cccc")), 3);
+        assert_eq!(template_choice_for_cert(&entries, "", Some("cccc")), 0);
+        assert_eq!(template_choice_for_cert(&entries, "t3", None), 3);
+    }
+
+    #[test]
+    fn all_four_date_formats_format_expected_strings() {
+        use crate::sign_template_model::{DateParts, format_date_pattern};
+        let d = DateParts {
+            year: 2026,
+            month: 10,
+            day: 31,
+            hour: 8,
+            minute: 2,
+            second: 3,
+            offset_min: 420,
+        };
+        let plain: Vec<String> = DATE_FORMATS
+            .iter()
+            .map(|(p, _)| format_date_pattern(&d, p, false))
+            .collect();
+        assert_eq!(
+            plain,
+            [
+                "31/10/2026 08:02:03",
+                "31/10/2026",
+                "Ngày 31 tháng 10 năm 2026",
+                "2026-10-31 08:02",
+            ]
+        );
+        let with_tz: Vec<String> = DATE_FORMATS
+            .iter()
+            .map(|(p, _)| format_date_pattern(&d, p, true))
+            .collect();
+        assert!(with_tz.iter().all(|s| s.ends_with(" (UTC+07:00)")));
     }
 }

@@ -21,7 +21,7 @@ use crate::process::{
 };
 use crate::sign_verify_model::{
     Icon, Lang, SigItem, Tone, TrustRow, can_remove, parse_items, parse_trust, signer_of,
-    sort_by_severity, status_style, summary_of,
+    sort_by_severity, status_style, summary_of, timestamp_line,
 };
 use crate::viewer::Viewer;
 
@@ -154,7 +154,7 @@ impl Render for VerifyDialog {
                     .child(div().text_size(px(small)).child(t("sig.panel.empty")));
             }
             Some(items) => {
-                for item in items {
+                for (index, item) in items.iter().enumerate() {
                     let (tone, icon, key) = status_style(item.status);
                     let tone_color = match tone {
                         Tone::Ok => tone_pack(dark, true),
@@ -200,9 +200,35 @@ impl Render for VerifyDialog {
                             .text_color(rgba(colors.muted))
                             .child(format!("{}: {}", t("sig.panel.signingTime"), when)),
                     );
+                    if let Some(ts_line) = timestamp_line(
+                        item,
+                        &t("sig.panel.timestamp"),
+                        &t("sig.panel.timestampBad"),
+                    ) {
+                        card = card.child(
+                            div()
+                                .text_size(px(small))
+                                .text_color(rgba(colors.muted))
+                                .child(ts_line),
+                        );
+                    }
                     if !summary.is_empty() {
                         card = card.child(div().text_size(px(small)).child(summary));
                     }
+                    chef_ui::a11y::register(chef_ui::a11y::Registered {
+                        id: format!("verify-sig-{index}"),
+                        role: "status",
+                        name: format!("{} · {}", t(key), signer_of(item)),
+                        disabled: false,
+                        focused: false,
+                        hovered: false,
+                        checked: None,
+                        value: Some(format!(
+                            "{when} | {}",
+                            item.timestamp_time.as_deref().unwrap_or("")
+                        )),
+                        bounds: None,
+                    });
                     main = main.child(card);
                 }
             }
@@ -833,6 +859,8 @@ mod tests {
             "sig.panel.refresh",
             "sig.panel.noTime",
             "sig.panel.signingTime",
+            "sig.panel.timestamp",
+            "sig.panel.timestampBad",
         ]
         .iter()
         .map(|k| k.to_string())

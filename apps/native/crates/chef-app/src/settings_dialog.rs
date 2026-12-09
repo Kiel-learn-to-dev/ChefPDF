@@ -556,6 +556,23 @@ impl SettingsPanel {
         }
     }
 
+    /// Nơi ký mặc định đã dùng gần nhất (`signDefaultLocation`, R6.14).
+    pub fn sign_default_location(&self) -> String {
+        self.value("signDefaultLocation")
+            .as_str()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// Ghi nơi ký mặc định khi không rỗng (R6.14).
+    pub fn set_sign_default_location(&mut self, location: &str, cx: &mut Context<Self>) {
+        let trimmed: String = location.trim().chars().take(200).collect();
+        if !trimmed.is_empty() {
+            self.write_key("signDefaultLocation", serde_json::json!(trimmed), cx);
+        }
+    }
+
     /// Đặt thời gian lõi tự tắt từ ô nhập (Enter): sai thì báo, không ghi; áp dụng từ lần mở app sau.
     fn set_core_idle(&mut self, text: &str, cx: &mut Context<Self>) {
         match parse_idle_minutes(text) {

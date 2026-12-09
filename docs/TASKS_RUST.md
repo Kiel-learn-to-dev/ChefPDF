@@ -59,7 +59,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.14, R6.20, R6.23, R6.25 (R6.16 ✅ 2026-12-09); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.20, R6.23 (R6.12–R6.16 ✅ 2026-12-09/10); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
 
 ## Tổng quan
 
@@ -2379,8 +2379,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I10
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: `bind_template`/`bound_template` (mỗi chứng thư một mẫu, không phân biệt hoa thường).
-- **Ghi chú:** (2026-12-08) Xuất mẫu ra file `chef-sign-template` (không có đường dẫn ảnh) và nhập lại: E2E `sig-studio` so mẫu nhập với mẫu xuất (tên, đậm, định dạng ngày). **Chưa làm:** gắn mẫu với từng chứng thư trong giao diện (model `bind_template` đã có), đọc chứng thư để mẫu tự đổi.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-08) Xuất mẫu ra file `chef-sign-template` (không có đường dẫn ảnh) và nhập lại: E2E `sig-studio` so mẫu nhập với mẫu xuất (tên, đậm, định dạng ngày).
+- **Ghi chú:** (2026-12-10) `template_studio.rs` bổ sung đọc file `.pfx`/`.p12` qua `sign.certInfo` (xóa mật khẩu khỏi ô ngay khi gửi) và checkbox `tpl-bind-cert` gắn/bỏ gắn `certFingerprint` theo chứng thư, tự chuyển sang mẫu đã gắn khi đọc chứng thư trong Studio. `sign_dialogs.rs` nâng `TEMPLATE_CHOICES` lên `MAX_TEMPLATES` (50) và thêm nút "Đọc chứng thư" (`sign-read-cert`) tự chọn đúng mẫu gắn với chứng thư mà không lẫn giữa hai chứng thư. E2E `scripts/e2e-native-sig-binding.ps1` (9/9 PASS) kiểm gắn hai mẫu riêng biệt cho hai chứng thư `certA.pfx`/`certB.pfx`, chuyển đổi qua lại ở cả Studio lẫn hộp thoại ký không lẫn, cùng `e2e-native-sig-studio.ps1` (15/15 PASS) cho xuất/nhập. Unit test: `dialogs::tests::next_e2e_path_repeats_single_advances_pipe_list_and_clamps`, `sign_dialogs::tests::template_choice_for_cert_switches_without_mixing`, `template_studio_model::tests::save_draft_keeps_cert_fingerprint_and_unix_date_parts_match`.
+- **Trạng thái:** ✅
 
 ### R6.13 · Nguồn dữ liệu và thông tin hiển thị · M
 - **Mô tả:** tích chọn từng dòng: Người ký, Đơn vị, Chức vụ, Email, MST/CCCD, Ngày ký, Lý do, Nơi ký, Liên hệ, Doanh nghiệp, dòng tùy ý. Lấy dữ liệu từ chứng thư, cho ghi đè chữ hiển thị. Panel kiểm tra (R6.27) luôn hiện thông tin thật.
@@ -2391,8 +2392,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I11, I12
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: giá trị mẫu và giá trị từ chứng thư, `render_rows`.
-- **Ghi chú:** (2026-12-08) Studio có hộp tích bật tắt 8 nguồn dòng (Người ký, Đơn vị, MST, CCCD, Lý do, Nơi ký, Liên hệ, Ngày ký); E2E kiểm dòng "Đơn vị" bật được, lưu vào mẫu và hiện đúng trong khung chữ ký của PDF đã ký. Xem trước gần đúng dùng dữ liệu mẫu. **Chưa làm:** dòng tùy ý (chữ riêng), ghi đè chữ hiển thị, dữ liệu xem trước từ chứng thư thật.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-08) Studio có hộp tích bật tắt 8 nguồn dòng (Người ký, Đơn vị, MST, CCCD, Lý do, Nơi ký, Liên hệ, Ngày ký); E2E kiểm dòng "Đơn vị" bật được, lưu vào mẫu và hiện đúng trong khung chữ ký của PDF đã ký. Xem trước gần đúng dùng dữ liệu mẫu.
+- **Ghi chú:** (2026-12-10) `template_studio.rs` và `template_studio_model.rs` (`line_text`, `set_line_text`) bổ sung ô ghi đè chữ hiển thị người ký (`tpl-signer-override`), ô dòng tùy ý (`tpl-custom-line`, tự bỏ dòng rỗng để lõi không từ chối) và chuyển đổi dữ liệu xem trước giữa dữ liệu mẫu và chứng thư thật (`tpl-data-source`, `values_from_cert` + `date_parts_from_unix`), cập nhật xem trước trực tiếp khi gõ. Sửa `sign_verify_model.rs` đọc đúng trường `signingTime` của `verify.py` (dự phòng `signedAt`) và `verify_dialogs.rs` đăng ký thẻ `verify-sig-*` cho kiểm thử. E2E `e2e-native-sig-binding.ps1` (9/9 PASS) chứng minh chữ ký trên PDF hiển thị đúng chữ ghi đè + dòng tùy ý mà không hiện CN gốc, trong khi panel Kiểm tra chữ ký (`verify-dialog`) vẫn hiện thông tin thật của chứng thư và thời điểm ký thật. Unit test: `template_studio_model::tests::line_text_overrides_and_custom_lines_stay_clean`.
+- **Trạng thái:** ✅
 
 ### R6.14 · Định dạng ngày giờ, lý do và nơi ký · S
 - **Mô tả:** `dd/MM/yyyy HH:mm:ss`, "Ngày 31 tháng 10 năm 2026", có hoặc không múi giờ, giờ máy hoặc giờ TSA. Danh sách lý do có sẵn, tự nhớ lý do đã nhập, nơi ký mặc định.
@@ -2403,8 +2405,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `sigstudio`
 - **Tính năng:** I13, I14
 - **Ghi chú:** (2026-12-08) Mới có ô lý do và nơi ký trong hộp thoại ký .pfx (chưa có định dạng ngày giờ). (2026-12-08, bổ sung) **Lý do (tiêu chí 3):** dưới ô lý do có nút gợi ý: lý do đã nhập gần đây (tối đa 5, mới nhất trước, bỏ trùng, cắt 200 ký tự, khóa `signReasons`) rồi 3 lý do có sẵn ("Tôi đồng ý…", "Tôi là tác giả…", "Tôi phê duyệt…"); bấm nút điền vào ô. Lý do được nhớ khi gửi lệnh ký. 3 test thuần; E2E `sign-dialog` kiểm lý do vào settings.json, nút đầu là lý do vừa dùng, bấm nút điền ô. **Chưa làm:** định dạng ngày giờ, giờ TSA (tiêu chí 1, 2), nơi ký mặc định, `sig_datetime.rs`.
-- **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại ký có chọn định dạng ngày giờ trong khung chữ ký (4 mẫu, gồm "Ngày dd tháng MM năm yyyy") và tùy chọn kèm múi giờ, gửi qua `template.dateFormat/showTimezone`. E2E `sign-image` ký thật bằng .pfx rồi giải mã chữ trong hình thức chữ ký của PDF: có ngày dạng chữ tiếng Việt, có `UTC+07:00`, không còn dạng `dd/mm/yyyy`, có tên tổ chức. Chưa làm: chỉnh dòng nào hiện (R6.14 đầy đủ), mẫu tự đặt tên.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại ký có chọn định dạng ngày giờ trong khung chữ ký (4 mẫu, gồm "Ngày dd tháng MM năm yyyy") và tùy chọn kèm múi giờ, gửi qua `template.dateFormat/showTimezone`. E2E `sign-image` ký thật bằng .pfx rồi giải mã chữ trong hình thức chữ ký của PDF: có ngày dạng chữ tiếng Việt, có `UTC+07:00`, không còn dạng `dd/mm/yyyy`, có tên tổ chức.
+- **Ghi chú:** (2026-12-10) Hoàn thiện đủ 3 tiêu chí: `sign_dialogs::tests::all_four_date_formats_format_expected_strings` kiểm đủ 4 định dạng ngày giờ (có và không có múi giờ); `settings_dialog.rs` và `sign_dialogs.rs` lưu/tự điền nơi ký mặc định qua `signDefaultLocation` (E2E `e2e-native-sig-binding.ps1` kiểm mở lại hộp thoại ký tự điền `'Ha Noi'`); `sign_verify_model.rs` (`timestamp_time`, `timestamp_ok`, `timestamp_line`) và `verify_dialogs.rs` hiển thị dòng dấu thời gian TSA (`sig.panel.timestamp`) tách riêng khỏi giờ máy (`sig.panel.signingTime`) kèm cảnh báo khi không hợp lệ (`sig.panel.timestampBad`), có unit test `tsa_timestamp_is_parsed_and_formatted_distinctly_from_machine_time`. Đạt đủ bộ E2E `sig-studio`, `sig-logo`, `sign-dialog`, `sign-image`, `sign-library`, `sig-binding`, `verify-dialog`.
+- **Trạng thái:** ✅
 
 ### R6.15 · Bố cục mẫu chữ ký · M
 - **Mô tả:** ảnh trái và chữ phải, ảnh trên và chữ dưới, chỉ ảnh, chỉ chữ, ảnh mờ làm nền, chữ ký và con dấu chồng nhau; chỉnh tỉ lệ, lề, căn lề.

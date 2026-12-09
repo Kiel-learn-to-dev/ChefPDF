@@ -57,6 +57,98 @@ pub fn set_line(template: &Value, source: &str, on: bool) -> Value {
     t
 }
 
+/// Chữ riêng (`text`) của dòng đầu tiên khớp `source` (với `custom`, bỏ qua dòng đang tắt).
+pub fn line_text(template: &Value, source: &str) -> String {
+    template
+        .get("lines")
+        .and_then(Value::as_array)
+        .and_then(|lines| {
+            lines.iter().find_map(|l| {
+                if l.get("source").and_then(Value::as_str) != Some(source) {
+                    return None;
+                }
+                if source == "custom" && l.get("enabled").and_then(Value::as_bool) == Some(false) {
+                    return None;
+                }
+                l.get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().to_string())
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// Đặt hoặc xóa chữ thay thế (`text`) cho một nguồn (R6.13):
+/// - Với `custom`: xóa các dòng `custom` cũ; nếu `text` không rỗng và chưa đầy thì thêm lại đúng một dòng.
+///   Không bao giờ để dòng `custom` rỗng vì lõi từ chối.
+/// - Với nguồn khác (như `signerName`): cập nhật hoặc xóa khóa `text` trên dòng có sẵn (giữ nguyên thứ tự
+///   và `enabled`); nếu chưa có dòng mà `text` không rỗng thì thêm vào cuối khi còn chỗ.
+pub fn set_line_text(template: &Value, source: &str, text: &str) -> Value {
+    let mut t = template.clone();
+    let trimmed: String = text.trim().chars().take(500).collect();
+    let mut lines: Vec<Value> = t
+        .get("lines")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if source == "custom" {
+        lines.retain(|l| l.get("source").and_then(Value::as_str) != Some("custom"));
+        if !trimmed.is_empty() && lines.len() < MAX_TEMPLATE_LINES {
+            lines.push(json!({"source": "custom", "enabled": true, "text": trimmed}));
+        }
+    } else if let Some(line) = lines
+        .iter_mut()
+        .find(|l| l.get("source").and_then(Value::as_str) == Some(source))
+        && let Some(obj) = line.as_object_mut()
+    {
+        if trimmed.is_empty() {
+            obj.remove("text");
+        } else {
+            obj.insert("text".into(), trimmed.into());
+        }
+    } else if !trimmed.is_empty() && lines.len() < MAX_TEMPLATE_LINES {
+        lines.push(json!({"source": source, "enabled": true, "text": trimmed}));
+    }
+    t["lines"] = Value::Array(lines);
+    t
+}
+
+/// Dấu vân tay chứng thư gắn với một mục mẫu, nếu có.
+pub fn entry_cert_fingerprint(entry: &Value) -> Option<&str> {
+    entry
+        .get("certFingerprint")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// Đổi giây UNIX + độ lệch múi giờ (phút) sang `DateParts` theo lịch Gregory (giống `cert_model.rs`).
+pub fn date_parts_from_unix(
+    unix_secs: i64,
+    offset_min: i32,
+) -> crate::sign_template_model::DateParts {
+    let local = unix_secs + i64::from(offset_min) * 60;
+    let z = local.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = (if month <= 2 { y + 1 } else { y }) as i32;
+    let secs = local.rem_euclid(86_400);
+    crate::sign_template_model::DateParts {
+        year,
+        month,
+        day,
+        hour: (secs / 3600) as u32,
+        minute: (secs % 3600 / 60) as u32,
+        second: (secs % 60) as u32,
+        offset_min,
+    }
+}
+
 /// Chỉ số cỡ chữ gần nhất trong `FONT_SIZES`.
 pub fn size_index(template: &Value) -> usize {
     let size = template
@@ -496,5 +588,82 @@ mod tests {
         let id = fresh_id();
         assert!(id.starts_with('t') && id.len() == 17);
         assert_ne!(id, fresh_id());
+    }
+
+    #[test]
+    fn line_text_overrides_and_custom_lines_stay_clean() {
+        let t = default_template(None);
+        assert_eq!(line_text(&t, "signerName"), "");
+        let overridden = set_line_text(&t, "signerName", "  Giám đốc hiển thị  ");
+        assert_eq!(line_text(&overridden, "signerName"), "Giám đốc hiển thị");
+        assert_eq!(overridden["lines"][0]["source"], "signerName");
+        assert_eq!(overridden["lines"][0]["enabled"], true);
+
+        let cleared = set_line_text(&overridden, "signerName", "   ");
+        assert_eq!(line_text(&cleared, "signerName"), "");
+        assert!(cleared["lines"][0].get("text").is_none());
+
+        let with_custom = set_line_text(&t, "custom", "  Phòng Pháp chế  ");
+        assert_eq!(line_text(&with_custom, "custom"), "Phòng Pháp chế");
+        let updated_custom = set_line_text(&with_custom, "custom", "Ban Giám đốc");
+        assert_eq!(
+            updated_custom["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|l| l["source"] == "custom")
+                .count(),
+            1,
+            "không tạo trùng dòng tùy ý"
+        );
+        assert_eq!(line_text(&updated_custom, "custom"), "Ban Giám đốc");
+        let removed_custom = set_line_text(&updated_custom, "custom", "   ");
+        assert!(
+            !removed_custom["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|l| l["source"] == "custom"),
+            "xóa dòng custom rỗng để lõi không từ chối"
+        );
+
+        let mut full = default_template(None);
+        for i in 0..MAX_TEMPLATE_LINES {
+            let mut lines = full["lines"].as_array().unwrap().clone();
+            lines.push(json!({"source": "reason", "enabled": true, "text": format!("r{i}")}));
+            full["lines"] = Value::Array(lines);
+        }
+        let n = full["lines"].as_array().unwrap().len();
+        assert_eq!(
+            set_line_text(&full, "custom", "Extra")["lines"]
+                .as_array()
+                .unwrap()
+                .len(),
+            n
+        );
+    }
+
+    #[test]
+    fn save_draft_keeps_cert_fingerprint_and_unix_date_parts_match() {
+        let mut entry = new_entry("t1", "Cũ");
+        entry["certFingerprint"] = json!("AABBCC");
+        assert_eq!(entry_cert_fingerprint(&entry), Some("AABBCC"));
+        let saved = save_draft(&entry, &entry_template(&entry), "Mới", "");
+        assert_eq!(entry_cert_fingerprint(&saved), Some("AABBCC"));
+
+        // 2026-10-31 01:02:03 UTC == 2026-10-31 08:02:03 UTC+07:00
+        let parts = date_parts_from_unix(1_793_408_523, 420);
+        assert_eq!(
+            (
+                parts.year,
+                parts.month,
+                parts.day,
+                parts.hour,
+                parts.minute,
+                parts.second,
+                parts.offset_min
+            ),
+            (2026, 10, 31, 8, 2, 3, 420)
+        );
     }
 }

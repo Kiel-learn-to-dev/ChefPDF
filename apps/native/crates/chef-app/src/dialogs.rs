@@ -265,6 +265,22 @@ fn e2e_env_path(name: &str) -> Option<PathBuf> {
     (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
 }
 
+/// Tách danh sách đường dẫn phân cách bởi `|` cho E2E nhiều bước; mỗi lần gọi tiến một mục và giữ mục cuối.
+fn next_e2e_path(raw: &str, counter: &std::sync::atomic::AtomicUsize) -> Option<PathBuf> {
+    let items: Vec<&str> = raw
+        .split('|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    let idx = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Some(PathBuf::from(items[idx.min(items.len() - 1)]))
+}
+
+static PFX_E2E_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Bộ lọc chứng thư (*.cer, *.crt, *.pem, *.der).
 pub fn certificate_filter() -> Vec<u16> {
     let mut out = Vec::new();
@@ -324,7 +340,10 @@ pub fn pfx_filter() -> Vec<u16> {
 
 /// Mở một file chứng thư `.pfx`/`.p12`. Trả về None khi hủy. Chỉ E2E: `CHEF_E2E_OPEN_PFX`.
 pub fn open_pfx(initial_dir: Option<&Path>) -> Option<PathBuf> {
-    if let Some(path) = e2e_env_path("CHEF_E2E_OPEN_PFX") {
+    if is_e2e_enabled()
+        && let Ok(raw) = std::env::var("CHEF_E2E_OPEN_PFX")
+        && let Some(path) = next_e2e_path(&raw, &PFX_E2E_INDEX)
+    {
         return Some(path);
     }
     let mut filter = pfx_filter();
@@ -695,5 +714,30 @@ mod tests {
             parse_e2e_open_pdfs("C:\\a.pdf ; D:\\b.pdf;"),
             vec![PathBuf::from("C:\\a.pdf"), PathBuf::from("D:\\b.pdf")]
         );
+    }
+
+    #[test]
+    fn next_e2e_path_repeats_single_advances_pipe_list_and_clamps() {
+        use std::sync::atomic::AtomicUsize;
+
+        let empty = AtomicUsize::new(0);
+        assert_eq!(next_e2e_path("  |  ", &empty), None);
+        assert_eq!(next_e2e_path("", &empty), None);
+
+        let single = AtomicUsize::new(0);
+        assert_eq!(
+            next_e2e_path("C:\\a.pfx", &single),
+            Some(PathBuf::from("C:\\a.pfx"))
+        );
+        assert_eq!(
+            next_e2e_path("C:\\a.pfx", &single),
+            Some(PathBuf::from("C:\\a.pfx"))
+        );
+
+        let multi = AtomicUsize::new(0);
+        let raw = "C:\\a.pfx | D:\\b.pfx | ";
+        assert_eq!(next_e2e_path(raw, &multi), Some(PathBuf::from("C:\\a.pfx")));
+        assert_eq!(next_e2e_path(raw, &multi), Some(PathBuf::from("D:\\b.pfx")));
+        assert_eq!(next_e2e_path(raw, &multi), Some(PathBuf::from("D:\\b.pfx")));
     }
 }
