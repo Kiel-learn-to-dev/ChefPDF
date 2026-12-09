@@ -1,10 +1,12 @@
-//! Studio mẫu chữ ký viết tay (TASKS_RUST R6.11, R6.13, R6.14, R6.15; FEATURES I10–I15): danh sách mẫu, mẫu
-//! mới, nhân bản, xóa (hỏi trước khi xóa mẫu mặc định), mẫu mặc định, xuất và nhập file, và chỉnh nội dung:
-//! tên, tiêu đề, bố cục ảnh, dòng thông tin nào hiện, định dạng ngày giờ, cỡ chữ, căn ngang, chữ đậm, dấu ✓,
-//! viền. Có khung xem trước gần đúng (cùng công thức xếp chữ `layout_box`); bản chính do lõi vẽ khi ký.
+//! Studio mẫu chữ ký viết tay (TASKS_RUST R6.11–R6.16; FEATURES I10–I18): danh sách mẫu, mẫu mới, nhân bản,
+//! xóa (hỏi trước khi xóa mẫu mặc định), mẫu mặc định, xuất và nhập file, và chỉnh nội dung: tên, tiêu đề,
+//! bố cục ảnh, dòng thông tin nào hiện, định dạng ngày giờ, cỡ chữ, căn ngang, chữ đậm, dấu ✓ hợp lệ và màu
+//! của nó, viền, màu chữ và viền, logo lấy từ thư viện chữ ký. Có khung xem trước gần đúng (cùng công thức
+//! xếp chữ `layout_box`); bản chính do lõi vẽ khi ký.
 //!
 //! Danh sách lưu ở `settings.json` (`signTemplates`, `signTemplateDefault`), cùng dạng với bản Electron.
-//! Chưa có: gắn mẫu với chứng thư (R6.12), chọn ảnh/logo trong mẫu, màu, xem thử bằng lõi. Logic thuần ở
+//! Logo lưu là id mục thư viện (`libraryRefs.logo`), không lưu đường dẫn; hộp thoại ký giải mã nó ra file
+//! tạm chỉ trong lúc ký. Chưa có: gắn mẫu với chứng thư (R6.12), xem thử bằng lõi. Logic thuần ở
 //! `template_studio_model.rs` và `sign_template_*.rs`.
 
 use chef_ui::button::{Button, Size, Variant};
@@ -30,9 +32,10 @@ use crate::sign_template_view::{
     replace_entry, sample_values,
 };
 use crate::template_studio_model::{
-    COLOR_CHOICES, FONT_SIZES, STUDIO_SOURCES, color_index, entry_id, entry_name, entry_template,
-    fresh_id, line_enabled, new_entry, save_draft, set_border_color, set_line, set_size,
-    set_text_color, size_index,
+    COLOR_CHOICES, FONT_SIZES, LOGO_CHOICES, STUDIO_SOURCES, color_index, entry_id, entry_name,
+    entry_template, fresh_id, line_enabled, logo_items, logo_ref, new_entry, save_draft,
+    set_border_color, set_check_color, set_line, set_size, set_text_color, size_index,
+    with_logo_ref,
 };
 use crate::viewer::Viewer;
 
@@ -62,6 +65,11 @@ pub struct TemplateStudio {
     flag_focus: Vec<FocusHandle>,
     tcolor_focus: Vec<FocusHandle>,
     bcolor_focus: Vec<FocusHandle>,
+    ccolor_focus: Vec<FocusHandle>,
+    /// Logo của bản nháp (id mục thư viện) và các logo có trong thư viện (đọc danh sách, không cần mở khóa).
+    logo: Option<String>,
+    logos: Vec<crate::sig_library::Item>,
+    logo_focus: Vec<FocusHandle>,
     new_focus: FocusHandle,
     dup_focus: FocusHandle,
     del_focus: FocusHandle,
@@ -110,6 +118,61 @@ fn list_message(e: &ListError) -> String {
     }
 }
 
+/// Khoảng giữa các cột, cỡ lớn nhất của dấu ✓ và phần bề rộng lớn nhất của logo (như `appearance.py`).
+const GAP: f64 = 4.0;
+const CHECK_MAX: f64 = 20.0;
+const LOGO_MAX_SHARE: f64 = 0.3;
+
+/// Cột của khung xem trước (điểm, gốc trên trái), chia như lõi: logo ở phải, dấu ✓ trước chữ.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PreviewColumns {
+    /// Gốc và bề rộng truyền cho `layout_box` (đã cộng lề `padding` hai bên để vùng chữ khớp với lõi).
+    text_x: f64,
+    text_w: f64,
+    /// (x, y, cạnh) của dấu ✓.
+    check: Option<(f64, f64, f64)>,
+    /// (x, y, rộng, cao) của logo.
+    logo: Option<(f64, f64, f64, f64)>,
+}
+
+fn preview_columns(template: &Value, has_logo: bool) -> PreviewColumns {
+    let pad = template
+        .get("padding")
+        .and_then(Value::as_f64)
+        .unwrap_or(4.0);
+    let border = template
+        .pointer("/border/width")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let inset = pad + border;
+    let (cw, ch) = (
+        (BOX_W - 2.0 * inset).max(0.0),
+        (BOX_H - 2.0 * inset).max(0.0),
+    );
+    let mut right = inset + cw;
+    let logo = has_logo.then(|| {
+        let w = ch.min(cw * LOGO_MAX_SHARE);
+        right -= w + GAP;
+        (inset + cw - w, inset, w, ch)
+    });
+    let (mut tx, mut tw) = (inset, right - inset);
+    let slot = CHECK_MAX.min(ch * 0.7);
+    let check = (template.get("checkmark").and_then(Value::as_bool) == Some(true)
+        && tw > 2.0 * slot + GAP)
+        .then(|| {
+            let c = (tx, inset + (ch - slot) / 2.0, slot);
+            tx += slot + GAP;
+            tw -= slot + GAP;
+            c
+        });
+    PreviewColumns {
+        text_x: tx - pad,
+        text_w: tw + 2.0 * pad,
+        check,
+        logo,
+    }
+}
+
 /// `#RRGGBB` thành 0xRRGGBBFF.
 fn parse_hex(s: &str) -> Option<u32> {
     let h = s.strip_prefix('#')?;
@@ -151,6 +214,15 @@ impl TemplateStudio {
             flag_focus: handles(cx, 4),
             tcolor_focus: handles(cx, COLOR_CHOICES.len()),
             bcolor_focus: handles(cx, COLOR_CHOICES.len()),
+            ccolor_focus: handles(cx, COLOR_CHOICES.len()),
+            logo: None,
+            logos: logo_items(
+                &crate::sig_library::Library::load(
+                    crate::settings::user_data_dir().join("library"),
+                )
+                .items,
+            ),
+            logo_focus: handles(cx, LOGO_CHOICES + 1),
             new_focus: cx.focus_handle(),
             dup_focus: cx.focus_handle(),
             del_focus: cx.focus_handle(),
@@ -184,6 +256,8 @@ impl TemplateStudio {
         match self.selected.and_then(|i| self.entries.get(i)) {
             Some(entry) => {
                 self.draft = entry_template(entry);
+                // Logo đã bị xóa khỏi thư viện thì coi như không có (lưu lại sẽ bỏ tham chiếu chết).
+                self.logo = logo_ref(entry).filter(|id| self.logos.iter().any(|l| &l.id == id));
                 let name = entry_name(entry);
                 let header = self
                     .draft
@@ -196,6 +270,7 @@ impl TemplateStudio {
             }
             None => {
                 self.draft = Value::Null;
+                self.logo = None;
                 self.name.update(cx, |i, cx| i.set_text("", cx));
                 self.header.update(cx, |i, cx| i.set_text("", cx));
             }
@@ -284,7 +359,10 @@ impl TemplateStudio {
             self.name.read(cx).text().to_string(),
             self.header.read(cx).text().to_string(),
         );
-        let saved = save_draft(&self.entries[index], &self.draft, &name, &header);
+        let saved = with_logo_ref(
+            &save_draft(&self.entries[index], &self.draft, &name, &header),
+            self.logo.as_deref(),
+        );
         self.entries = replace_entry(&self.entries, &saved);
         self.persist(cx);
         self.select(Some(index), cx);
@@ -354,7 +432,8 @@ impl TemplateStudio {
     fn preview(&self, dark: bool) -> gpui::AnyElement {
         let t0 = &self.draft;
         let rows = render_rows(t0, &sample_values());
-        let laid = layout_box(BOX_W, BOX_H, t0, &rows);
+        let cols = preview_columns(t0, self.logo.is_some());
+        let laid = layout_box(cols.text_w, BOX_H, t0, &rows);
         let border = t0
             .pointer("/border/color")
             .and_then(Value::as_str)
@@ -372,11 +451,52 @@ impl TemplateStudio {
             .bg(rgba(if dark { 0x1E2229FF } else { 0xFFFFFFFF }))
             .border_1()
             .border_color(rgba(border.unwrap_or(0x00000000)));
+        if let Some((x, y, size)) = cols.check {
+            let check = t0
+                .get("checkColor")
+                .and_then(Value::as_str)
+                .and_then(parse_hex)
+                .unwrap_or(0x1E8E3EFF);
+            frame = frame.child(
+                div()
+                    .id("tpl-preview-check")
+                    .absolute()
+                    .left(px((x * ZOOM) as f32))
+                    .top(px((y * ZOOM) as f32))
+                    .size(px((size * ZOOM) as f32))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px((size * ZOOM * 0.9) as f32))
+                    .text_color(rgba(check))
+                    .child("✓"),
+            );
+        }
+        if let Some((x, y, w, h)) = cols.logo {
+            frame = frame.child(
+                div()
+                    .id("tpl-preview-logo")
+                    .absolute()
+                    .left(px((x * ZOOM) as f32))
+                    .top(px((y * ZOOM) as f32))
+                    .w(px((w * ZOOM) as f32))
+                    .h(px((h * ZOOM) as f32))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(rgba(if dark { 0x8A9099FF } else { 0x9AA0A6FF }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .text_color(rgba(if dark { 0x8A9099FF } else { 0x6B7280FF }))
+                    .child(t("tpl.logoLabel")),
+            );
+        }
         for row in &laid.rows {
             frame = frame.child(
                 div()
                     .absolute()
-                    .left(px((row.x * ZOOM) as f32))
+                    .left(px(((row.x + cols.text_x) * ZOOM) as f32))
                     .top(px(((row.y - row.font_size * 0.8) * ZOOM) as f32))
                     .text_size(px((row.font_size * ZOOM) as f32))
                     .line_height(px((row.font_size * ZOOM) as f32))
@@ -713,23 +833,34 @@ impl Render for TemplateStudio {
             main = main.child(flag_row);
             order.extend(self.flag_focus.iter().cloned());
 
-            // Màu chữ và màu viền.
-            for (name, label, focus, current, border) in [
+            // Màu chữ, màu viền và màu dấu ✓ (chỉ hiện khi bật dấu ✓).
+            let check_on = d.get("checkmark").and_then(Value::as_bool) == Some(true);
+            let mut groups = vec![
                 (
                     "tpl-tcolor",
                     "tpl.textColor",
                     &self.tcolor_focus,
                     color_index(d.get("textColor").and_then(Value::as_str)),
-                    false,
+                    set_text_color as fn(&Value, usize) -> Value,
                 ),
                 (
                     "tpl-bcolor",
                     "tpl.borderColor",
                     &self.bcolor_focus,
                     color_index(d.pointer("/border/color").and_then(Value::as_str)),
-                    true,
+                    set_border_color,
                 ),
-            ] {
+            ];
+            if check_on {
+                groups.push((
+                    "tpl-ccolor",
+                    "tpl.checkColor",
+                    &self.ccolor_focus,
+                    color_index(d.get("checkColor").and_then(Value::as_str)),
+                    set_check_color,
+                ));
+            }
+            for (name, label, focus, current, apply) in groups {
                 let color_e = entity.clone();
                 let items: Vec<ToggleItem> = COLOR_CHOICES
                     .iter()
@@ -743,21 +874,54 @@ impl Render for TemplateStudio {
                         .selected(current)
                         .dark(dark)
                         .on_change(move |i, _, cx| {
-                            color_e.update(cx, |me, cx| {
-                                me.edit(
-                                    |t| {
-                                        if border {
-                                            set_border_color(t, i)
-                                        } else {
-                                            set_text_color(t, i)
-                                        }
-                                    },
-                                    cx,
-                                )
-                            })
+                            color_e.update(cx, |me, cx| me.edit(|t| apply(t, i), cx))
                         }),
                 );
                 order.extend(focus.iter().cloned());
+            }
+
+            // Logo lấy từ thư viện chữ ký (mục loại "Logo"); lõi đặt nó ở cột phải của khung.
+            let logo_e = entity.clone();
+            let mut logo_items: Vec<ToggleItem> = vec![ToggleItem::new(
+                ("tpl-logo", 0u32),
+                self.logo_focus[0].clone(),
+                t("tpl.logoNone"),
+            )];
+            for (i, item) in self.logos.iter().enumerate() {
+                logo_items.push(ToggleItem::new(
+                    ("tpl-logo", i as u32 + 1),
+                    self.logo_focus[i + 1].clone(),
+                    item.name.clone(),
+                ));
+            }
+            let logo_selected = self
+                .logo
+                .as_ref()
+                .and_then(|id| self.logos.iter().position(|l| &l.id == id))
+                .map_or(0, |i| i + 1);
+            let logo_ids: Vec<String> = self.logos.iter().map(|l| l.id.clone()).collect();
+            main = main.child(
+                ToggleGroup::new("tpl-logo", t("tpl.logo"), logo_items)
+                    .selected(logo_selected)
+                    .dark(dark)
+                    .on_change(move |i, _, cx| {
+                        let id = i.checked_sub(1).and_then(|k| logo_ids.get(k).cloned());
+                        logo_e.update(cx, |me, cx| {
+                            if me.selected.is_some() {
+                                me.logo = id;
+                                cx.notify();
+                            }
+                        })
+                    }),
+            );
+            order.extend(self.logo_focus.iter().take(self.logos.len() + 1).cloned());
+            if self.logos.is_empty() {
+                main = main.child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(t("tpl.logoEmpty")),
+                );
             }
 
             // Xem trước gần đúng.
@@ -825,6 +989,32 @@ mod tests {
     }
 
     #[test]
+    fn preview_columns_follow_the_core_layout() {
+        let plain = serde_json::json!({"padding": 4.0, "border": null});
+        let c = preview_columns(&plain, false);
+        assert_eq!(
+            (c.text_x, c.text_w),
+            (0.0, BOX_W),
+            "không ✓, không logo: cả khung"
+        );
+        assert!(c.check.is_none() && c.logo.is_none());
+
+        let full = serde_json::json!({"padding": 4.0, "border": {"width": 1.0}, "checkmark": true});
+        let c = preview_columns(&full, true);
+        let (inset, ch) = (5.0, BOX_H - 10.0);
+        let (lx, ly, lw, lh) = c.logo.unwrap();
+        assert_eq!((ly, lh), (inset, ch));
+        assert!((lx + lw - (BOX_W - inset)).abs() < 1e-9, "logo sát lề phải");
+        let (kx, _, ks) = c.check.unwrap();
+        assert_eq!(kx, inset);
+        assert_eq!(ks, CHECK_MAX.min(ch * 0.7));
+        // Vùng chữ (trừ lề padding mà layout_box tự thêm) nằm giữa dấu ✓ và logo.
+        let (area_x, area_w) = (c.text_x + 4.0, c.text_w - 8.0);
+        assert!((area_x - (inset + ks + GAP)).abs() < 1e-9);
+        assert!((area_x + area_w - (lx - GAP)).abs() < 1e-9);
+    }
+
+    #[test]
     fn date_and_index_helpers_fall_back_to_the_first_choice() {
         assert_eq!(date_index(&serde_json::json!({})), 0);
         assert_eq!(
@@ -880,6 +1070,14 @@ mod tests {
             "tpl.confirmDeleteDefault",
             "tpl.textColor",
             "tpl.borderColor",
+            "tpl.checkColor",
+            "tpl.logo",
+            "tpl.logoNone",
+            "tpl.logoEmpty",
+            "tpl.logoLabel",
+            "signDoc.logoLocked",
+            "signDoc.logoMissing",
+            "signDoc.logoOf",
         ];
         let mut all: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
         for l in LAYOUTS {

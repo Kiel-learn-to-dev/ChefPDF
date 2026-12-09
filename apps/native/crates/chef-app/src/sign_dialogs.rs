@@ -180,24 +180,50 @@ fn shown_name(path: &str) -> String {
 /// Tiền tố tên file tạm chứa ảnh thư viện đã giải mã.
 pub const PICKED_PREFIX: &str = "chef-sigpick-";
 
-/// Xóa file ảnh thư viện đã giải mã mà `params` của lệnh ký còn trỏ tới (gọi khi lệnh ký đã chạy xong).
-/// Chỉ xóa file nằm trong thư mục tạm và có tiền tố của ta, không bao giờ xóa file người dùng chọn.
+/// File ảnh thư viện đã giải mã mà `params` của lệnh ký trỏ tới (ảnh chữ ký và logo của mẫu): chỉ file nằm
+/// trong thư mục tạm và có tiền tố của ta, không bao giờ là file người dùng chọn.
+pub fn picked_files(params: &Value) -> Vec<std::path::PathBuf> {
+    ["/template/image/path", "/template/logo/path"]
+        .iter()
+        .filter_map(|p| params.pointer(p).and_then(Value::as_str))
+        .map(std::path::PathBuf::from)
+        .filter(|path| {
+            let in_temp = path.parent() == Some(std::env::temp_dir().as_path());
+            let ours = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(PICKED_PREFIX));
+            in_temp && ours
+        })
+        .collect()
+}
+
+/// Xóa các file ảnh thư viện đã giải mã của lệnh ký (gọi khi lệnh ký đã chạy xong, cả khi lỗi).
 pub fn discard_picked_image(params: &Value) {
-    let Some(path) = params
-        .pointer("/template/image/path")
-        .and_then(Value::as_str)
-    else {
-        return;
-    };
-    let path = std::path::Path::new(path);
-    let in_temp = path.parent() == Some(std::env::temp_dir().as_path());
-    let ours = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with(PICKED_PREFIX));
-    if in_temp && ours {
+    for path in picked_files(params) {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// Đường dẫn file tạm mới cho ảnh thư viện đã giải mã.
+fn picked_path() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "{PICKED_PREFIX}{}-{}.png",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ))
+}
+
+/// Gắn logo (file đã giải mã) vào mẫu gửi lõi, như `materializeTemplate` của bản Electron.
+pub fn with_logo(template: Option<Value>, path: &str) -> Value {
+    let mut t = match template {
+        Some(Value::Object(m)) => Value::Object(m),
+        _ => json!({}),
+    };
+    t["logo"] = json!({"path": path, "fit": "contain", "opacity": 1});
+    t
 }
 
 impl Drop for SignDocDialog {
@@ -205,6 +231,7 @@ impl Drop for SignDocDialog {
         // Ký xong thì lệnh ký còn cần file; nó tự xóa qua `discard_picked_image`. Hủy thì xóa ở đây.
         if !self.applied {
             self.drop_temp_image();
+            self.drop_temp_logo();
         }
         self.lib_vault.lock();
     }
@@ -314,6 +341,9 @@ pub struct SignDocDialog {
     lib_row_focus: Vec<FocusHandle>,
     img_label: Option<String>,
     img_temp: Option<std::path::PathBuf>,
+    /// Logo của mẫu đã giải mã cho lần ký này (R6.16); xóa sau khi ký xong hoặc khi hủy.
+    logo_temp: Option<std::path::PathBuf>,
+    logo_unlock_focus: FocusHandle,
     applied: bool,
     /// Định dạng ngày giờ (chỉ số trong `DATE_FORMATS`) và có kèm múi giờ không.
     date_format: usize,
@@ -416,6 +446,8 @@ impl SignDocDialog {
             lib_row_focus: Vec::new(),
             img_label: None,
             img_temp: None,
+            logo_temp: None,
+            logo_unlock_focus: cx.focus_handle(),
             applied: false,
             date_format: 0,
             show_tz: false,
@@ -493,6 +525,43 @@ impl SignDocDialog {
         }
     }
 
+    fn drop_temp_logo(&mut self) {
+        if let Some(path) = self.logo_temp.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// Id logo (mục thư viện) của mẫu đang chọn, nếu có.
+    fn template_logo(&self) -> Option<String> {
+        let entry = self
+            .tpl_choice
+            .checked_sub(1)
+            .and_then(|i| self.tpl_entries.get(i))?;
+        crate::template_studio_model::logo_ref(entry)
+    }
+
+    /// Giải mã logo của mẫu ra file tạm cho lần ký này. `Err` là câu báo cho người dùng.
+    fn materialize_logo(&mut self, id: &str, cx: &mut Context<Self>) -> Result<String, String> {
+        self.lib = crate::sig_library::Library::load(self.lib.dir().to_path_buf());
+        if !self.lib.items.iter().any(|i| i.id == id) {
+            return Err(t("signDoc.logoMissing"));
+        }
+        if !self.lib_vault.is_unlocked() {
+            cx.notify();
+            return Err(t("signDoc.logoLocked"));
+        }
+        let png = self
+            .lib
+            .read(&self.lib_vault, id)
+            .map_err(|_| t("lib.vault.error"))?;
+        self.drop_temp_logo();
+        let path = picked_path();
+        std::fs::write(&path, &png).map_err(|_| t("lib.vault.error"))?;
+        let shown = path.display().to_string();
+        self.logo_temp = Some(path);
+        Ok(shown)
+    }
+
     fn toggle_library(&mut self, cx: &mut Context<Self>) {
         self.lib_open = !self.lib_open;
         self.lib_note = None;
@@ -536,13 +605,7 @@ impl SignDocDialog {
                 return;
             }
         };
-        let path = std::env::temp_dir().join(format!(
-            "{PICKED_PREFIX}{}-{}.png",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
+        let path = picked_path();
         if std::fs::write(&path, &png).is_err() {
             self.lib_note = Some(t("lib.vault.error"));
             cx.notify();
@@ -663,7 +726,7 @@ impl SignDocDialog {
         } else {
             SignLevel::BB
         };
-        let options = SignOptionsDraft {
+        let mut options = SignOptionsDraft {
             level,
             digest: DigestName::Sha256,
             tsa_urls: self.tsa_urls.clone(),
@@ -714,6 +777,20 @@ impl SignDocDialog {
                 password: (!password.is_empty()).then_some(password),
             }
         };
+        // Logo của mẫu (R6.16): giải mã từ thư viện ra file tạm ngay trước khi ký; thiếu thì báo, không ký
+        // lặng lẽ mà bỏ logo.
+        if self.placement != 0
+            && let Some(id) = self.template_logo()
+        {
+            match self.materialize_logo(&id, cx) {
+                Ok(path) => options.template = Some(with_logo(options.template.take(), &path)),
+                Err(message) => {
+                    self.error = Some(message);
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         match self.placement {
             1 => {
                 let (w, h) = self
@@ -1262,6 +1339,64 @@ impl Render for SignDocDialog {
                         }),
                 )
             })
+            .when_some(
+                self.template_logo().filter(|_| self.placement != 0),
+                |d, id| {
+                    let name = self
+                        .lib
+                        .items
+                        .iter()
+                        .find(|i| i.id == id)
+                        .map(|i| i.name.clone())
+                        .unwrap_or_else(|| "—".into());
+                    let mut block = div().flex().flex_col().gap(px(6.)).child(
+                        div()
+                            .id("sign-logo-info")
+                            .text_size(px(small))
+                            .text_color(rgba(colors.muted))
+                            .child(t_with("signDoc.logoOf", &[("name", &name)])),
+                    );
+                    // Ô mật khẩu dùng chung với khối thư viện ảnh; khối đó đang hiện thì không vẽ lại ở đây.
+                    let lib_shown = self.lib_open && self.img_layout > 0;
+                    if self.lib_vault.exists() && !self.lib_vault.is_unlocked() && !lib_shown {
+                        let unlock_entity = cx.entity();
+                        block = block
+                            .child(
+                                TextField::new(
+                                    "sign-logo-password",
+                                    t("lib.vault.password"),
+                                    self.lib_password.clone(),
+                                )
+                                .dark(dark),
+                            )
+                            .child(
+                                div().flex().child(
+                                    Button::new("sign-logo-unlock", self.logo_unlock_focus.clone())
+                                        .label(t("lib.vault.unlock"))
+                                        .size(Size::Sm)
+                                        .dark(dark)
+                                        .on_click(move |_, _, cx| {
+                                            unlock_entity.update(cx, |me, cx| {
+                                                me.unlock_library(cx);
+                                                if me.lib_vault.is_unlocked() {
+                                                    me.error = None;
+                                                }
+                                            });
+                                        }),
+                                ),
+                            );
+                        if let Some(note) = self.lib_note.clone().filter(|_| !self.lib_open) {
+                            block = block.child(
+                                div()
+                                    .text_size(px(small))
+                                    .text_color(rgba(colors.muted))
+                                    .child(note),
+                            );
+                        }
+                    }
+                    d.child(block)
+                },
+            )
             .when(self.placement != 0, |d| {
                 let layout_entity = cx.entity();
                 let pick_entity = cx.entity();
@@ -1523,6 +1658,14 @@ impl Render for SignDocDialog {
                         .cloned(),
                 );
             }
+            if self.template_logo().is_some()
+                && self.lib_vault.exists()
+                && !self.lib_vault.is_unlocked()
+                && !(self.lib_open && self.img_layout > 0)
+            {
+                order.push(self.lib_password.read(cx).focus_handle(cx));
+                order.push(self.logo_unlock_focus.clone());
+            }
             order.extend(self.date_focus.iter().cloned());
             if self.lib_open {
                 if self.lib_vault.is_unlocked() {
@@ -1669,6 +1812,49 @@ mod tests {
             DATE_FORMATS[0].0, "dd/MM/yyyy HH:mm:ss",
             "mặc định khớp lõi"
         );
+    }
+
+    #[test]
+    fn the_template_logo_is_attached_and_cleaned_up_with_the_image() {
+        let base = appearance_template(
+            Some(&json!({"name": "A", "logo": {"path": "cu.png"}})),
+            0,
+            None,
+            0,
+            false,
+        );
+        assert!(
+            base.as_ref().unwrap().get("logo").is_none(),
+            "đường dẫn cũ bị bỏ"
+        );
+        let t = with_logo(base, "/tmp/logo.png");
+        assert_eq!(
+            t["logo"],
+            json!({"path": "/tmp/logo.png", "fit": "contain", "opacity": 1})
+        );
+        assert_eq!(t["layout"], "text-only");
+        assert_eq!(with_logo(None, "x.png")["logo"]["path"], "x.png");
+
+        let tmp = std::env::temp_dir();
+        let logo = tmp.join(format!("{PICKED_PREFIX}unit-logo.png"));
+        let image = tmp.join(format!("{PICKED_PREFIX}unit-image.png"));
+        let users = tmp.join("chef-unit-user-logo.png");
+        for p in [&logo, &image, &users] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let params = json!({"template": {
+            "image": {"path": image.display().to_string()},
+            "logo": {"path": logo.display().to_string()}
+        }});
+        assert_eq!(picked_files(&params).len(), 2);
+        discard_picked_image(&params);
+        assert!(
+            !logo.exists() && !image.exists(),
+            "cả logo và ảnh tạm đều bị xóa"
+        );
+        discard_picked_image(&json!({"template": {"logo": {"path": users.display().to_string()}}}));
+        assert!(users.exists(), "file của người dùng không bị xóa");
+        let _ = std::fs::remove_file(&users);
     }
 
     #[test]

@@ -204,6 +204,21 @@ def test_check_mark_is_drawn_as_vector_when_enabled() -> None:
     assert _count_color(marked, green, tol=30) > 50
 
 
+def test_check_mark_shows_at_three_box_sizes_and_stays_capped() -> None:
+    """R6.16 criterion 2: the mark is drawn in a small, a normal and a large box; it grows with
+    the box but never past CHECK_MAX, so the large box is not dominated by it."""
+    green = (30, 142, 62)
+    counts = []
+    for width, height in ((80, 24), (240, 90), (480, 180)):
+        img = _page_image(_render(SignatureTemplate(checkmark=True), width, height))
+        counts.append(_count_color(img, green, tol=30))
+    assert all(c > 20 for c in counts), counts
+    # A 24 pt box gives a smaller mark (70 % of the inner height, under the cap).
+    assert counts[0] < counts[1], counts
+    # 90 pt and 180 pt boxes both reach the 20 pt cap, so the mark is the same size.
+    assert abs(counts[2] - counts[1]) <= counts[1] * 0.1, counts
+
+
 # -- auto-shrink -------------------------------------------------------------------------
 
 LONG_REASON = (

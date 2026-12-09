@@ -126,6 +126,63 @@ pub fn set_border_color(template: &Value, index: usize) -> Value {
     t
 }
 
+/// Đặt màu dấu ✓ hợp lệ theo chỉ số trong `COLOR_CHOICES`.
+pub fn set_check_color(template: &Value, index: usize) -> Value {
+    let mut t = template.clone();
+    if let Some((hex, _)) = COLOR_CHOICES.get(index) {
+        t["checkColor"] = (*hex).into();
+    }
+    t
+}
+
+/// Số logo trong thư viện được đưa ra chọn trong Studio.
+pub const LOGO_CHOICES: usize = 6;
+
+/// Id mục thư viện làm logo của một mục mẫu (`libraryRefs.logo`, cùng dạng với Electron).
+pub fn logo_ref(entry: &Value) -> Option<String> {
+    entry
+        .pointer("/libraryRefs/logo")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// Đặt hoặc bỏ logo của mục mẫu; giữ các tham chiếu khác, bỏ hẳn `libraryRefs` khi rỗng.
+pub fn with_logo_ref(entry: &Value, id: Option<&str>) -> Value {
+    let mut out = entry.clone();
+    let mut refs = out
+        .get("libraryRefs")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    match id.filter(|s| !s.is_empty()) {
+        Some(id) => {
+            refs.insert("logo".into(), id.into());
+        }
+        None => {
+            refs.remove("logo");
+        }
+    }
+    if let Some(o) = out.as_object_mut() {
+        if refs.is_empty() {
+            o.remove("libraryRefs");
+        } else {
+            o.insert("libraryRefs".into(), Value::Object(refs));
+        }
+    }
+    out
+}
+
+/// Các mục loại "logo" của thư viện, tối đa `LOGO_CHOICES`.
+pub fn logo_items(items: &[crate::sig_library::Item]) -> Vec<crate::sig_library::Item> {
+    items
+        .iter()
+        .filter(|i| i.kind == "logo")
+        .take(LOGO_CHOICES)
+        .cloned()
+        .collect()
+}
+
 /// Mục mới với mẫu mặc định của lõi.
 pub fn new_entry(id: &str, name: &str) -> Value {
     json!({"id": id, "name": name, "template": default_template(Some(name))})
@@ -279,6 +336,49 @@ mod tests {
         none["border"] = Value::Null;
         assert!(set_border_color(&none, 3)["border"].is_null());
         assert_eq!(set_text_color(&t, 99), t, "chỉ số sai không đổi gì");
+    }
+
+    #[test]
+    fn logo_refs_are_set_cleared_and_keep_other_refs() {
+        let entry = new_entry("t1", "A");
+        assert_eq!(logo_ref(&entry), None);
+        let with = with_logo_ref(&entry, Some("0123456789abcdef"));
+        assert_eq!(logo_ref(&with).as_deref(), Some("0123456789abcdef"));
+        assert_eq!(with["template"], entry["template"]);
+        let cleared = with_logo_ref(&with, None);
+        assert!(cleared.get("libraryRefs").is_none(), "rỗng thì bỏ hẳn");
+        let mut both = with.clone();
+        both["libraryRefs"]["image"] = "fedcba9876543210".into();
+        let kept = with_logo_ref(&both, Some(""));
+        assert_eq!(kept["libraryRefs"], json!({"image": "fedcba9876543210"}));
+        // Dữ liệu cũ có logo rỗng coi như không có.
+        assert_eq!(logo_ref(&json!({"libraryRefs": {"logo": ""}})), None);
+    }
+
+    #[test]
+    fn only_logo_items_are_offered() {
+        use crate::sig_library::Item;
+        let item = |id: &str, kind: &str| Item {
+            id: id.into(),
+            name: id.into(),
+            kind: kind.into(),
+        };
+        let mut items = vec![item("a", "signature"), item("b", "logo")];
+        for i in 0..10 {
+            items.push(item(&format!("l{i}"), "logo"));
+        }
+        let logos = logo_items(&items);
+        assert_eq!(logos.len(), LOGO_CHOICES);
+        assert_eq!(logos[0].id, "b");
+        assert!(logos.iter().all(|i| i.kind == "logo"));
+    }
+
+    #[test]
+    fn check_colour_is_set_from_the_presets() {
+        let t = default_template(None);
+        assert_eq!(color_index(t["checkColor"].as_str()), 3);
+        assert_eq!(set_check_color(&t, 1)["checkColor"], "#1F3A93");
+        assert_eq!(set_check_color(&t, 99), t);
     }
 
     #[test]

@@ -59,7 +59,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.14, R6.16, R6.20, R6.23, R6.25; R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.14, R6.20, R6.23, R6.25 (R6.16 ✅ 2026-12-09); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
 
 ## Tổng quan
 
@@ -2428,7 +2428,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/sig_style.rs`
 - **E2E:** `sigstudio`
 - **Tính năng:** I16, I17, I18
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-09) Làm trong `template_studio.rs`, `template_studio_model.rs` và `sign_dialogs.rs` (không có `sig_style.rs`). Studio: màu chữ, màu viền, dấu ✓ và màu dấu ✓ (chỉ hiện khi bật), logo chọn từ thư viện chữ ký (mục loại "Logo"). Logo lưu là id mục thư viện ở `libraryRefs.logo` của mục mẫu, cùng dạng với Electron, không lưu đường dẫn. Khi ký, hộp thoại ký giải mã logo ra file tạm `chef-sigpick-*`. Thư viện còn khóa thì hiện ô mật khẩu và không ký (không lặng lẽ bỏ logo). File tạm bị xóa sau khi lệnh ký chạy (`discard_picked_image` nay xóa cả ảnh và logo) hoặc khi hủy. Khung xem trước chia cột như `appearance.py` (dấu ✓ trước chữ, logo ở cột phải). Kiểm chứng: `e2e-native-sig-studio.ps1` 15/15 (màu chữ và màu viền trên PDF đã ký đạt trên máy chính; ghi chú "chưa pass" ở commit `9e938e0` là do môi trường phiên cloud); `e2e-native-sig-logo.ps1` 10/10 (logo là ảnh trong khung đã ký, dấu ✓ đỏ, thư viện khóa thì không ký, file giải mã bị xóa); `sign-library`, `sign-dialog`, `sign-image` vẫn xanh. Tiêu chí 1 có `test_vietnamese_text_is_real_text_not_folded_ascii`; tiêu chí 2 thêm pytest `test_check_mark_shows_at_three_box_sizes_and_stays_capped` (khung 24, 90, 180 pt). **Chưa có, vì lõi chưa hỗ trợ (bản 1.3 cũng không có):** chữ nghiêng, logo làm nền mờ (lõi chỉ đặt logo ở cột phải).
+- **Trạng thái:** ✅
 
 ### M6.3 Đặt chữ ký và ký
 
