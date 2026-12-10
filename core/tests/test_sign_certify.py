@@ -485,3 +485,39 @@ def test_annotate_certification_allows_new_fields(
     assert added["data"]["fieldName"] == "Signature2"
     saved = _save(harness, sid, tmp_path / "annotate-add.pdf")
     assert _docmdp_level(saved) == 3
+
+
+def test_list_signature_fields_reads_the_label_from_a_parent_field(tmp_path: Path) -> None:
+    """A /TU on the parent field is the signer label of its kid; a kid's own /TU wins (UTF-16)."""
+    from chef_core.signing.fields import list_signature_fields
+
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(200, 200))
+    page = pdf.pages[0].obj
+
+    def widget(name: str, parent: pikepdf.Object, tu: str | None) -> pikepdf.Object:
+        kid = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Annot,
+                Subtype=pikepdf.Name.Widget,
+                T=pikepdf.String(name),
+                Rect=[10, 10, 90, 40],
+                P=page,
+                Parent=parent,
+            )
+        )
+        if tu is not None:
+            kid.TU = pikepdf.String(tu)
+        return kid
+
+    parent = pdf.make_indirect(
+        pikepdf.Dictionary(FT=pikepdf.Name.Sig, T=pikepdf.String("Duyet"), TU="Giám đốc")
+    )
+    inherited = widget("A", parent, None)
+    own = widget("B", parent, "Kế toán")
+    parent.Kids = [inherited, own]
+    page.Annots = [inherited, own]
+    pdf.Root.AcroForm = pikepdf.Dictionary(Fields=[parent])
+
+    infos = list_signature_fields(pdf)
+    assert [(i.name, i.label) for i in infos] == [("Duyet.A", "Giám đốc"), ("Duyet.B", "Kế toán")]
