@@ -173,10 +173,28 @@ impl PreflightDialog {
         if self.runner.running {
             return;
         }
-        if let FixAction::Run { op_id, params } = action {
-            cx.emit(ProcessEvent::ApplyRevision { op_id, params });
+        match action {
+            FixAction::Run { op_id, params } => {
+                cx.emit(ProcessEvent::ApplyRevision { op_id, params });
+            }
+            FixAction::Dialog(name) => {
+                if let Some(kind) = dialog_custom(name) {
+                    cx.emit(ProcessEvent::OpenCustom(kind));
+                }
+            }
+            FixAction::None | FixAction::Hint => {}
         }
     }
+}
+
+/// Tên hộp thoại mà `fix_action_of` trả về, đổi sang hộp thoại viết tay tương ứng.
+fn dialog_custom(name: &str) -> Option<Custom> {
+    Some(match name {
+        "compress" => Custom::Compress,
+        "security" => Custom::Security,
+        "inspect" => Custom::Inspect,
+        _ => return None,
+    })
 }
 
 impl Render for PreflightDialog {
@@ -241,7 +259,8 @@ impl Render for PreflightDialog {
                 )));
                 for (index, item) in attention_items(items).iter().enumerate() {
                     let action = fix_action_of(item);
-                    let runnable = matches!(action, FixAction::Run { .. });
+                    let runnable = matches!(action, FixAction::Run { .. })
+                        || matches!(&action, FixAction::Dialog(n) if dialog_custom(n).is_some());
                     let hint = item.status != Status::Ok && !runnable;
                     let tone = match item.status {
                         Status::Ok => rgba(colors.muted),

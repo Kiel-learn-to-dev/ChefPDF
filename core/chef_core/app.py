@@ -16,6 +16,7 @@ from chef_core.rpc.jobs import JobRunner
 from chef_core.rpc.server import Deferred, JsonDict, RpcServer
 from chef_core.session import recovery
 from chef_core.session.manager import SessionManager
+from chef_core.signing.drivers import set_user_driver_file
 from chef_core.signing.trust import set_user_trust_dir
 
 log = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class CoreApp:
         self.server = RpcServer(inp, out)
         self.sessions = SessionManager(data_dir)
         set_user_trust_dir(data_dir / "trust")
+        set_user_driver_file(data_dir / "token_drivers.json")
         self.sessions.cleanup_stale()
         self.jobs = JobRunner(self.server.notify, self.sessions)
         # Requests that may take a while but do not belong to a session (open/create/info).

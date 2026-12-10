@@ -280,6 +280,54 @@ im.save(sys.argv[2])
     Expect 'R6.07 the pad is cleared after saving' (([string](Ctrl (State) 'lib-pad').value) -eq '0:0') 'pad not cleared'
     Expect 'R6.07 no temporary drawing file is left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-drawn-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
 
+    # R6.07 tiêu chí 2 và 3: chữ ký gõ có dấu tiếng Việt. Giải mã ảnh trong thư viện bằng mật khẩu kho
+    # (Argon2id bọc khóa dữ liệu, AES-256-GCM) rồi kiểm PNG thật: RGBA, nền trong suốt, có nét mực.
+    $decryptPng = @'
+import sys, json, io
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from PIL import Image
+lib, item_id, password = sys.argv[1], sys.argv[2], sys.argv[3]
+v = json.load(open(lib + '/vault.json', encoding='utf-8'))
+k = v['kdf']
+kek = Argon2id(salt=bytes.fromhex(k['salt']), length=32, iterations=k['iterations'], lanes=k['lanes'], memory_cost=k['memKib']).derive(password.encode())
+def unseal(magic, key, sealed):
+    assert sealed[:6] == magic, 'bad magic'
+    iv, tag, ct = sealed[6:18], sealed[18:34], sealed[34:]
+    return AESGCM(key).decrypt(iv, ct + tag, None)
+data_key = unseal(b'CHVLT1', kek, bytes.fromhex(v['wrapped']))
+png = unseal(b'CHLIB1', data_key, open(lib + '/sigimg/' + item_id + '.enc', 'rb').read())
+assert png[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+im = Image.open(io.BytesIO(png))
+a = im.convert('RGBA').getchannel('A')
+w, h = im.size
+hist = a.histogram()
+transparent = hist[0] / (w * h)
+ink = sum(hist[128:])
+bbox = a.point(lambda x: 255 if x > 40 else 0).getbbox()
+bh = (bbox[3] - bbox[1]) if bbox else 0
+print('%s %d %d %.3f %d %d' % (im.mode, w, h, transparent, ink, bh))
+'@
+    function Read-LibPng([string]$Id) {
+        $o = (Run-Py $decryptPng @($libDir, $Id, 'matkhau123')) -split '\s+'
+        return @{ mode = $o[0]; w = [int]$o[1]; h = [int]$o[2]; transparent = [double]::Parse($o[3], [cultureinfo]::InvariantCulture); ink = [int]$o[4]; boxH = [int]$o[5] }
+    }
+    $asciiPng = Read-LibPng $typedItem.id
+    Expect 'R6.07 typed signature (ASCII) decrypts to a PNG with a transparent background' (($asciiPng.mode -eq 'RGBA') -and $asciiPng.transparent -gt 0.5 -and $asciiPng.ink -gt 100) "png=$($asciiPng | ConvertTo-Json -Compress)"
+    $drawnPng = Read-LibPng $drawn.id
+    Expect 'R6.07 drawn signature decrypts to a transparent PNG with ink' (($drawnPng.mode -eq 'RGBA') -and $drawnPng.transparent -gt 0.5 -and $drawnPng.ink -gt 50) "png=$($drawnPng | ConvertTo-Json -Compress)"
+
+    $viText = 'Nguyễn Văn Ân'
+    Type-Into 'lib-typed' $viText
+    ClickControl 'lib-type-run'
+    WaitFor { @((Index).items).Count -eq 6 } 'Vietnamese typed signature added' 90
+    $viItem = @((Index).items)[5]
+    Expect 'R6.07 the Vietnamese typed signature keeps its diacritics in the name' (($viItem.name -ceq $viText) -and ($viItem.kind -eq 'signature')) "item=$($viItem | ConvertTo-Json -Compress)"
+    $viPng = Read-LibPng $viItem.id
+    Expect 'R6.07 Vietnamese signature decrypts to a transparent RGBA PNG with ink' (($viPng.mode -eq 'RGBA') -and $viPng.transparent -gt 0.5 -and $viPng.ink -gt 100) "png=$($viPng | ConvertTo-Json -Compress)"
+    Expect 'R6.07 diacritics add ink above the letters (taller than the unaccented text)' ($viPng.boxH -gt $asciiPng.boxH) "vi=$($viPng.boxH) px, ascii=$($asciiPng.boxH) px"
+    Expect 'R6.07 no temporary typed-signature file is left behind after the Vietnamese one' (@(Get-ChildItem $env:TEMP -Filter 'chef-typed-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
+
     ClickControl 'lib-lock'
     WaitFor { $null -ne (Ctrl (State) 'lib-password') } 'locked: password field back' 20
     Expect 'R6.10 locking hides the list' ($null -eq (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'rows still visible'
@@ -293,11 +341,11 @@ im.save(sys.argv[2])
     Expect 'R6.10 the right password restores the list' ($null -ne (Ctrl (State) 'NamedInteger("lib-row", 0)')) 'no rows after unlock'
 
     Send "screenshot $(Join-Path $env:TEMP 'chef-siglib.bmp')" | Out-Null
-    foreach ($n in 1..5) {
+    foreach ($n in 1..6) {
         ClickControl 'NamedInteger("lib-row", 0)'
         Start-Sleep -Milliseconds 300
         ClickControl 'lib-delete'
-        WaitFor { @((Index).items).Count -eq (5 - $n) } "deleted item $n" 20
+        WaitFor { @((Index).items).Count -eq (6 - $n) } "deleted item $n" 20
     }
     Expect 'R6.07 delete removes the image file' (-not (Test-Path $enc)) 'enc file left behind'
 }

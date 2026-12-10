@@ -211,6 +211,17 @@ def attachments_list(ctx: OpContext, p: NoParams) -> OpOutput:
     return OpOutput(changed_pages=[], data=items)
 
 
+def _free_target(path: Path) -> Path:
+    """Never overwrite an existing file: ``a.txt`` becomes ``a (1).txt``, ``a (2).txt``, ..."""
+    if not path.exists():
+        return path
+    for n in range(1, 10_000):
+        candidate = path.with_name(f"{path.stem} ({n}){path.suffix}")
+        if not candidate.exists():
+            return candidate
+    raise ChefError(ErrorKind.FILE_NOT_FOUND, "No free file name", {"path": str(path)})
+
+
 @operation(
     id="doc.attachments.extract",
     title="Save attachments",
@@ -229,7 +240,7 @@ def attachments_extract(ctx: OpContext, p: AttachmentsExtractParams) -> OpOutput
         for name in names:
             if name not in available:
                 raise invalid_params(f"No attachment named {name!r}", {"name": name})
-            target = out_dir / _safe_name(Path(name).name)
+            target = _free_target(out_dir / _safe_name(Path(name).name))
             target.write_bytes(pdf.attachments[name].get_file().read_bytes())
             outputs.append(str(target))
     return OpOutput(changed_pages=[], outputs=outputs)

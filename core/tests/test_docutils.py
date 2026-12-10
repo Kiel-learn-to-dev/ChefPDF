@@ -91,6 +91,11 @@ def test_attachments_list_add_extract_remove(harness: Harness, tmp_path: Path) -
     out = tmp_path / "saved"
     harness.op("doc.attachments.extract", {"outputDir": str(out), "names": ["secret.txt"]}, sid)
     assert (out / "secret.txt").read_bytes() == b"internal notes"
+    # Lần trích thứ hai không ghi đè file cũ: ra "secret (1).txt".
+    (out / "secret.txt").write_bytes(b"EDITED BY USER")
+    harness.op("doc.attachments.extract", {"outputDir": str(out), "names": ["secret.txt"]}, sid)
+    assert (out / "secret.txt").read_bytes() == b"EDITED BY USER"
+    assert (out / "secret (1).txt").read_bytes() == b"internal notes"
 
     harness.op("doc.attachments.remove", {"names": ["secret.txt"]}, sid)
     harness.op("doc.attachments.remove", {"names": ["phu luc.txt"]}, sid)

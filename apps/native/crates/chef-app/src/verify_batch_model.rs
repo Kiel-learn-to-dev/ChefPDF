@@ -44,6 +44,7 @@ impl Revocation {
 pub enum Format {
     Csv,
     Xlsx,
+    Pdf,
 }
 
 impl Format {
@@ -51,6 +52,7 @@ impl Format {
         match self {
             Format::Csv => "csv",
             Format::Xlsx => "xlsx",
+            Format::Pdf => "pdf",
         }
     }
 }
@@ -293,6 +295,10 @@ mod tests {
         assert_eq!(
             with_format(Some("/a.b/report"), Format::Csv).as_deref(),
             Some("/a.b/report.csv")
+        );
+        assert_eq!(
+            with_format(Some("C:\\r\\bao cao.xlsx"), Format::Pdf).as_deref(),
+            Some("C:\\r\\bao cao.pdf")
         );
         assert_eq!(with_format(None, Format::Csv), None);
         assert_eq!(

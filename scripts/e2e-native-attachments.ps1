@@ -24,6 +24,7 @@ $log = Join-Path $work 'app.log'
 $samplePdf = Join-Path $work 'sample.pdf'
 $extractedTxt = Join-Path $work 'sample.txt'
 $compressedPdf = Join-Path $work 'sample-nen.pdf'
+$extraTxt = Join-Path $work 'extra.txt'
 
 $oldE2E = $env:CHEF_E2E
 $oldUserData = $env:CHEF_USER_DATA_DIR
@@ -161,11 +162,14 @@ pdf.save(sys.argv[1])
 
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
+    [System.IO.File]::WriteAllText($extraTxt, 'extra payload', [System.Text.UTF8Encoding]::new($false))
+    $env:CHEF_E2E_OPEN_PDFS = $extraTxt
     try {
         $proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $samplePdf + '"') -PassThru -RedirectStandardError $log -WindowStyle Hidden
     } finally {
         Restore-Env 'CHEF_E2E' $oldE2E
         Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+        Remove-Item Env:CHEF_E2E_OPEN_PDFS -ErrorAction SilentlyContinue
     }
 
     WaitFor {
@@ -186,6 +190,9 @@ pdf.save(sys.argv[1])
     # -----------------------------------------------------------------------
     Open-Command 'go file dinh kem' 'Gỡ file đính kèm' 'picker-attachments'
     WaitFor { return ($null -ne (Ctrl (State) 'picker-all')) } 'attachment list loaded' 60
+    $rowSnap = State
+    $pickerRows = @($rowSnap.controls.controls | Where-Object { $_.id -like 'NamedInteger("picker-row"*' })
+    Expect 'R5.19 attachment list shows exactly the embedded file by name' ($pickerRows.Count -eq 1 -and [string]$pickerRows[0].name -like '*note.txt*') "rows: $((@($pickerRows | ForEach-Object { $_.id + '=' + $_.name })) -join ' | ')"
     ClickControl 'picker-all'
     ClickControl 'picker-attachments-run'
     WaitFor {
@@ -202,6 +209,44 @@ with pikepdf.open(files[-1]) as p: print(len(p.attachments))'
 with pikepdf.open(sys.argv[1]) as p: print(len(p.attachments))' @($samplePdf)) -eq '1') 'source changed'
     Send 'action undoedit' | Out-Null
     WaitFor { return ((Get-CurrentRevisionIndex) -eq 0) } 'removal undone'
+
+    # -----------------------------------------------------------------------
+    # Thêm file đính kèm (R5.19 tiêu chí 3): thêm, lưu, mở lại bằng pikepdf thấy cả hai file
+    # -----------------------------------------------------------------------
+    Open-Command 'them file dinh kem' 'Thêm file đính kèm' 'op-doc.attachments.add'
+    ClickControl 'NamedInteger("op-browse", 0)'
+    ClickControl 'op-doc.attachments.add-run'
+    WaitFor {
+        $s = State
+        $undo = Ctrl $s 'viewer-undo'
+        return ($null -eq (Ctrl $s 'op-doc.attachments.add') -and (Get-CurrentRevisionIndex) -eq 1 -and $null -ne $undo -and (-not $undo.disabled))
+    } 'attachment added as a revision' 90
+    Expect 'R5.19 adding a file created a revision' ((Get-CurrentRevisionIndex) -eq 1) "got rev $((Get-CurrentRevisionIndex))"
+    WaitFor { $sv = Ctrl (State) 'viewer-save'; $null -ne $sv -and -not $sv.disabled } 'save enabled after the add'
+    ClickControl 'viewer-save'
+    WaitFor { ((State).tabs | Where-Object active | Select-Object -First 1).dirty -eq $false } 'document saved' 60
+    $listed = Run-Py @'
+import pikepdf, sys, json
+with pikepdf.open(sys.argv[1]) as p:
+    print(json.dumps({"pages": len(p.pages), "files": {str(n): bytes(p.attachments[n].get_file().read_bytes()).decode() for n in p.attachments}}, sort_keys=True))
+'@ @($samplePdf)
+    $listedObj = $listed | ConvertFrom-Json
+    Expect 'R5.19 saved file reopens (pikepdf) and lists the old and the added attachment with their bytes' ((@($listedObj.files.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'extra.txt,note.txt' -and $listedObj.files.'extra.txt' -eq 'extra payload' -and $listedObj.files.'note.txt' -eq 'attached text' -and [int]$listedObj.pages -eq 2) $listed
+
+    # -----------------------------------------------------------------------
+    # Lưu file đính kèm ra thư mục (R5.19 tiêu chí 2): không ghi đè file đã có
+    # -----------------------------------------------------------------------
+    [System.IO.File]::WriteAllText((Join-Path $outDir 'note.txt'), 'SENTINEL', [System.Text.UTF8Encoding]::new($false))
+    Open-Command 'luu file dinh kem' 'Lưu file đính kèm' 'op-doc.attachments.extract'
+    $folderField = Ctrl (State) 'schema-DocAttachmentsExtractParams-outputDir'
+    Expect 'R5.19 extract dialog proposes the output folder' ($null -ne $folderField -and [string]$folderField.value -eq $outDir) "value='$($folderField.value)' expected '$outDir'"
+    ClickControl 'op-doc.attachments.extract-run'
+    WaitFor { $null -ne (Ctrl (State) 'op-doc.attachments.extract-result') } 'attachments extracted' 60
+    Expect 'R5.19 existing file with the same name was not overwritten' ((Get-Content -LiteralPath (Join-Path $outDir 'note.txt') -Raw) -eq 'SENTINEL') 'note.txt overwritten'
+    $copy = Join-Path $outDir 'note (1).txt'
+    Expect 'R5.19 extracted copy got a free name and the right bytes' ((Test-Path -LiteralPath $copy) -and (Get-Content -LiteralPath $copy -Raw) -eq 'attached text') "missing or wrong $copy"
+    $freshExtra = Join-Path $outDir 'extra.txt'
+    Expect 'R5.19 attachment without a name clash is saved under its own name' ((Test-Path -LiteralPath $freshExtra) -and (Get-Content -LiteralPath $freshExtra -Raw) -eq 'extra payload') "missing or wrong $freshExtra"
 }
 catch {
     Write-Output "ERROR: $($_.Exception.Message)"

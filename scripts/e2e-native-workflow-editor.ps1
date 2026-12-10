@@ -159,13 +159,29 @@ pdf.save(sys.argv[1])
     [void](Run-Py $mkSample @($samplePdf))
     $sampleHash = (Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash
 
+    # Heavy noise-image PDFs for the cancel test (R5.62): compress.pdf needs a couple of seconds on each.
+    $slowCount = 3
+    $mkSlow = @'
+import img2pdf, io, os, sys
+from PIL import Image
+pages = []
+for _ in range(6):
+    buf = io.BytesIO()
+    Image.frombytes("RGB", (1500, 1100), os.urandom(1500 * 1100 * 3)).save(buf, "JPEG", quality=92)
+    pages.append(buf.getvalue())
+open(sys.argv[1], "wb").write(img2pdf.convert(pages))
+'@
+    $slowPdfs = @(1..$slowCount | ForEach-Object { Join-Path $work "slow$_.pdf" })
+    [void](Run-Py $mkSlow @($slowPdfs[0]))
+    foreach ($f in $slowPdfs[1..($slowCount - 1)]) { Copy-Item -LiteralPath $slowPdfs[0] -Destination $f }
+
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
     $env:CHEF_E2E_SAVE_JSON = $flowJson
     $env:CHEF_E2E_OPEN_JSON = $flowJson
     $badPdf = Join-Path $work 'bad.pdf'
     [System.IO.File]::WriteAllText($badPdf, 'not a pdf')
-    $env:CHEF_E2E_OPEN_PDFS = ($samplePdf + ';' + $badPdf)
+    $env:CHEF_E2E_OPEN_PDFS = (($samplePdf, $badPdf) + $slowPdfs) -join ';'
     try {
         $proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $samplePdf + '"') -PassThru -RedirectStandardError $log -WindowStyle Hidden
     } finally {
@@ -204,6 +220,11 @@ pdf.save(sys.argv[1])
     ClickControl 'wf-down-0'
     ClickControl 'wf-del-2'
     WaitFor { return ($null -eq (Ctrl (State) 'wf-sel-2')) } 'step removed'
+    function Get-StepNames() {
+        return @((State).controls.controls | Where-Object { $_.id -match '^wf-sel-\d+$' } | Sort-Object { [int]($_.id -replace '\D', '') } | ForEach-Object { $_.name })
+    }
+    $editedNames = Get-StepNames
+    Expect 'R5.61 editor lists the steps after add, reorder and delete' (($editedNames -join ',') -eq '1. compress.pdf,2. page.rotate') "got '$($editedNames -join ',')'"
     ClickControl 'wf-save'
     WaitFor { return (Test-Path -LiteralPath $flowJson) } 'workflow JSON saved'
     $ops = Run-Py 'import json,sys; w=json.load(open(sys.argv[1],encoding="utf8")); print(",".join(s["op"] for s in w["steps"]), w["version"], w["output"]["mode"])' @($flowJson)
@@ -212,28 +233,86 @@ pdf.save(sys.argv[1])
     WaitFor { return ($null -eq (Ctrl (State) 'wf-sel-0')) } 'new workflow is empty'
     ClickControl 'wf-open'
     WaitFor { return ($null -ne (Ctrl (State) 'wf-sel-1') -and $null -eq (Ctrl (State) 'wf-sel-2')) } 'reopened workflow shows two steps'
-    Expect 'R5.61 reopened workflow keeps its steps' $true ''
+    $reopenedNames = Get-StepNames
+    Expect 'R5.61 reopened workflow keeps exactly its two steps in order' (($reopenedNames -join ',') -eq '1. compress.pdf,2. page.rotate') "got '$($reopenedNames -join ',')'"
     Remove-Item -LiteralPath $flowJson -Force
     ClickControl 'wf-save'
     WaitFor { return (Test-Path -LiteralPath $flowJson) } 'workflow JSON saved again'
     $again = Run-Py 'import json,sys; w=json.load(open(sys.argv[1],encoding="utf8")); print(",".join(s["op"] for s in w["steps"]))' @($flowJson)
     Expect 'R5.61 save-open-save round trip keeps order' ($again -eq 'compress.pdf,page.rotate') "got '$again'"
+    $compat = Run-Py @'
+import sys, json
+sys.path.insert(0, sys.argv[2])
+from chef_core.workflow.model import from_json, validate_workflow, parse_workflow
+text = open(sys.argv[1], encoding="utf8").read()
+flow = from_json(text)
+report = validate_workflow(flow)
+print(json.dumps({"id": flow.id, "version": flow.version, "ops": [s.op for s in flow.steps], "steps": len(report.steps), "mode": flow.output.mode, "errors": [i.message for i in report.errors]}, ensure_ascii=False))
+'@ @($flowJson, (Join-Path $repo 'core'))
+    $compatObj = $compat | ConvertFrom-Json
+    Expect 'R5.61 saved file parses with the core workflow model (Electron format)' ((@($compatObj.ops) -join ',') -eq 'compress.pdf,page.rotate' -and [int]$compatObj.version -eq 1 -and [int]$compatObj.steps -eq 2 -and $compatObj.mode -eq 'suffix') $compat
     ClickControl 'wf-validate'
     WaitFor { $j = @((State).jobs.items | Where-Object opId -eq 'workflow.validate'); return ($j.Count -gt 0 -and $j[0].status -eq 'finished') } 'workflow.validate finished' 60
-    Expect 'R5.61 validate ran the real core op' $true ''
+    $valJob = @((State).jobs.items | Where-Object opId -eq 'workflow.validate')
+    Expect 'R5.61 validate ran the real core op (job finished without error)' ($valJob.Count -eq 1 -and $valJob[0].status -eq 'finished' -and -not $valJob[0].error) ($valJob | ConvertTo-Json -Compress)
 
     # R5.62: batch run; the bad file fails, the good one still finishes.
     [void](Run-Py 'import json,sys; json.dump({"id":"wf-batch","name":"Batch","version":1,"steps":[{"op":"page.rotate","params":{"pages":[0],"angle":90}}],"inputs":{"accept":["pdf"]},"output":{"mode":"suffix","suffix":"_da-xu-ly"}}, open(sys.argv[1],"w",encoding="utf8"))' @($flowJson))
     ClickControl 'wf-open'
     WaitFor { return ($null -ne (Ctrl (State) 'wf-sel-0') -and $null -eq (Ctrl (State) 'wf-sel-1')) } 'single-step batch workflow loaded'
     ClickControl 'wf-files'
-    WaitFor { return ($null -ne (Ctrl (State) 'wf-file-del-1')) } 'two files listed'
+    $allRows = 2 + $slowCount
+    WaitFor { return ($null -ne (Ctrl (State) "wf-file-del-$($allRows - 1)")) } 'all picked files listed'
+    Expect 'R5.62 file list shows every picked file' ($null -eq (Ctrl (State) "wf-file-del-$allRows")) "rows beyond $allRows"
+    # Keep only the good sample and the corrupt file for the first batch.
+    for ($i = $allRows - 1; $i -ge 2; $i--) { ClickControl "wf-file-del-$i" }
+    WaitFor { $s = State; return ($null -ne (Ctrl $s 'wf-file-del-1') -and $null -eq (Ctrl $s 'wf-file-del-2')) } 'two files listed'
     ClickControl 'workflow-dialog-run'
     WaitFor { $j = @((State).jobs.items | Where-Object opId -eq 'workflow.run'); return ($j.Count -gt 0 -and $j[0].status -eq 'finished') } 'workflow.run finished' 30
     $batchOut = Join-Path $work 'sample_da-xu-ly.pdf'
+    $badOut = Join-Path $work 'bad_da-xu-ly.pdf'
     Expect 'R5.62 good file processed despite the bad one' (Test-Path -LiteralPath $batchOut) "missing $batchOut"
+    Expect 'R5.62 corrupt file produced no output' (-not (Test-Path -LiteralPath $badOut)) "unexpected $badOut"
+    if (Test-Path -LiteralPath $batchOut) {
+        $rot = Run-Py 'import pikepdf,sys; p=pikepdf.Pdf.open(sys.argv[1]); print(len(p.pages), int(p.pages[0].get("/Rotate", 0)), int(p.pages[1].get("/Rotate", 0)))' @($batchOut)
+        Expect 'R5.62 good file output is the real rotated result (2 pages, page 1 at 90)' ($rot -eq '2 90 0') "got '$rot'"
+    }
     $runJob = @((State).jobs.items | Where-Object opId -eq 'workflow.run')
-    Expect 'R5.62 run job finished' ($runJob.Count -gt 0 -and $runJob[0].status -eq 'finished') ($runJob | ConvertTo-Json -Compress)
+    $snap = State
+    $dlgBox = (Ctrl $snap 'workflow-dialog').bounds
+    $badDel = Ctrl $snap 'wf-file-del-1'
+    Expect 'R5.62 remove button of the failed row stays inside the dialog' ($null -ne $badDel -and $null -ne $dlgBox -and ($badDel.bounds[0] + $badDel.bounds[2]) -le ($dlgBox[0] + $dlgBox[2])) "del-1 bounds=$($badDel.bounds -join ',') dialog=$($dlgBox -join ',')"
+    Expect 'R5.62 run job finished without error and all work counted' ($runJob.Count -gt 0 -and $runJob[0].status -eq 'finished' -and -not $runJob[0].error -and [int]$runJob[0].done -eq [int]$runJob[0].total) ($runJob | ConvertTo-Json -Compress)
+
+    # R5.62 criterion 3: cancel in the middle of a batch. Heavy files + compress.pdf; stop after the first output.
+    [void](Run-Py 'import json,sys; json.dump({"id":"wf-slow","name":"Slow","version":1,"steps":[{"op":"compress.pdf","params":{}}],"inputs":{"accept":["pdf"]},"output":{"mode":"suffix","suffix":"_chay-cham"}}, open(sys.argv[1],"w",encoding="utf8"))' @($flowJson))
+    ClickControl 'wf-open'
+    WaitFor { $s = State; return ($null -ne (Ctrl $s 'wf-sel-0') -and $null -eq (Ctrl $s 'wf-sel-1')) } 'slow workflow loaded'
+    # Remove the first row first: that clears the per-file report, whose long error text would otherwise
+    # push the failed row's remove button outside the dialog.
+    ClickControl 'wf-file-del-0'
+    ClickControl 'wf-file-del-0'
+    WaitFor { return ($null -eq (Ctrl (State) 'wf-file-del-0')) } 'file list emptied'
+    ClickControl 'wf-files'
+    WaitFor { return ($null -ne (Ctrl (State) "wf-file-del-$($allRows - 1)")) } 'all picked files listed again'
+    ClickControl 'wf-file-del-1'
+    ClickControl 'wf-file-del-0'
+    WaitFor { $s = State; return ($null -ne (Ctrl $s "wf-file-del-$($slowCount - 1)") -and $null -eq (Ctrl $s "wf-file-del-$slowCount")) } 'only the heavy files remain'
+    $slowOuts = { @(Get-ChildItem -LiteralPath $work -Filter 'slow*_chay-cham.pdf' -ErrorAction SilentlyContinue) }
+    $runsBefore = @((State).jobs.items | Where-Object opId -eq 'workflow.run').Count
+    ClickControl 'workflow-dialog-run'
+    WaitFor { return (& $slowOuts).Count -ge 1 } 'first heavy file processed' 60
+    $stillRunning = @((State).jobs.items | Where-Object { $_.opId -eq 'workflow.run' -and $_.status -eq 'running' }).Count
+    Expect 'R5.62 batch is still running after the first heavy file (cancel is mid-batch)' ($stillRunning -eq 1) "running jobs: $stillRunning, outputs: $((& $slowOuts).Count)"
+    ClickControl 'workflow-dialog-stop' 5
+    WaitFor { $j = @((State).jobs.items | Where-Object opId -eq 'workflow.run'); return ($j.Count -eq $runsBefore + 1 -and ($j | Where-Object status -eq 'running').Count -eq 0) } 'cancelled run job settled' 60
+    $runJobs = @((State).jobs.items | Where-Object opId -eq 'workflow.run')
+    $cancelled = @($runJobs | Where-Object status -eq 'cancelled')
+    Expect 'R5.62 stop cancels the running batch job' ($cancelled.Count -eq 1) ($runJobs | ConvertTo-Json -Compress)
+    Start-Sleep -Milliseconds 1500
+    $outsAfter = (& $slowOuts).Count
+    Expect 'R5.62 files after the cancel got no output (batch stopped mid-way)' ($outsAfter -ge 1 -and $outsAfter -lt $slowCount) "outputs: $outsAfter of $slowCount"
+    Expect 'R5.62 dialog is idle again after the cancel (run enabled)' ($null -ne (Ctrl (State) 'workflow-dialog-run') -and -not (Ctrl (State) 'workflow-dialog-run').disabled) 'run button disabled or missing'
 
     # R5.67: sample workflows come from the core and load into the editor.
     ClickControl 'wf-samples'

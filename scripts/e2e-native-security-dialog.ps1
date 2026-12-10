@@ -193,6 +193,7 @@ pdf.save(sys.argv[1])
     ClickControl 'sec-user-confirm'
     Send 'char Abc12345' | Out-Null
     WaitFor { $c = Ctrl (State) 'security-dialog-run'; return ($null -ne $c -and (-not $c.disabled)) } 'apply enabled after matching passwords'
+    ClickControl 'sec-perm-2'  # bỏ quyền sao chép nội dung (copyContent)
     Send "screenshot $(Join-Path $env:TEMP 'chef-security-dialog.bmp')" | Out-Null
     ClickControl 'security-dialog-run'
     WaitFor { return ($null -eq (Ctrl (State) 'security-dialog')) } 'security dialog closed'
@@ -207,6 +208,8 @@ with pikepdf.open(sys.argv[1], password="Abc12345") as p: print("pages", len(p.p
     WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match 'needs-password') } 'saved file needs a password' 60
     $o = Run-Py $probe @($samplePdf)
     Expect 'R5.44 file opens with the password' ($o -match 'pages 2') "got $o"
+    $perm = Run-Py 'import pikepdf,sys; p=pikepdf.open(sys.argv[1], password="Abc12345"); print("extract="+str(p.allow.extract), "print="+str(p.allow.print_lowres))' @($samplePdf)
+    Expect 'R5.44 copy permission removed, printing still allowed' ($perm -eq 'extract=False print=True') "got $perm"
     Expect 'R5.44 password not in log' (-not ((Get-Content -LiteralPath $log -Raw) -match 'Abc12345')) 'password found in log'
 
     # -----------------------------------------------------------------------
@@ -214,6 +217,28 @@ with pikepdf.open(sys.argv[1], password="Abc12345") as p: print("pages", len(p.p
     # -----------------------------------------------------------------------
     Open-Command 'dat mat khau' 'Đặt mật khẩu' 'security-dialog'
     # Ô gỡ nằm dưới form dài: cuộn thân hộp thoại cho tới khi nút gỡ nằm trong hộp.
+    for ($i = 0; $i -lt 12; $i++) {
+        $s = State
+        $dlg = Ctrl $s 'security-dialog'
+        $btn = Ctrl $s 'sec-remove-run'
+        if ($btn.bounds[1] + $btn.bounds[3] -le $dlg.bounds[1] + $dlg.bounds[3] - 70) { break }
+        $scale = [double]$s.controls.scale
+        $mx = [int](($dlg.bounds[0] + $dlg.bounds[2] / 2.0) * $scale)
+        $my = [int](($dlg.bounds[1] + $dlg.bounds[3] / 2.0) * $scale)
+        Send "scroll $mx $my -300" | Out-Null
+        Start-Sleep -Milliseconds 200
+    }
+    $revBefore = Get-CurrentRevisionIndex
+    ClickControl 'sec-remove'
+    Send 'char WrongPass1' | Out-Null
+    ClickControl 'sec-remove-run'
+    Start-Sleep -Seconds 3
+    $dbg = State
+    Expect 'R5.45 wrong password leaves the tab clean' (-not [bool](@($dbg.tabs)[0].dirty)) 'tab became dirty'
+    Expect 'R5.45 wrong password is not retried automatically' ($null -eq (Ctrl $dbg 'security-dialog')) 'dialog state unexpected'
+    Expect 'R5.45 wrong password makes no revision' ((Get-CurrentRevisionIndex) -eq $revBefore) "rev $((Get-CurrentRevisionIndex)) vs $revBefore"
+    # Hộp thoại đã đóng sau lần sai: mở lại và gỡ bằng mật khẩu đúng.
+    Open-Command 'dat mat khau' 'Đặt mật khẩu' 'security-dialog'
     for ($i = 0; $i -lt 12; $i++) {
         $s = State
         $dlg = Ctrl $s 'security-dialog'

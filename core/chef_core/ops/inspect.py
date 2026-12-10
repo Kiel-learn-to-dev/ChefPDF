@@ -421,11 +421,20 @@ def _metadata_items(pdf: pikepdf.Pdf) -> list[dict[str, Any]]:
 def _embedded_items(pdf: pikepdf.Pdf) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     tree = _name_tree(pdf, "/EmbeddedFiles")
+    seen: set[tuple[int, int]] = set()
     if tree is not None:
-        items += [{"where": "name tree", "name": str(k)} for k, _ in _name_tree_leaves(tree)]
+        for key, spec in _name_tree_leaves(tree):
+            items.append({"where": "name tree", "name": str(key)})
+            if getattr(spec, "is_indirect", False):
+                seen.add(spec.objgen)
     af = pdf.Root.get("/AF")
     if isinstance(af, pikepdf.Array):
-        items += [{"where": "AF"} for _ in af]
+        # Một filespec vừa nằm trong name tree vừa trong /AF vẫn là một tệp đính kèm.
+        items += [
+            {"where": "AF"}
+            for spec in af
+            if not (getattr(spec, "is_indirect", False) and spec.objgen in seen)
+        ]
     for index, page in enumerate(pdf.pages):
         for annot in _annots(page.obj):
             if _name(annot.get("/Subtype")) == "FileAttachment":

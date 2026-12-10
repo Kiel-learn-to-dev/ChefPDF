@@ -50,6 +50,8 @@ pub struct ProcessContext {
     /// Khổ từng trang theo pt, để gợi ý khung cắt và đổi khổ.
     pub page_sizes: Vec<(f32, f32)>,
     pub dirty: bool,
+    /// Tài liệu đã có chữ ký số (không thể chứng nhận, sửa trang bị chặn).
+    pub signed: bool,
     /// Bookmark của tài liệu: (độ sâu từ 0, trang từ 1). `None` khi chưa đọc được.
     pub bookmarks: Option<Vec<(usize, usize)>>,
     pub initial_dir: Option<PathBuf>,
@@ -109,6 +111,8 @@ pub enum ProcessEvent {
     ApplyRevision { op_id: &'static str, params: Value },
     /// Mở file kết quả thành tab mới.
     OpenFile(PathBuf),
+    /// Đóng hộp thoại này rồi mở hộp thoại viết tay khác (ví dụ Preflight dẫn tới Nén).
+    OpenCustom(crate::custom_dialogs::Custom),
 }
 
 /// Kết quả một job đã xong.
@@ -765,6 +769,7 @@ mod tests {
             target_pages: Vec::new(),
             page_sizes: Vec::new(),
             dirty: false,
+            signed: false,
             bookmarks: Some(vec![(0, 1), (1, 2), (0, 5), (1, 6)]),
             initial_dir: None,
             dark: false,

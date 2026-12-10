@@ -8,7 +8,7 @@
 
 use chef_ui::button::{Button, Size};
 use chef_ui::dialog::Width;
-use chef_ui::form::TextField;
+use chef_ui::form::{CheckState, Checkbox, TextField};
 use chef_ui::i18n::{t, t_with};
 use chef_ui::schema_form::{SchemaForm, SchemaFormEvent};
 use chef_ui::select::{self, Select};
@@ -26,8 +26,8 @@ use crate::process::{
     text_entity, wire,
 };
 use crate::scan_convert::{
-    DurationUnit, MAX_PRESET_NAME, PresetNameIssue, duration_parts, parse_fit, parse_megabytes,
-    validate_preset_name, warning_key,
+    DurationUnit, EFFECT_TOGGLES, MAX_PRESET_NAME, PresetNameIssue, apply_effect_toggles,
+    duration_parts, parse_fit, parse_megabytes, validate_preset_name, warning_key,
 };
 use crate::viewer::Viewer;
 
@@ -91,6 +91,13 @@ pub struct ScanDialog {
     delete_focus: FocusHandle,
     preset_issue: Option<String>,
     fit_input: Entity<TextInput>,
+    /// Số thứ tự lần chỉnh gần nhất: ước tính tự chạy sau khi ngừng chỉnh 400 ms (R5.25).
+    edit_seq: u64,
+    /// Chỉnh xong lúc lõi đang bận ước tính: chạy lại khi lần đó dứt.
+    estimate_stale: bool,
+    /// Hiệu ứng bật tắt riêng (R5.24), theo thứ tự `EFFECT_TOGGLES`.
+    fx: [bool; 6],
+    fx_focus: Vec<FocusHandle>,
     fit_focus: FocusHandle,
     preview_focus: FocusHandle,
     /// Ước tính dung lượng/thời gian từ `scan.preview` (chưa có ảnh so sánh).
@@ -143,7 +150,10 @@ impl ScanDialog {
                 f.set_text("outputPath", &out, cx);
             }
         });
-        let mut subs = vec![cx.subscribe(&form, |_, _, _: &SchemaFormEvent, cx| cx.notify())];
+        let mut subs = vec![cx.subscribe(&form, |me, _, _: &SchemaFormEvent, cx| {
+            me.schedule_estimate(cx);
+            cx.notify();
+        })];
         let fit_input = text_entity(cx, &mut subs, "5", "");
         let name_input = text_entity(cx, &mut subs, "", t("scan.presetName"));
         let user_presets = ctx
@@ -161,6 +171,10 @@ impl ScanDialog {
             delete_focus: cx.focus_handle(),
             preset_issue: None,
             fit_input,
+            edit_seq: 0,
+            estimate_stale: false,
+            fx: [false; 6],
+            fx_focus: (0..6).map(|_| cx.focus_handle()).collect(),
             fit_focus: cx.focus_handle(),
             preview_focus: cx.focus_handle(),
             estimate: None,
@@ -194,6 +208,7 @@ impl ScanDialog {
     /// Tham số một preset tự tạo lưu: mọi thứ trừ trang và đường dẫn (thuộc về tài liệu).
     fn preset_params(&self, cx: &App) -> Option<Value> {
         let mut params = self.form.read(cx).peek(cx).ok()?;
+        apply_effect_toggles(&mut params, &self.fx);
         let map = params.as_object_mut()?;
         map.remove("pages");
         map.remove("outputPath");
@@ -271,6 +286,7 @@ impl ScanDialog {
         let Ok(mut params) = self.form.read(cx).peek(cx) else {
             return;
         };
+        apply_effect_toggles(&mut params, &self.fx);
         if let Some(map) = params.as_object_mut() {
             map.remove("outputPath");
             map.insert("targetBytes".into(), json!(target));
@@ -328,14 +344,37 @@ impl ScanDialog {
         cx.notify();
     }
 
+    /// Đặt lịch ước tính lại sau 400 ms kể từ lần chỉnh cuối (debounce; bản mới nhất thắng). Chỉ chạy
+    /// khi người dùng đã xin ước tính ít nhất một lần.
+    fn schedule_estimate(&mut self, cx: &mut Context<Self>) {
+        self.edit_seq += 1;
+        let seq = self.edit_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(
+                    crate::scan_preview::DEBOUNCE_MS,
+                ))
+                .await;
+            let _ = this.update(cx, |me, cx| {
+                if me.edit_seq == seq && me.estimate.is_some() {
+                    me.estimate(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Chạy `scan.preview` trên trang đầu để ước tính dung lượng, thời gian và lấy cảnh báo mất dữ liệu.
     fn estimate(&mut self, cx: &mut Context<Self>) {
         if self.runner.running {
+            self.estimate_stale = true;
             return;
         }
+        self.estimate_stale = false;
         let Ok(mut params) = self.form.read(cx).peek(cx) else {
             return;
         };
+        apply_effect_toggles(&mut params, &self.fx);
         let first = params
             .get("pages")
             .and_then(Value::as_array)
@@ -394,6 +433,10 @@ impl ScanDialog {
                     Err(JobFail::Cancelled) => me.estimate = None,
                     Err(JobFail::Failed(message)) => me.estimate = Some(message),
                 }
+                if me.estimate_stale {
+                    me.estimate_stale = false;
+                    me.schedule_estimate(cx);
+                }
                 cx.notify();
             },
         );
@@ -408,9 +451,10 @@ impl ScanDialog {
         if self.runner.running {
             return;
         }
-        let Some(params) = self.form.update(cx, |f, cx| f.validate(cx)) else {
+        let Some(mut params) = self.form.update(cx, |f, cx| f.validate(cx)) else {
             return;
         };
+        apply_effect_toggles(&mut params, &self.fx);
         cx.emit(ProcessEvent::ApplyRevision {
             op_id: "scan.rasterize",
             params,
@@ -569,16 +613,82 @@ impl Render for ScanDialog {
                     .clone()
                     .map(|text| div().text_size(px(chef_theme::shared::TEXT_SM)).child(text)),
             );
+        for (id, text) in [
+            ("scan-estimate-text", self.estimate.clone()),
+            ("scan-fit-result", self.fit_result.clone()),
+        ] {
+            if let Some(text) = text {
+                chef_ui::a11y::register(chef_ui::a11y::Registered {
+                    id: id.into(),
+                    role: "status",
+                    name: text.clone(),
+                    disabled: false,
+                    focused: false,
+                    hovered: false,
+                    checked: None,
+                    value: Some(text),
+                    bounds: None,
+                });
+            }
+        }
+        let fx_row = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(chef_theme::shared::TEXT_SM))
+                    .child(t("scan.fx.title")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(16.))
+                    .gap_y(px(6.))
+                    .children(EFFECT_TOGGLES.iter().enumerate().map(|(i, (_, _, label))| {
+                        let target = entity.clone();
+                        Checkbox::new(
+                            gpui::SharedString::from(format!("scan-fx-{i}")),
+                            self.fx_focus[i].clone(),
+                            t(label),
+                            if self.fx[i] {
+                                CheckState::Checked
+                            } else {
+                                CheckState::Unchecked
+                            },
+                        )
+                        .dark(dark)
+                        .on_change(move |state, _, cx| {
+                            let on = *state == CheckState::Checked;
+                            target.update(cx, |me, cx| {
+                                me.fx[i] = on;
+                                me.preset = 0;
+                                me.schedule_estimate(cx);
+                                cx.notify();
+                            });
+                        })
+                    })),
+            );
         let main = div()
             .flex()
             .flex_col()
             .w_full()
             .gap(px(12.))
             .child(preset_row)
+            .child(fx_row)
             .child(save_row)
             .child(fit_row)
             .child(warning)
             .child(div().w_full().flex().flex_col().child(self.form.clone()));
+        let mut tab_order = vec![select_focus];
+        tab_order.extend(self.fx_focus.iter().cloned());
+        tab_order.extend([
+            self.save_focus.clone(),
+            self.delete_focus.clone(),
+            self.fit_focus.clone(),
+            self.preview_focus.clone(),
+        ]);
         let dialog = TaskDialog::new("scan-dialog", t("scan.title"), dark)
             .icon("icons/scan-line.svg")
             .size(Width::Md)
@@ -593,13 +703,7 @@ impl Render for ScanDialog {
             .child(main)
             .run_label(t("scan.run"))
             .can_run(self.can_run(cx))
-            .tab_order(vec![
-                select_focus,
-                self.save_focus.clone(),
-                self.delete_focus.clone(),
-                self.fit_focus.clone(),
-                self.preview_focus.clone(),
-            ]);
+            .tab_order(tab_order);
         wire(dialog, self, cx, Self::run)
     }
 }

@@ -160,25 +160,35 @@ pdf.save(sys.argv[1])
     [void](Run-Py $mkSample @($samplePdf))
     $sampleHash = (Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash
 
+    # Ba chứng thư mẫu: sắp hết hạn (10 ngày, như cũ), đã hết hạn (3 ngày trước) và còn hạn lâu (400 ngày, có MST).
     $mkPfx = @'
 import sys, datetime
 from cryptography import x509
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import NameOID, ObjectIdentifier
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
+out, cn, org, start_days, end_days = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+mst = sys.argv[6] if len(sys.argv) > 6 else ''
 key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Chef E2E Signer'), x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'Chef E2E Org')])
+attrs = [x509.NameAttribute(NameOID.COMMON_NAME, cn), x509.NameAttribute(NameOID.ORGANIZATION_NAME, org)]
+if mst:
+    attrs.append(x509.NameAttribute(ObjectIdentifier('0.9.2342.19200300.100.1.1'), 'MST:' + mst))
+name = x509.Name(attrs)
 now = datetime.datetime.now(datetime.timezone.utc)
 cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-        .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=10)).sign(key, hashes.SHA256()))
+        .serial_number(x509.random_serial_number()).not_valid_before(now + datetime.timedelta(days=start_days))
+        .not_valid_after(now + datetime.timedelta(days=end_days)).sign(key, hashes.SHA256()))
 data = pkcs12.serialize_key_and_certificates(b'e2e', key, cert, None, serialization.BestAvailableEncryption(b'pw123'))
-open(sys.argv[1], 'wb').write(data)
+open(out, 'wb').write(data)
 '@
     $pfxPath = Join-Path $work 'e2e-signer.pfx'
-    [void](Run-Py $mkPfx @($pfxPath))
-    $env:CHEF_E2E_OPEN_PFX = $pfxPath
+    $pfxExpired = Join-Path $work 'e2e-expired.pfx'
+    $pfxLong = Join-Path $work 'e2e-long.pfx'
+    [void](Run-Py $mkPfx @($pfxPath, 'Chef E2E Signer', 'Chef E2E Org', '-1', '10'))
+    [void](Run-Py $mkPfx @($pfxExpired, 'Chef E2E Expired', 'Chef E2E Org', '-400', '-3'))
+    [void](Run-Py $mkPfx @($pfxLong, 'Chef E2E Long', 'Chef E2E Org', '-1', '400', '0101234567'))
+    $env:CHEF_E2E_OPEN_PFX = "$pfxPath|$pfxPath|$pfxExpired|$pfxLong"
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
     try {
@@ -205,6 +215,39 @@ open(sys.argv[1], 'wb').write(data)
     # -----------------------------------------------------------------------
     # Hộp thoại Chứng thư & token viết tay (R6.01, R6.03): đọc kho Windows qua lõi thật, làm mới, đóng
     # -----------------------------------------------------------------------
+    # Thẻ chứng thư không phải điều khiển trong cây gỡ lỗi: đo màu điểm ảnh của vùng thẻ trong ảnh chụp cửa sổ
+    # (ngay dưới nút "Đọc chứng thư"). Chữ nhắc hạn màu cảnh báo, chữ và viền khi hết hạn màu đỏ.
+    $countColors = @'
+import sys
+from PIL import Image
+bmp, x1, y1, x2, y2 = sys.argv[1], *map(int, sys.argv[2:6])
+im = Image.open(bmp).convert('RGB').crop((x1, y1, x2, y2))
+def near(p, c): return abs(p[0]-c[0]) + abs(p[1]-c[1]) + abs(p[2]-c[2]) < 20
+px = list(zip(*[iter(im.tobytes())] * 3))
+warn = sum(1 for p in px if near(p, (183, 121, 31)))
+danger = sum(1 for p in px if near(p, (217, 61, 61)))
+print(f'{warn} {danger}')
+'@
+    function Read-Pfx([string]$Tag) {
+        ClickControl 'certs-pick'
+        ClickControl 'certs-password'
+        Send "char pw123" | Out-Null
+        ClickControl 'certs-read'
+        WaitFor { $c = Ctrl (State) 'certs-read'; return ($null -ne $c -and (-not $c.disabled)) } "pfx '$Tag' read finished"
+        Start-Sleep -Milliseconds 900
+        $snap = State
+        $rd = Ctrl $snap 'certs-read'
+        $sc = [double]$snap.controls.scale
+        $bmp = Join-Path $work "card-$Tag.bmp"
+        Send "screenshot $bmp" | Out-Null
+        $x1 = [int]($rd.bounds[0] * $sc)
+        $y1 = [int](($rd.bounds[1] + $rd.bounds[3] + 4) * $sc)
+        $x2 = [int](($rd.bounds[0] + 640) * $sc)
+        $y2 = [int](($rd.bounds[1] + $rd.bounds[3] + 4 + 150) * $sc)
+        $parts = (Run-Py $countColors @($bmp, "$x1", "$y1", "$x2", "$y2")) -split '\s+'
+        return @{ warn = [int]$parts[0]; danger = [int]$parts[1] }
+    }
+
     Open-Command 'chung thu' 'Chứng thư & token' 'certs-dialog'
     Expect 'R6.01 hand-written certs dialog replaces schema dialogs' ($null -eq (Ctrl (State) 'op-sign.listStoreCertificates')) 'schema dialog still present'
     WaitFor {
@@ -229,6 +272,16 @@ open(sys.argv[1], 'wb').write(data)
     $pw = Ctrl (State) 'certs-password'
     Expect 'R6.02 password is not kept after reading' ($null -eq $pw.value -or [string]$pw.value -eq '') "value: $($pw.value)"
     Send "screenshot $(Join-Path $env:TEMP 'chef-certs-pfx.bmp')" | Out-Null
+
+    # R6.03 tiêu chí 2 và 3: ba chứng thư .pfx liên tiếp (10 ngày, hết hạn, còn hạn lâu); chứng thư còn lâu là đối chứng
+    $soon = Read-Pfx 'soon'
+    Expect 'R6.03 10-day cert shows the amber reminder' ($soon.warn -ge 600) "warn=$($soon.warn) danger=$($soon.danger)"
+    Expect 'R6.03 10-day cert is not red' ($soon.danger -le 60) "warn=$($soon.warn) danger=$($soon.danger)"
+    $expired = Read-Pfx 'expired'
+    Expect 'R6.03 expired cert shows the red expired state' ($expired.danger -ge 1500) "warn=$($expired.warn) danger=$($expired.danger)"
+    Expect 'R6.03 expired cert is not shown as a mere reminder' ($expired.warn -le 60) "warn=$($expired.warn) danger=$($expired.danger)"
+    $long = Read-Pfx 'long'
+    Expect 'R6.03 long-lived cert shows neither reminder nor red state' (($long.warn -le 60) -and ($long.danger -le 60)) "warn=$($long.warn) danger=$($long.danger)"
     Send 'key 27' | Out-Null
     WaitFor { return ($null -eq (Ctrl (State) 'certs-dialog')) } 'certs dialog closed with Esc'
     Expect 'R6.01 sample file bytes untouched' ((Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash -eq $sampleHash) 'sample changed'

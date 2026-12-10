@@ -122,6 +122,13 @@ function Get-CurrentRevisionIndex() {
     return [array]::IndexOf($revs, [int]$meta.revision)
 }
 
+function Get-RevisionCount() {
+    $sessionsRoot = Join-Path $dataDir 'sessions'
+    $metaFile = Get-ChildItem -LiteralPath $sessionsRoot -Filter 'meta.json' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $metaFile) { return 0 }
+    return @((Get-Content -LiteralPath $metaFile.FullName -Raw | ConvertFrom-Json).revisions).Count
+}
+
 function Run-Py([string]$Script, [string[]]$PyArgs) {
     $out = & $py -c $Script @PyArgs 2>&1
     if ($LASTEXITCODE -ne 0) {
@@ -200,25 +207,71 @@ open(sys.argv[1], 'wb').write(data)
         return ($null -ne $s.view -and [int]$s.view.pageCount -eq 2)
     } 'initial 2-page sample.pdf loaded'
 
+    function ScrollTo([string]$Id) {
+        $prevY = $null; $still = 0
+        foreach ($i in 1..50) {
+            $st = State
+            $c = Ctrl $st $Id
+            if ($null -ne $c -and $null -ne $c.bounds) {
+                $top = [double]$c.bounds[1]; $bottom = $top + [double]$c.bounds[3]
+                if ($top -gt 200 -and $bottom -lt 740) { return }
+                if ($null -ne $prevY -and $top -eq $prevY) { $still++ } else { $still = 0 }
+                if ($still -ge 2) { return }
+                $prevY = $top
+                $dy = if ($top -le 200) { 120 } else { -120 }
+            } else { $dy = -120 }
+            Send "scroll 590 400 $dy" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        throw "could not scroll '$Id' into view"
+    }
+    function ClickAt([string]$Id) { ScrollTo $Id; ClickControl $Id }
+    function Fill-SignDialog([string]$Password, [string]$Reason) {
+        ClickControl 'sign-pick'
+        ClickControl 'sign-password'
+        Start-Sleep -Milliseconds 400
+        Send "char $Password" | Out-Null
+        WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
+        ClickControl 'sign-reason'
+        Start-Sleep -Milliseconds 400
+        Send "char $Reason" | Out-Null
+        WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match $Reason) } 'reason typed' 20
+        ClickAt 'sign-seam'
+        ClickAt 'sign-seam-pick'
+        ClickAt 'sign-initials'
+    }
+
     Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
     $run = Ctrl (State) 'sign-dialog-run'
     Expect 'R6.26 sign button is disabled until a certificate file is chosen' ($null -ne $run -and $run.disabled) 'run enabled without a file'
-    ClickControl 'sign-pick'
-    ClickControl 'sign-password'
-    Start-Sleep -Milliseconds 400
-    Send 'char pw123' | Out-Null
-    WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
-    ClickControl 'sign-reason'
-    Start-Sleep -Milliseconds 400
-    Send 'char Duyet hop dong' | Out-Null
-    WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match 'Duyet hop dong') } 'reason typed' 20
-    ClickControl 'sign-seam'
-    ClickControl 'sign-seam-pick'
-    ClickControl 'sign-initials'
+
+    # R6.26 tiêu chí 3: sai mật khẩu .pfx thì ký và đóng dấu đều không để lại gì (không revision mới, file không đổi)
+    $hashBefore = (Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash
+    $revBefore = Get-CurrentRevisionIndex
+    $revCountBefore = Get-RevisionCount
+    Fill-SignDialog 'saimatkhau' 'Thu sai'
+    ClickControl 'sign-dialog-run'
+    WaitFor {
+        $s = State
+        return (@($s.jobs.items | Where-Object { $_.opId -eq 'sign.stampAndSign' -and $_.status -ne 'running' -and $_.status -ne 'queued' }).Count -gt 0)
+    } 'wrong-password sign job finished' 90
+    $badJob = @((State).jobs.items | Where-Object { $_.opId -eq 'sign.stampAndSign' })[0]
+    Expect 'R6.26 wrong .pfx password fails the stamp-and-sign job' ($badJob.status -eq 'failed' -and ([string]$badJob.error) -match 'password') "job=$($badJob | ConvertTo-Json -Compress)"
+    # Phiên có thể được lập khi việc ký bắt đầu (bản gốc là revision 0); thất bại thì không được thêm revision nào sau đó
+    Expect 'R6.26 failed attempt adds no revision' ((Get-RevisionCount) -le 1 -and (Get-CurrentRevisionIndex) -le 0) "revisions before=$revCountBefore now=$(Get-RevisionCount); index before=$revBefore now=$(Get-CurrentRevisionIndex)"
+    Expect 'R6.26 failed attempt leaves the file bytes unchanged' ((Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash -eq $hashBefore) 'sample file changed after a failed sign'
+
+    # Lần ký đúng mật khẩu trên cùng tài liệu: dấu đóng đúng một lần, chữ ký còn nguyên
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    Fill-SignDialog 'pw123' 'Duyet hop dong'
     Send "screenshot $(Join-Path $env:TEMP 'chef-sign-dialog.bmp')" | Out-Null
     ClickControl 'sign-dialog-run'
     WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'signature applied as a revision' 90
     Expect 'R6.26 signing created revision 1' ((Get-CurrentRevisionIndex) -eq 1) "rev $((Get-CurrentRevisionIndex))"
+    WaitFor {
+        $ok = @((State).jobs.items | Where-Object { $_.opId -eq 'sign.stampAndSign' -and $_.status -eq 'finished' })
+        return ($ok.Count -eq 1)
+    } 'stamp-and-sign job finished' 60
     Send 'action saveedit' | Out-Null
     $probe = @'
 import pikepdf, sys, warnings
@@ -227,7 +280,7 @@ import pypdfium2 as pdfium
 d = pikepdf.open(sys.argv[1])
 sig = any(x.get("/FT") == "/Sig" for x in d.Root.AcroForm.Fields) if "/AcroForm" in d.Root else False
 pdf = pdfium.PdfDocument(sys.argv[1])
-kn = sum(1 for i in range(len(pdf)) if "KN" in pdf[i].get_textpage().get_text_range())
+kn = sum(pdf[i].get_textpage().get_text_range().count("KN") for i in range(len(pdf)))
 imgs = 0
 for pg in d.pages:
     stack = [pg.Resources]
@@ -252,6 +305,22 @@ print("signed" if sig else "unsigned", "kn=%d" % kn, "img=%d" % imgs)
     $verify = 'import sys,warnings; warnings.simplefilter("ignore"); from pyhanko.pdf_utils.reader import PdfFileReader; print(len(PdfFileReader(open(sys.argv[1],"rb")).embedded_signatures))'
     $n = Run-Py $verify @($samplePdf)
     Expect 'R6.26 one embedded signature' ($n -eq '1') "count=$n"
+
+    # R6.26 tiêu chí 2: dấu đóng trước, ký sau => chữ ký bao trọn file, chưa có sửa đổi nào sau khi ký
+    $integrity = @'
+import sys, warnings
+warnings.simplefilter("ignore")
+from pyhanko.pdf_utils.reader import PdfFileReader
+from pyhanko.sign.validation import validate_pdf_signature
+from pyhanko_certvalidator import ValidationContext
+r = PdfFileReader(open(sys.argv[1], "rb"))
+emb = r.embedded_signatures[0]
+vc = ValidationContext(trust_roots=[emb.signer_cert])
+st = validate_pdf_signature(emb, vc)
+print("intact=%s valid=%s coverage=%s mod=%s" % (st.intact, st.valid, st.coverage.name, st.modification_level.name))
+'@
+    $integ = Run-Py $integrity @($samplePdf)
+    Expect 'R6.26 signature stays intact after stamping' ($integ -eq 'intact=True valid=True coverage=ENTIRE_FILE mod=NONE') "pyHanko: $integ"
 }
 
 catch {

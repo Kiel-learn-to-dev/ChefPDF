@@ -860,5 +860,6 @@ def extract_revision(source: Path, field_name: str, dest: Path) -> Path:
     def write(tmp: Path) -> None:
         tmp.write_bytes(data)
 
+    dest.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(dest, write)
     return dest

@@ -135,6 +135,36 @@ pub fn form_issues(form: &ScanForm, page_count: usize) -> Vec<Field> {
     issues
 }
 
+/// Sáu hiệu ứng bật tắt riêng (R5.24): khóa của `ScanEffects` trong lõi, giá trị khi bật (lấy theo
+/// preset "photocopy" của lõi) và khóa nhãn. Không bật cái nào thì dùng preset đang chọn.
+pub const EFFECT_TOGGLES: [(&str, f64, &str); 6] = [
+    ("rotationDegrees", 0.8, "scan.fx.tilt"),
+    ("noise", 0.15, "scan.fx.noise"),
+    ("paperTint", 0.5, "scan.fx.tint"),
+    ("edgeShadow", 0.3, "scan.fx.shadow"),
+    ("blur", 0.5, "scan.fx.blur"),
+    ("contrast", 1.3, "scan.fx.contrast"),
+];
+
+/// Ghi các hiệu ứng đã bật vào `params` thành đối tượng `effects` (lõi ưu tiên nó hơn
+/// `effectsPreset`, nên bỏ preset đi). Mỗi trang lệch khác nhau (`jitter`), hạt giống lấy từ `seed`.
+pub fn apply_effect_toggles(params: &mut Value, on: &[bool; 6]) {
+    if !on.iter().any(|b| *b) {
+        return;
+    }
+    let mut fx = serde_json::Map::new();
+    for ((key, value, _), enabled) in EFFECT_TOGGLES.iter().zip(on) {
+        if *enabled {
+            fx.insert((*key).into(), json!(value));
+        }
+    }
+    fx.insert("jitter".into(), json!(true));
+    if let Some(map) = params.as_object_mut() {
+        map.remove("effectsPreset");
+        map.insert("effects".into(), Value::Object(fx));
+    }
+}
+
 /// Tham số `scan.rasterize` (cũng dùng cho `scan.preview`, `scan.fitSize`); None khi form sai.
 pub fn build_params(form: &ScanForm, page_count: usize) -> Option<Value> {
     if !form_issues(form, page_count).is_empty() {
@@ -311,6 +341,39 @@ pub fn parse_fit(data: &Value) -> Option<FitResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effect_toggles_replace_the_preset_with_an_effects_object() {
+        let mut params = json!({"dpi": 200, "effectsPreset": "old-paper", "seed": 3});
+        apply_effect_toggles(&mut params, &[false; 6]);
+        assert_eq!(params["effectsPreset"], "old-paper");
+        assert!(params.get("effects").is_none());
+        apply_effect_toggles(&mut params, &[true, false, false, false, true, false]);
+        assert!(params.get("effectsPreset").is_none());
+        assert_eq!(
+            params["effects"],
+            json!({"rotationDegrees": 0.8, "blur": 0.5, "jitter": true})
+        );
+        assert_eq!(params["seed"], 3);
+    }
+
+    #[test]
+    fn effect_toggle_keys_exist_in_the_core_model() {
+        let py = include_str!("../../../../../core/chef_core/imaging/effects.py");
+        for (key, _, _) in EFFECT_TOGGLES {
+            let snake: String = key
+                .chars()
+                .flat_map(|c| {
+                    if c.is_ascii_uppercase() {
+                        vec!['_', c.to_ascii_lowercase()]
+                    } else {
+                        vec![c]
+                    }
+                })
+                .collect();
+            assert!(py.contains(&format!("{snake}: float")), "lõi thiếu {snake}");
+        }
+    }
 
     #[test]
     fn default_form_builds_core_params() {

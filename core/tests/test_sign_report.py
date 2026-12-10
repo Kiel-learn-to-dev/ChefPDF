@@ -188,6 +188,25 @@ def test_folder_mode_walks_subfolders_only_when_recursive(
     assert deep["files"] == 2 and deep["signatures"] == 1
 
 
+def test_pdf_report_lists_each_row_with_vietnamese_text(
+    harness: Harness, batch_files: dict[str, Path], tmp_path: Path
+) -> None:
+    report = tmp_path / "report.pdf"
+    data = _run(harness, list(batch_files.values()), report, format="pdf")
+    assert data["reportPath"] == str(report)
+    assert data["files"] == 3
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(report))
+    try:
+        text = "\n".join(str(doc[i].get_textpage().get_text_range()) for i in range(len(doc)))
+    finally:
+        doc.close()
+    assert "Báo cáo kiểm tra chữ ký" in text
+    assert "Nguyễn Văn A" in text
+    assert "signed.pdf" in text and "unsigned" in text
+
+
 def test_trust_roots_change_the_trusted_column(
     harness: Harness, batch_files: dict[str, Path], pki: Any, tmp_path: Path
 ) -> None:
@@ -243,8 +262,8 @@ def test_bad_selection_and_format_are_refused(
             "sign.verifyBatch",
             {
                 "files": [{"path": str(batch_files["signed"])}],
-                "reportPath": str(tmp_path / "x.pdf"),
-                "format": "pdf",
+                "reportPath": str(tmp_path / "x.odt"),
+                "format": "odt",
             },
             None,
         )

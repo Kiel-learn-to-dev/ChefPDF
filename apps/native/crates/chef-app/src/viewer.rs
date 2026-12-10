@@ -1554,6 +1554,7 @@ impl Viewer {
             target_pages: self.target_pages(),
             page_sizes: self.page_sizes.clone(),
             dirty: self.dirty,
+            signed: self.document_signed,
             bookmarks,
             initial_dir: self.settings.read(cx).save_dir().map(PathBuf::from),
             dark: theme::is_dark(self.settings.read(cx).mode()),
@@ -1743,6 +1744,15 @@ impl Viewer {
             ProcessEvent::OpenFile(path) => {
                 self.pending_open_tabs.push(path.clone());
                 self.close_process(window, cx);
+            }
+            ProcessEvent::OpenCustom(kind) => {
+                self.close_process(window, cx);
+                if let Some(index) = crate::custom_dialogs::CUSTOM
+                    .iter()
+                    .position(|spec| spec.kind == *kind)
+                {
+                    self.open_process(ProcessKind::Custom(index), window, cx);
+                }
             }
             ProcessEvent::ApplyRevision { op_id, params } => {
                 let (op_id, params) = (*op_id, params.clone());
@@ -4531,6 +4541,11 @@ impl Viewer {
                     self.bookmarks = self
                         .call(|id, reply| Job::Bookmarks { id, doc, reply })
                         .unwrap_or_default();
+                    // Revision mới có thể vừa được ký (hoặc hoàn tác về trước khi ký): cập nhật cờ
+                    // đã ký để chặn sửa trang và chứng nhận lần hai. Không đọc được thì coi là đã ký.
+                    self.document_signed = self
+                        .call(|id, reply| Job::HasSignatures { id, doc, reply })
+                        .unwrap_or(true);
                     self.page_sizes = sizes.clone();
                     self.page_selection = match post_selection {
                         PostSelection::Keep => self.page_selection.clamp(sizes.len()),

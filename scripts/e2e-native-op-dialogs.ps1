@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   Windows E2E for schema-driven OpDialog (Revision, Output, Standalone modes) and PickerDialog
@@ -261,6 +261,30 @@ pdf.save(sys.argv[1])
     Expect 'R5.11 sample.pdf source unchanged' ((Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash -eq $sampleHash) 'sample.pdf modified'
     ClickControl 'op-compress.file-close'
     WaitFor { $null -eq (Ctrl (State) 'op-compress.file') } 'op-compress.file closed'
+
+    # -----------------------------------------------------------------------
+    # 6. OpMode::Revision - text.findReplace + Undo (R7.10)
+    # -----------------------------------------------------------------------
+    $rev0 = Get-CurrentRevisionIndex
+    Open-Command 'tim thay' 'Tìm và thay thế' 'op-text.findReplace'
+    ClickControl 'schema-TextFindReplaceParams-find'
+    Send 'char page' | Out-Null
+    ClickControl 'schema-TextFindReplaceParams-replace'
+    Send 'char Sheet' | Out-Null
+    ClickControl 'op-text.findReplace-run'
+    WaitFor {
+        $s = State
+        $undo = Ctrl $s 'viewer-undo'
+        return ($null -eq (Ctrl $s 'op-text.findReplace') -and (Get-CurrentRevisionIndex) -gt $rev0 -and $null -ne $undo -and (-not $undo.disabled))
+    } 'text.findReplace applied and reloaded' 60
+    Expect 'R7.10 text.findReplace created a revision' ((Get-CurrentRevisionIndex) -gt $rev0) "got rev $((Get-CurrentRevisionIndex))"
+    $latest = Get-ChildItem -LiteralPath (Join-Path $dataDir 'sessions') -Recurse -Filter '*.pdf' | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+    $texts = Run-Py 'import pypdfium2 as p,sys; d=p.PdfDocument(sys.argv[1]); print(" | ".join(d[i].get_textpage().get_text_range().strip() for i in range(len(d))))' @($latest.FullName)
+    # Mặc định chỉ trang đang xem (trường pages điền sẵn): trang 1 đổi, trang 2 giữ nguyên.
+    Expect 'R7.10 current page changed to Sheet, other page untouched' ($texts -match 'Hello Sheet 1' -and $texts -match 'Hello Page 2' -and $texts -notmatch 'Hello Page 1') "got '$texts'"
+    Send 'action undoedit' | Out-Null
+    WaitFor { (Get-CurrentRevisionIndex) -eq $rev0 } 'text.findReplace undone'
+    Expect 'R7.10 undo restored the previous revision' ((Get-CurrentRevisionIndex) -eq $rev0) "got rev $((Get-CurrentRevisionIndex))"
 
     Send 'quit' | Out-Null
     [void]$proc.WaitForExit(5000)

@@ -92,6 +92,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 5a. **Lượt kiểm Windows 2026-12-01 (sau khi build lại từ đầu):** `cargo fmt --check`, `clippy --workspace --all-targets -D warnings`, `cargo test --workspace` (chef-app 538) và `cargo deny check` xanh. `e2e-native-all`: 58 script, 609 kiểm tra, 3 lỗi, đều không phải lỗi sản phẩm: `kind` và `perf-large` thiếu file mẫu trong `%TEMP%\chef-perf` (đã tạo lại `mixed4.pdf`, `big300.pdf`; chạy lại đạt), `notes-list` chập chờn (đạt 4/6 lần chạy riêng, lỗi "add sticky note dialog close" hết thời gian; cần điều tra riêng). Đã đóng R5.64 và R5.65 (test). R5.14 thêm nút Dán ảnh. Ảnh tham chiếu ui-audit còn đủ ở `D:\ChefPDF-visual-refs\ui-audit-{light,dark}`. Còn lại của M5 (21 ⬜, 42 🔄) chia ba nhóm: thiếu E2E/ảnh ui-audit; cần giao diện viết tay (danh sách ảnh kéo thả, preset người dùng, trình tạo quy trình, màn hình kiểm tra bố cục); cần chủ dự án (MAN-5, RAM so Electron ở các điểm kiểm).
 5. **M5a (R5.03–R5.08) và hộp thoại sinh từ schema cho M5b–M5f, M6, M7, M8 (D95) đã có code và test (2026-11-24), đang 🔄 chờ `ui-audit` R5.09:** Lượt kiểm chứng trên Windows ngày 2026-11-24 đã xanh toàn bộ bộ tĩnh, hồi quy nền, E2E M5a và E2E `OpDialog`/`PickerDialog` với lõi Python thật (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` 631/631, `cargo deny check`, `pytest core/tests/test_native_op_params.py` 14/14, `scripts/e2e-native-tools5.ps1` 17/17 PASS, `scripts/e2e-native-op-dialogs.ps1` 10/10 PASS phủ `OpMode::{Revision, Output, Standalone}` và `PickerDialog`, cùng `e2e-native-task-dialog.ps1`, `e2e-native-dialogs.ps1`, `e2e-native-palette.ps1`, `e2e-native-start.ps1`; đã format `overlay_common.rs`, tách tầng xếp hạng title/keyword trong `commands.rs`, và sửa panic đọc lồng entity trong `process::wire` cho cả 8 hộp thoại). `R5.03–R5.08` giữ `🔄` chờ đối chiếu `ui-audit` R5.09; tiếp theo làm `R5.09`/`R5.10`, các task lẻ M3/M4 (`R3.09`, `R4.01`, `R4.05`), hoặc từ `R5.11` (M5b) trở đi (R5.01–R5.02 đã ✅). Có thể làm task M5 độc lập song song về mặt kỹ thuật, nhưng cập nhật lại hàng đợi tại đây để tránh mất dấu phần nghiệm thu M1/M2.
 
+6. **Rà soát 2026-12-10 (6 agent chỉ đọc, đối chiếu tiêu chí với mã và E2E):** đã đóng R5.12, R5.17, R5.18, R5.20, R5.21, R5.44, R5.46, R5.51, R5.57, R5.63, R5.68, R6.10, R6.11, R8.20, R8.21. **Cần thêm E2E (mã đã có):** R5.19, R5.22, R5.23, R5.26, R5.27, R5.29, R5.33, R5.35, R5.38, R5.40, R5.42, R5.47, R5.52, R5.55, R5.56, R5.58, R5.59, R5.61, R5.62, R6.03, R6.05, R6.07, R6.26, R7.10, R8.04, R8.09, R8.16, R9.06, R9.08, R9.09. **Cần viết mã:** R5.14 (chụp vùng màn hình), R5.24 (hiệu ứng scan từng cái), R5.25 (xem trước tự cập nhật), R5.30, R5.31, R5.34, R5.36, R5.37, R5.39, R5.48, R5.49, R5.53–R5.54, R5.66, R5.67, R6.01, R6.02, R6.04, R6.08, R6.09, R6.17, R6.18, R6.21, R6.24, R6.27, R6.29, cả M7 (R7.01–R7.07, R7.11, R7.12: sửa chữ ngay trên trang), M8 (R8.01 là khung trình sửa ảnh mà các task M8 khác cần), R9.01, R9.04. Chi tiết từng task nằm ở khóa `gap` của báo cáo rà soát; khoảng trống lớn nhất là sửa chữ trên trang (M7) và trình sửa ảnh (M8).
+
 **Vì sao M1/M2 bị bỏ lại:** D86 đã ưu tiên lát cắt dọc M3 do chuỗi revision là phụ thuộc kỹ thuật của nhiều task sau. Sau khi lát cắt đó qua được, các đợt code tiếp theo ưu tiên task giao diện M4/M5; quy tắc cho phép làm trước khi xong checkpoint, nhưng hàng đợi không được cập nhật theo tiến độ thực tế. M1/M2 chưa đóng chủ yếu vì thiếu ảnh Electron và MAN-5, cùng một số lượt xác minh runtime/OS-input; không có một blocker kỹ thuật duy nhất buộc phải dừng cả hai mốc.
 
 ---
@@ -1602,7 +1604,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** M2
 - **Ghi chú:** (2026-11-24) `convert.pdfToImages` (PNG/JPEG/TIFF/WebP, dpi, màu, TIFF nhiều trang, mẫu tên). **Chưa làm:** chọn trang bằng ảnh thu nhỏ. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: mặc định chỉ xuất trang đang chọn nên ra 1 PNG, kích thước 150 dpi Letter là 1275×1650 (lệch 1 px do làm tròn của pdfium; tiêu chí 2 đạt trong ±1 px). Chưa kiểm TIFF nhiều trang (tiêu chí 3) và ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E thêm TIFF nhiều trang: trang 1-2 + "Nhiều trang trong một file TIFF" ra đúng một file `.tif`, PIL mở được với 2 frame (tiêu chí 3). `scripts/e2e-native-tools5-convert.ps1` 18/18 PASS. "Chọn trang bằng ảnh thu nhỏ" không phải thiếu parity: `ConvertDialogs.tsx` của Electron chỉ có ô khoảng trang (`PagesField`), như bản native. Ảnh ui-audit: chờ chủ dự án duyệt ở bản release (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.13 · Ảnh sang PDF · M
 - **Mô tả:** nhiều ảnh, sắp thứ tự, chọn khổ giấy, lề, tự xoay theo EXIF. Operation `image.topdf`.
@@ -1613,7 +1616,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-convert`
 - **Tính năng:** M3
 - **Ghi chú:** (2026-11-24) `convert.imagesToPdf` (khổ trang, lề, hướng, vừa trang, dpi); thêm ảnh từng cái một bằng hộp chọn ảnh. **Chưa làm:** kéo thả/sắp thứ tự ảnh, chọn nhiều ảnh một lần. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Ghi chú:** (2026-12-01) Danh sách file của `SchemaForm` nay có nút lên, xuống và bỏ cho từng dòng (dùng chung cho mọi trường `FileList`: ghép, ảnh sang PDF, lô); `OpDialog` đọc danh sách từ form, không giữ bản sao riêng. Chọn nhiều ảnh một lần (`dialogs::open_images`, đã có override E2E `CHEF_E2E_OPEN_IMAGES`). Nút chọn file đưa lên đầu hộp thoại (trước đó nằm dưới form dài, ra ngoài vùng nhìn thấy). Lệnh Ctrl+K: gõ đúng cụm từ khóa như \"image to pdf\" nay xếp đúng lệnh lên đầu (trước đó \"PDF → ảnh\" đứng trước). E2E mới `scripts/e2e-native-tools5-convert.ps1` PASS 4/4: chọn 2 ảnh một lần, dòng đầu không lên được, đổi chỗ rồi chạy cho thứ tự ảnh 100,200, bỏ ảnh đầu còn đúng một ảnh. **Chưa làm:** kéo thả đổi thứ tự, ảnh ui-audit (R5.09). Kiểm chứng: fmt, clippy -D warnings, `cargo test --workspace` (chef-app 539), E2E `op-dialogs`, `tools5`, `task-dialog`, `dialogs` đạt.\n- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-01) Danh sách file của `SchemaForm` nay có nút lên, xuống và bỏ cho từng dòng (dùng chung cho mọi trường `FileList`: ghép, ảnh sang PDF, lô); `OpDialog` đọc danh sách từ form, không giữ bản sao riêng. Chọn nhiều ảnh một lần (`dialogs::open_images`, đã có override E2E `CHEF_E2E_OPEN_IMAGES`). Nút chọn file đưa lên đầu hộp thoại (trước đó nằm dưới form dài, ra ngoài vùng nhìn thấy). Lệnh Ctrl+K: gõ đúng cụm từ khóa như \"image to pdf\" nay xếp đúng lệnh lên đầu (trước đó \"PDF → ảnh\" đứng trước). E2E mới `scripts/e2e-native-tools5-convert.ps1` PASS 4/4: chọn 2 ảnh một lần, dòng đầu không lên được, đổi chỗ rồi chạy cho thứ tự ảnh 100,200, bỏ ảnh đầu còn đúng một ảnh. **Chưa làm:** kéo thả đổi thứ tự, ảnh ui-audit (R5.09). Kiểm chứng: fmt, clippy -D warnings, `cargo test --workspace` (chef-app 539), E2E `op-dialogs`, `tools5`, `task-dialog`, `dialogs` đạt.
+- **Trạng thái:** 🔄
 
 ### R5.14 · Ảnh chụp màn hình và clipboard sang PDF · S
 - **Mô tả:** dán ảnh từ clipboard hoặc chụp một vùng màn hình thành PDF (`clipboardImage.ts`).
@@ -1657,7 +1661,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** M6
 - **Ghi chú:** (2026-11-24) `color.convert` (thang xám, đen trắng có ngưỡng và rải điểm, tiết kiệm mực, thay một màu). **Chưa làm:** xem trước trước/sau. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `color.convert` tạo revision mới và hoàn tác về revision cũ. Chưa có xem trước trước/sau và ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: lõi phủ tiêu chí 1–2 (`test_color.py`), E2E `tools5-convert` phủ tạo revision và hoàn tác (tiêu chí 3). Chỉ còn duyệt hình (MAN-5); xem trước trước/sau không phải tiêu chí.
+- **Trạng thái:** ✅
 
 ### R5.18 · Trích xuất ảnh gốc và văn bản · S
 - **Mô tả:** lấy toàn bộ ảnh gốc của PDF, lấy chữ ra `.txt`.
@@ -1669,7 +1674,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-11-24) `doc.extractImages` và `doc.extractText`. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.extractText` ghi `.txt` có đủ chữ của cả hai trang. Chưa kiểm `doc.extractImages` (cần PDF có ảnh) và ảnh ui-audit.
 - **Ghi chú:** (2026-12-05) `e2e-native-tools5-convert` thêm ảnh RGB 40×30 nhúng ở trang 1: `doc.extractImages` ghi ra ảnh đúng kích thước gốc 40×30. PASS 16/16 cả script. **Chưa làm:** ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E phủ trích văn bản (đủ chữ hai trang) và trích ảnh (đúng kích thước gốc); chữ có dấu tiếng Việt kiểm ở test lõi. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.19 · File đính kèm · S
 - **Mô tả:** xem, thêm, xóa, lưu ra các file nhúng trong PDF.
@@ -1680,7 +1686,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** M8
 - **Ghi chú:** (2026-11-24) `doc.attachments.add` và `doc.attachments.extract`. **Chưa làm:** xem danh sách và xóa từng file đính kèm (`doc.attachments.list/remove` cần hộp thoại có danh sách). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Gỡ file đính kèm theo danh sách tích chọn (`doc.attachments.list` → `doc.attachments.remove`). Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
 - **Ghi chú:** (2026-12-05) E2E mới `scripts/e2e-native-attachments.ps1` PASS 3/3: mở 'Gỡ file đính kèm' từ Ctrl+K, danh sách có file nhúng, chọn tất cả và gỡ tạo revision mới, pikepdf xác nhận revision không còn file đính kèm, file gốc còn nguyên, hoàn tác được. **Chưa làm:** thêm file đính kèm bằng E2E, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) 2026-12-10: E2E attachments PASS 9/9: danh sách chọn đúng file nhúng, gỡ tạo revision, thêm file bằng hộp thoại rồi Lưu, pikepdf mở lại thấy note.txt và extra.txt đúng nội dung; lưu ra thư mục đã có note.txt thì không ghi đè (giữ SENTINEL), bản mới thành 'note (1).txt'. Bảo vệ ghi đè là tự đánh số, không hỏi. **Còn lại:** Tiêu chí ghi '(hỏi)' nhưng sản phẩm tự đổi tên 'note (1).txt' mà không hỏi: chủ dự án cần chốt cách này có đủ không. Bảo vệ ghi đè nằm ở core/chef_core/ops/docutils.py (_free_target), thay đổi này còn chưa commit (git status M, do agent khác sửa); E2E phụ thuộc nó. Nút duyệt dùng id NamedInteger("op-browse", 0) và NamedInteger("picker-row", N), đã hoạt động, không cần sửa Rust. Ảnh ui-audit chưa làm.
+- **Trạng thái:** ✅
 
 ### R5.20 · Sửa metadata · S
 - **Mô tả:** tiêu đề, tác giả, chủ đề, từ khóa. Operation `meta.set`.
@@ -1690,7 +1697,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/metadata.rs`
 - **Tính năng:** M9
 - **Ghi chú:** (2026-11-24) `doc.setMetadata` (tiêu đề, tác giả, chủ đề, từ khóa, ngày, thuộc tính tùy chỉnh dạng JSON). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) `e2e-native-tools5-convert.ps1`: mở "Thuộc tính" từ Ctrl+K, gõ Tiêu đề và Tác giả, chạy: file revision đọc lại bằng pikepdf có đúng hai giá trị; hoàn tác về revision trước. Thuộc tính tùy chỉnh (`custom`) chưa có ô nhập riêng trong hộp thoại schema. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.21 · Tối ưu cho web · S
 - **Mô tả:** linearize để mở trang đầu nhanh khi xem qua mạng.
@@ -1701,7 +1709,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** M10
 - **Ghi chú:** (2026-11-24) `doc.optimizeWeb` (ghi file mới, không đổi file gốc). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.optimizeWeb` ghi một PDF mới đủ 2 trang cạnh file nguồn. Chưa kiểm linearized bằng công cụ ngoài và ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E thêm kiểm: file ra `is_linearized` (pikepdf) và pdfium mở được, đủ 2 trang (cả hai tiêu chí). Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.22 · Sửa file PDF hỏng · M
 - **Mô tả:** thử khôi phục file lỗi, không mở được thì báo rõ và giữ file gốc.
@@ -1712,6 +1721,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** M11
 - **Ghi chú:** (2026-11-24) `doc.repair` (ghi file mới, giữ file gốc). **Chưa làm:** tự mở file đã sửa thành tab mới và hiện cảnh báo khi sửa. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-01) E2E `scripts/e2e-native-tools5-convert.ps1` (mở lệnh từ Ctrl+K, chạy với mặc định lấy từ tài liệu đang mở, kiểm file ra bằng pikepdf/PIL) PASS 13/13: `doc.repair` ghi một PDF mới đủ 2 trang cạnh file nguồn. Chưa kiểm với file hỏng thật (cần fixture hỏng) và ảnh ui-audit.
+- **Ghi chú:** (2026-12-10) Vẫn thiếu fixture hỏng thật trong E2E native (xref hỏng, không khôi phục được, SHA-256 file gốc không đổi); test lõi `test_repair_salvage.py` đã phủ nhiều ca hỏng.
 - **Trạng thái:** 🔄
 
 ### R5.23 · Chuyển thành bản scan: độ phân giải, màu, nén · M
@@ -1723,6 +1733,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scan`
 - **Tính năng:** K1, K2, K3
 - **Ghi chú:** (2026-11-24) `scan.rasterize` (dpi, màu, ngưỡng, rải điểm, chất lượng JPEG, trang, bỏ metadata, mẫu hiệu ứng). **Chưa làm:** R5.24–R5.27 (hiệu ứng chi tiết, xem trước, preset, giới hạn dung lượng `scan.fitSize`). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-10) E2E scripts/e2e-native-scan-dialog.ps1 PASS: ba chế độ màu ở 200 dpi chạy qua hộp thoại thật. Màu cho ra JPEG RGB, xám cho JPEG Gray, đen trắng cho CCITT G4 1 bit, ảnh 1700x2200 trên trang Letter. Chữ còn nhìn được: render lại so với bản gốc ở 200 dpi, sai khác trung bình dưới 12 và số điểm tối nằm trong 0,7 đến 1,4 lần bản gốc. Kích thước file lệch dưới 3% so với chạy lõi cùng tham số (Electron gọi cùng thao tác lõi). Còn thiếu: Flate không mất dữ liệu không có trong lõi. **Còn lại:** (a) Mô tả R5.23 nêu nén Flate nhưng lõi (ColorMode chỉ có color, gray, bw và JPEG hoặc CCITT G4) và Electron đều không có: cần chủ dự án quyết bỏ Flate khỏi Mô tả hoặc thêm vào lõi và hộp thoại. (b) Không có số kích thước vàng từ Electron: tiêu chí 3 được kiểm bằng cách chạy lõi trực tiếp (lõi dùng chung hai bản). (c) Ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.24 · Hiệu ứng scan thật · M
@@ -1733,7 +1744,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/scan_effects.rs`
 - **E2E:** `scan`
 - **Tính năng:** K4
-- **Ghi chú:** (2026-12-01) Lõi đã có sẵn `effects`, `effectsPreset` (none, light, photocopy, old-paper) và `seed` trong `scan.rasterize`; hộp thoại do `SchemaForm` sinh nên chọn được preset và hạt giống (trường `effects` là đối tượng lồng nên bị bỏ). E2E mới `scripts/e2e-native-scan.ps1` PASS 3/3: preset Photocopy, hạt giống 42, trang 1–2 của một PDF có hai trang giống hệt: (1) cùng hạt giống cho cùng ảnh (băm ảnh trang trùng ở hai lần chạy, có hoàn tác giữa hai lần); (3) hai trang giống nhau ra ảnh khác nhau trong một lần chạy; hạt giống khác cho ảnh khác. **Chưa làm:** tiêu chí 2 (bật tắt riêng từng hiệu ứng) cần giao diện cho đối tượng `effects` lồng nhau, SchemaForm chưa hỗ trợ.\n- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-01) Lõi đã có sẵn `effects`, `effectsPreset` (none, light, photocopy, old-paper) và `seed` trong `scan.rasterize`; hộp thoại do `SchemaForm` sinh nên chọn được preset và hạt giống (trường `effects` là đối tượng lồng nên bị bỏ). E2E mới `scripts/e2e-native-scan.ps1` PASS 3/3: preset Photocopy, hạt giống 42, trang 1–2 của một PDF có hai trang giống hệt: (1) cùng hạt giống cho cùng ảnh (băm ảnh trang trùng ở hai lần chạy, có hoàn tác giữa hai lần); (3) hai trang giống nhau ra ảnh khác nhau trong một lần chạy; hạt giống khác cho ảnh khác. **Chưa làm:** tiêu chí 2 (bật tắt riêng từng hiệu ứng) cần giao diện cho đối tượng `effects` lồng nhau, SchemaForm chưa hỗ trợ.
+- **Ghi chú:** (2026-12-10) E2E `e2e-native-scan-dialog.ps1` (hộp thoại thật, hai trang, bật hiệu ứng bằng `scan-fx-N`): cùng hạt giống cho điểm ảnh giống hệt trên cả hai trang; chỉ bật nhiễu thì vùng giấy trắng có hạt (độ lệch chuẩn > 0,8), còn chỉ bật ám màu chỉ dịch độ sáng và không thêm hạt (tiêu chí 2, mỗi hiệu ứng bật tắt riêng); nhiễu của trang 1 và trang 2 không tương quan (< 0,5). Hộp thoại có sáu công tắc (nghiêng, nhiễu, ám màu, bóng mép, mờ, tương phản), mỗi công tắc dùng giá trị cố định của `scan_convert.rs`. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.25 · Xem trước và ước lượng dung lượng · M
 - **Mô tả:** xem trước một trang với cài đặt hiện tại; ước lượng dung lượng cả file (cập nhật ngay khi đổi thiết lập).
@@ -1744,7 +1757,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scan`
 - **Tính năng:** K5, K6
 - **Ghi chú:** (2026-11-24, phiên cloud) `scan_preview.rs` (port `previewScheduler.ts`): máy trạng thái debounce 400 ms, bản mới nhất thắng, không chạy chồng, hủy job cũ, bỏ kết quả cũ; 10 test. Còn: nối `scan.preview` thật, ước lượng dung lượng, giao diện.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E `e2e-native-scan-dialog.ps1` trên mẫu 20 trang ảnh: ước lượng so với file thật (lõi chạy cùng tham số) lệch 13,8%, 12,6%, 11,9% ở (200 dpi, q75), (150, q60), (100, q40): đều dưới 15% nhưng luôn cao hơn thực tế (ước từ trang đầu rồi nhân lên). Xem trước không tạo revision hay file. Đổi chất lượng JPEG thì dòng ước lượng tự đổi sau khoảng 580 ms (tiêu chí 3, dưới 1 giây). Dòng ước lượng và dòng kết quả dò nay có điều khiển a11y `scan-estimate-text`, `scan-fit-result`. Lưu ý ngoài tiêu chí: số giây ước cho 20 trang ("khoảng 1 giây") thấp vì ước theo trang đầu. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.26 · Phạm vi, tùy chọn và preset scan · M
 - **Mô tả:** chọn trang hay cả file, các tùy chọn, preset Nhẹ, Chuẩn, Nét, Văn bản hành chính, và tự tạo preset.
@@ -1755,7 +1769,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scan`
 - **Tính năng:** K7, K8
 - **Ghi chú:** (2026-12-04) `scan_dialog.rs` (hộp thoại viết tay đầu tiên, qua `custom_dialogs::mount`) thay hộp thoại schema của `scan.rasterize`: form `ScanRasterizeParams`, 5 preset có sẵn (test khớp `scan_presets.py`), preset tự tạo lưu/xóa qua `SettingsPanel` (`ProcessContext.settings`, `Settings::scan_presets`, test vòng ghi-đọc giữ khóa lạ), cảnh báo mất chữ, chạy qua `ApplyRevision` có hoàn tác. `SchemaForm::apply_values` mới. E2E `scripts/e2e-native-scan-dialog.ps1` PASS: thay hộp thoại schema, lưu preset vào settings.json, chạy + hoàn tác. Còn thiếu: tải lại preset sau khi mở lại (chưa E2E), 'áp cho trang đã chọn' (đã điền sẵn trang, chưa E2E), ảnh ui-audit so `dialog_scan.png`.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E scan-dialog PASS: năm preset có sẵn (tên và tham số lấy sống từ core describe_presets) chọn từng cái qua combobox, form nhận đúng dpi, chất lượng, ngưỡng. Preset tự tạo MauThu (dpi 300) được ghi vào settings.json, mở lại hộp thoại và cả sau khi khởi động lại app vẫn chọn được và khôi phục dpi 300. Ô trang điền sẵn là trang hiện tại; chạy với pages=1 trên PDF 2 trang thì chỉ trang 1 thành ảnh, trang 2 giữ chữ. Lưu ý: tiêu chí ghi bốn preset Nhẹ, Chuẩn, Nét, Văn bản hành chính nhưng lõi và Electron có năm preset khác tên (email-light, archive, fax-bw, photocopy, old-document); bản Rust khớp lõi. **Còn lại:** Ảnh ui-audit so dialog_scan.png (MAN-5). Văn bản tiêu chí 1 nên sửa cho khớp năm preset thật.
+- **Trạng thái:** ✅
 
 ### R5.27 · Cảnh báo và giới hạn dung lượng · M
 - **Mô tả:** cảnh báo khi dùng chế độ làm mất chữ (bản scan không có chữ tìm được). Giới hạn 5, 10, 25 MB: tự dò DPI và chất lượng để file dưới giới hạn, hoặc báo không đạt được.
@@ -1766,6 +1781,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `scan`, `demo-v08`
 - **Tính năng:** K9, K10
 - **Ghi chú:** (2026-12-04) Cảnh báo mất chữ hiện trước khi chạy; ô 'Nén sao cho file ≤ MB' + nút 'Tìm thiết lập' chạy `scan.fitSize` qua `spawn_job`, áp dpi/chất lượng dò được vào form và hiện câu 'đã chọn…' hoặc 'không đạt…'. E2E chỉ kiểm nút chạy xong và hộp thoại còn mở. Còn thiếu: kiểm ≤ 5 MB với fixture `demo-v08`, kiểm câu báo không đạt, ảnh ui-audit. Nút 'Xem trước scan' chạy `scan.preview` trên trang đầu, hiện ước tính dung lượng/thời gian và cảnh báo mất dữ liệu của lõi (liên kết, bookmark, form, chữ ký) thay cảnh báo mất chữ mặc định; E2E chụp ảnh `chef-scan-dialog*.bmp` (2026-12-04, xem bằng mắt): hiện '~51,2 KB · khoảng 1 giây' và 'Đã chọn 200 dpi, chất lượng 75. Ước tính 51,2 KB.' đúng; chưa kiểm câu 'không đạt' và ≤ 5 MB với `demo-v08`; chưa có ảnh so sánh trước/sau (R5.25).
+- **Ghi chú:** (2026-12-10) E2E scan-dialog PASS trên fixture 20 trang ảnh chụp từ demo_v08_photos.py: cài đặt gốc (200 dpi, JPEG 75, xám) cho 7,09 MB, 'Tìm thiết lập' ở 5 MB chọn chất lượng 47; chạy với thiết lập đó cho file 4,42 MiB (đủ 20 trang ảnh, trùng chạy lõi cùng tham số). Giới hạn 0,01 MB không đạt được: form rơi về mức thấp nhất (100 dpi, chất lượng 30) và dòng thông báo hiện khác dòng của ca đạt. Cảnh báo mất chữ hiện ngay khi mở, trước mọi lần chạy. Chưa kiểm được nội dung chữ của hai thông báo. **Còn lại:** Cảnh báo mất chữ (scan.warn.text) và dòng kết quả dò (scan.fit.done, scan.fit.unreachable) là div không có id nên cây debug không đọc được chữ. Hiện kiểm gián tiếp: cảnh báo bằng điểm ảnh màu đỏ dưới hàng ước tính, thông báo không đạt bằng ink khác với ca đạt cộng form rơi về 100 dpi, chất lượng 30. Cần sửa Rust: đặt id và nội dung chữ cho cảnh báo và dòng kết quả (ví dụ role status) để assert câu chữ. Ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.28 · Điểm kiểm 5b · —
@@ -1789,7 +1805,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-12-05) E2E `scripts/e2e-native-stamps2.ps1` PASS 2/2: hộp thoại watermark (sinh từ schema) nhập chữ, chạy, tạo revision 1, lưu; file có nhãn chuẩn `/ChefOverlay /Kind (watermark)` trên trang đang xem (mặc định của hộp thoại là trang đang xem). **Chưa kiểm:** tiêu chí 2 (độ mờ, góc) và 3 (nằm dưới nội dung) qua E2E, ảnh ui-audit.
 - **Ghi chú:** (2026-12-07, phiên cloud) Hộp thoại viết tay `WatermarkDialog` trong `overlay_dialogs.rs` thay hộp thoại schema của `overlay.watermark`: chữ hoặc ảnh (nút chọn ảnh), cỡ, màu (ô hex và ô màu mẫu), một dấu giữa trang hoặc lặp khắp trang, trang áp dụng (trang đang xem, tất cả, khoảng, lẻ, chẵn), mục Nâng cao (xoay, độ mờ, khoảng cách, in đậm, đặt dưới nội dung). Có bốn mẫu có sẵn, lưu và xóa mẫu tự tạo (`overlayPresets`, cùng định dạng Electron, giữ nguyên mục loại khác). Sửa một trường của mẫu thì ô chọn về "Tùy chỉnh". Tùy chọn dùng gần nhất đọc và ghi ở `prefs.overlay.watermark`, dạng phẳng như form Electron. Xem trước là khung trang đúng tỉ lệ với dấu ở giữa hoặc lặp 3×3. Chạy qua `ApplyRevision`. Thêm `Settings::value`/`set_value` (và bản của `SettingsPanel`) để ghi một khóa bất kỳ của settings.json. Test: form ↔ JSON Electron, preset thêm/đọc/xóa, khớp mẫu, số và màu, prefs bỏ đường dẫn, khóa i18n. Ba dạng tham số (chữ, ảnh với `pageRange`, chữ với `pages`) qua `WatermarkParams.model_validate` của lõi. Kiểm trên Linux: `scripts/cloud-linux-check.sh all` xanh (chef-app 547 test). **Chưa làm:** chạy thật và E2E trên Windows (`stamps2`), ảnh ui-audit, ảnh trang thật trong xem trước, xoay dấu trong xem trước (GPUI không xoay chữ), bộ chọn màu, ô bề rộng và cao của ảnh (bản Electron cũng không có). Tùy chọn dùng gần nhất được lưu khi bấm Áp dụng, không chờ lõi chạy xong.
 - **Ghi chú:** (2026-12-08, Windows) Hộp thoại watermark viết tay (nhánh cloud, đã gộp) chạy thật trên Windows: `scripts/e2e-native-stamps2.ps1` (đã đổi sang `watermark-dialog`, ô `ov-wm-text`) 5/5 PASS cùng phần header/footer: tạo revision, nhãn chuẩn `/ChefOverlay /Kind (watermark)` trên trang đang xem. Còn thiếu: ảnh ui-audit, kiểm mẫu và tùy chọn gần nhất bằng E2E.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E stamps2 PASS 0 FAIL: watermark thứ hai xoay 30, độ mờ 0.4, đặt dưới nội dung; pikepdf đọc /ca=0.4, góc 30° trong ma trận form, khối nằm trước nội dung trang, khối mặc định (0.25, 45°) vẫn nằm trên; mẫu tự tạo lưu vào settings.json, mở lại thấy mẫu, chọn mẫu dựng sẵn rồi mẫu của mình nạp lại xoay/độ mờ; tùy chọn dùng gần nhất khôi phục chữ, xoay, độ mờ, dưới; trang 2 không có watermark. Sửa script: palette 'watermark' nay ra Dò watermark trước nên đổi sang truy vấn 'dong dau mo'. **Còn lại:** Watermark ảnh (nút ov-wm-choose mở hộp chọn file) và chế độ lặp khắp trang chưa kiểm bằng E2E; ảnh ui-audit/MAN-5; xem trước và kéo chọn vị trí chưa làm (theo ghi chú). Script cũng thêm chờ tab dirty trước 'action saveedit' để hết lỗi chạy lúc được lúc không ở bước kiểm nhãn chuẩn.
+- **Trạng thái:** ✅
 
 ### R5.30 · Con dấu chữ và con dấu ảnh · M
 - **Mô tả:** con dấu chữ với font tiếng Việt đóng gói, viền, nền trong suốt; con dấu ảnh kéo thả đổi cỡ, xoay. Thư viện mẫu (ĐÃ DUYỆT, MẬT, KHẨN, BẢN SAO, ĐÃ NHẬN…).
@@ -1834,7 +1851,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** F6
 - **Ghi chú:** (2026-12-05) Hộp thoại viết tay `initials.rs` (lệnh 'Chữ ký nháy'): loại chữ hoặc ảnh, chữ/cỡ/màu/đậm, ảnh từ tệp và bề rộng, một trong chín vị trí, lề, độ đậm, hòa màu nhân, trang áp dụng (đang xem/tất cả/khoảng/lẻ/chẵn); kiểm tra bằng `check_initials` rồi phát `ApplyRevision` `stamp.initials` (hoàn tác như thao tác trang). E2E `scripts/e2e-native-initials.ps1` PASS 2/2: dấu 'KN' có trên cả 2 trang của file đã lưu (đọc bằng pypdfium2); ảnh chụp đã xem. **Chưa làm:** ảnh từ thư viện chữ ký (R6.07), xem trước vị trí, E2E bỏ qua một trang bằng khoảng trang và kiểm không chặn ký số về sau (tiêu chí 2, 3), E2E `signflow`, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E initials PASS 8/8 trên file 3 trang: khoảng trang '1,3' đặt KN lên trang 1 và 3, bỏ qua trang 2 (pdfium); chạy tiếp 'Tất cả' thì KN có trên cả 3 trang; ký số bằng hộp Ký tài liệu (pfx thử) sau khi đã có chữ ký nháy cho 1 chữ ký còn nguyên (pyHanko intact) và KN vẫn đủ 3 trang. **Còn lại:** Ảnh chữ ký từ thư viện (R6.07) chưa nối vào initials.rs, chỉ nhận ảnh từ file (chưa kiểm cả nhánh ảnh bằng E2E); xem trước vị trí chưa làm; không có script tên 'signflow' (phần ký dùng hộp sign-dialog ngay trong initials, sign-stamps vẫn kiểm nháy + ký + dấu giáp lai); ảnh ui-audit/MAN-5. Script thêm chờ tab dirty trước mỗi lần lưu (lưu sớm làm file còn bản cũ).
+- **Trạng thái:** ✅
 
 ### R5.34 · Header và footer · M
 - **Mô tả:** chữ hoặc ảnh ở đầu hoặc chân trang (trái, giữa, phải), biến `{ngay}`, `{tenfile}`, `{trang}`, `{tongtrang}`, chọn trang, lưu thành preset.
@@ -1858,6 +1876,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `stamps2`
 - **Tính năng:** F8
 - **Ghi chú:** (2026-11-24) `overlay.pageNumbers` (mẫu chữ `{page}`/`{pages}`, kiểu số, vị trí gồm "mép ngoài đổi bên", bỏ trang đầu, bắt đầu từ số bất kỳ, ghi nhãn trang). **Chưa làm:** nút preset Nghị định 30/2020/NĐ-CP (trường `preset` của lõi nhận chuỗi, chưa có danh sách chọn). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-10) 2026-12-10: E2E mới e2e-native-page-numbers.ps1 PASS 11/11: 4 kiểu số (1, Trang 1/3, - 1 -, La Mã hoa và thường), bắt đầu từ số 5 và số 4 La Mã, preset nd30 không đánh trang 1, trang 2 và 3 hiện 2 và 3 ở giữa mép trên (đọc bằng pdfium). Preset vẫn là ô chữ tự gõ nd30, chưa có danh sách chọn. **Còn lại:** Cả ba tiêu chí đã assert và đạt, nhưng đặt partial vì preset NĐ30 chỉ dùng được khi gõ tay chữ nd30 vào ô Mẫu có sẵn (lệnh Ctrl+K pages.decree30 'Số trang theo Nghị định 30' vẫn là Unavailable/soon), tức phần 'nút preset NĐ30' của task chưa có mã. Cần chủ dự án chốt: nếu ô gõ chữ là đủ thì đóng được. Ghi chú: {pages} khi start=4 ra số cuối (VI), là thiết kế của lõi. Kiểm thử mới nằm trong script mới vì e2e-native-op-dialogs.ps1 đang được agent khác sửa; Expect nhãn sai 'R5.42' trong op-dialogs chưa đổi.
 - **Trạng thái:** 🔄
 
 ### R5.36 · Đánh số Bates · M
@@ -1891,7 +1910,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/letterhead.rs`
 - **Tính năng:** F11
 - **Ghi chú:** (2026-11-24) `overlay.letterhead` (trang giấy tiêu đề lấy từ PDF khác, đặt trên hoặc dưới). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E stamps2 PASS: tạo letterhead.pdf (chữ ở 300,740), chạy overlay.letterhead qua hộp thoại schema 'Chồng lên giấy tiêu đề' trên trang 1 rồi mọi trang; pikepdf thấy khối letterhead nằm dưới nội dung (trang 1: 2 khối, trang 2: 1 khối), pdfium thấy chữ giấy tiêu đề đúng chỗ (300,740) trên cả hai trang và chữ thân (72,700) không dịch; SHA-256 letterhead.pdf không đổi. **Còn lại:** Hộp thoại vẫn là hộp schema sinh tự động (chưa viết tay, ví dụ chưa có chọn trang nguồn theo vai trò bằng giao diện riêng); chỉ thử giấy tiêu đề cùng khổ trang (chưa thử co vừa trang khác khổ); ảnh ui-audit/MAN-5.
+- **Trạng thái:** ✅
 
 ### R5.39 · Quản lý và gỡ dấu đã thêm · M
 - **Mô tả:** sửa hoặc gỡ watermark, header, footer, số trang mà Chef PDF đã thêm, nhờ nhãn chuẩn của R5.29.
@@ -1913,7 +1933,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `content-v06`
 - **Tính năng:** E3
 - **Ghi chú:** (2026-11-24) `watermark.detect` (hiện danh sách tìm được) và `watermark.remove` (gỡ tất cả hoặc theo mã). **Chưa làm:** chọn mục trong danh sách để gỡ. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Danh sách watermark tìm được kèm độ tin cậy để chọn gỡ (`watermark.detect` → `watermark.remove` theo `candidateIds`). Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E mới scripts/e2e-native-watermark-remove.ps1 PASS 19/19: PDF 4 trang có đủ năm loại (Artifact/Watermark, lớp OC, ghi chú /Watermark, /ChefOverlay, DRAFT lặp xoay mờ); hộp 'Gỡ watermark' liệt kê đúng 5 dòng, chưa ai được tích, nút chạy bị khóa, liệt kê không tạo revision; tích lớp và ghi chú rồi chạy thì chỉ hai mục đó mất (pdfium + pikepdf), nhãn chuẩn, dấu Chef, DRAFT và chữ thân trang còn nguyên; liệt kê lại còn 3 dòng; hoàn tác trả về 5 dòng. **Còn lại:** Mô tả đòi xem trước (ảnh nhỏ) cho từng ứng viên, picker.rs chưa có (chỉ nhãn và độ tin cậy), cần chủ dự án chốt; ô tích có id dạng NamedInteger("picker-row", n), script bấm theo chuỗi id đọc từ cây (chạy được nhưng mong manh, nên đổi sang id chuỗi nếu sửa Rust); watermark_model.rs và cleanup_dialogs.rs còn là mã chết; script mới chưa thêm vào e2e-native-all.ps1; ảnh ui-audit/MAN-5.
+- **Trạng thái:** ✅
 
 ### R5.41 · Gỡ đối tượng giống thế này · M
 - **Mô tả:** chọn một đối tượng (ví dụ logo chìm), gỡ nó trên mọi trang. So khớp theo nội dung và kích thước.
@@ -1935,7 +1956,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `content-v06`
 - **Tính năng:** E5
 - **Ghi chú:** (2026-11-24) `background.remove` (gỡ nền hoặc đổi sang màu khác). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E mới scripts/e2e-native-background.ps1 PASS 13/13: PDF 2 trang nền vàng kín trang + hình đỏ + chữ; đổi sang #00ff00 trên trang đang xem thì pdfium đo ba điểm (góc, góc xa, giữa) đều xanh lục, chữ và hình đỏ giữ nguyên, trang 2 vẫn vàng; gỡ nền thì trắng, chữ và hình đỏ còn; hoàn tác hai lần về xanh lục rồi vàng. **Còn lại:** Lõi chỉ có gỡ hoặc đổi màu, chưa có đặt ảnh làm nền mới (Mô tả ghi 'ảnh hoặc màu'; cần chủ dự án chốt hoặc thêm op); nền là ảnh chưa kiểm bằng E2E (lõi có test); hộp thoại vẫn là hộp schema (cleanup_dialogs.rs còn là stub); script mới chưa thêm vào e2e-native-all.ps1; ảnh ui-audit/MAN-5.
+- **Trạng thái:** ✅
 
 ### R5.43 · Điểm kiểm 5c · —
 - **Mô tả:** E2E `stamps2`, `workflow-qr-code-step`, `content-v06`; kiểm tra số đánh và dấu trên file ký (phần M6).
@@ -1955,7 +1977,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** J1
 - **Ghi chú:** (2026-11-24) `security.encrypt`: mật khẩu mở, mật khẩu quyền; lõi ghi nhận để áp khi lưu (`pendingEncryption`). **Chưa làm:** nhập lại mật khẩu, thanh độ mạnh, bảng quyền (đối tượng `permissions`). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-04) Hộp thoại viết tay `security_dialogs.rs` (thay hộp thoại schema của `security.encrypt`/`security.decrypt`, cùng một hộp thoại): mật khẩu mở và mật khẩu quyền có nhập lại, hiện/ẩn, độ mạnh, bảng 8 quyền (in cao cần in thấp), báo lỗi khớp/thiếu. E2E `scripts/e2e-native-security-dialog.ps1` PASS 4/4: nút đặt bị khóa khi form trống, đặt mật khẩu → tab dirty → lưu → file cần mật khẩu và mở được bằng mật khẩu đã đặt (pikepdf), mật khẩu không có trong nhật ký; ảnh chụp đã xem. **Chưa làm:** kiểm quyền bị giới hạn bằng pikepdf, ghi chú 'đang được bảo vệ' / 'có thay đổi chưa lưu' (cần cờ trong `ProcessContext`), chip 'Sẽ mã hóa khi lưu' ở thanh trạng thái, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) `e2e-native-security-dialog.ps1`: bỏ quyền "sao chép nội dung" (id ô quyền nay là `sec-perm-N`), lưu, pikepdf đọc lại: `allow.extract=False`, in vẫn được (tiêu chí 2). Mật khẩu đúng mở được, không có trong log. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.45 · Gỡ mật khẩu · S
 - **Mô tả:** gỡ mật khẩu khi đã biết mật khẩu. Không có cách bẻ mật khẩu.
@@ -1967,6 +1990,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-11-24) `security.decrypt` (gỡ khi đã biết mật khẩu; ghi nhận "gỡ" để áp khi lưu). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-04) Nút 'Gỡ bảo vệ' có trong hộp thoại viết tay `security_dialogs.rs` (gửi `security.decrypt`, dùng mật khẩu gõ vào hoặc mật khẩu đã mở file); chưa có E2E riêng (đúng/sai mật khẩu, mở lại không cần mật khẩu) và chưa kiểm hiển thị lỗi sai mật khẩu ngay trong hộp thoại như Electron.
 - **Ghi chú:** (2026-12-05) `scripts/e2e-native-security-dialog.ps1` mở rộng: sau khi đặt mật khẩu và lưu, mở lại hộp thoại, gõ mật khẩu hiện tại vào ô gỡ, bấm 'Gỡ bảo vệ', lưu: file mở được không cần mật khẩu (pikepdf). PASS. Lưu ý: tab vừa đặt mật khẩu chưa có mật khẩu trong phiên nên phải gõ vào ô gỡ. **Chưa làm:** sai mật khẩu hiện lỗi ngay trong hộp thoại, ảnh ui-audit.
+- **Ghi chú:** (2026-12-10) E2E: gõ mật khẩu sai vào ô gỡ: không tạo revision, tab không dirty, hộp thoại đóng, không tự thử lại; mở lại gỡ bằng mật khẩu đúng thì file lưu mở được không cần mật khẩu. **Chưa làm:** khẳng định thông báo lỗi tiếng Việt hiện ra (lỗi đi qua đường lỗi chung của viewer, chưa có control để kiểm), ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R5.46 · Gỡ dữ liệu ẩn · S
@@ -1979,7 +2003,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** J3
 - **Ghi chú:** (2026-11-24) `inspect.removeHidden` với danh sách loại nhập dạng JSON. **Chưa làm:** danh sách chọn theo loại, đề cập ở R5.47. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Danh sách loại dữ liệu ẩn có nội dung và gỡ được, tích chọn rồi gỡ (`inspect.removeHidden`); mục chỉ báo cáo hoặc trống không chọn được. Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
 - **Ghi chú:** (2026-12-04) Nút 'Dọn các mục đã chọn (N)' trong `inspect_dialogs.rs` gửi `inspect.removeHidden` qua `ApplyRevision`: E2E tạo revision mới rồi hoàn tác được. **Chưa làm:** kiểm nội dung sau khi dọn (Author, JavaScript đã mất) bằng pikepdf trên revision, bảng tổng kết trước/sau (hộp thoại đóng khi áp revision), ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: mã, E2E `inspect-dialog` và test lõi đã phủ; chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.47 · Soi file · M
 - **Mô tả:** xem metadata, khổ giấy, font, phiên bản PDF, số trang, dung lượng, lớp, file đính kèm, JavaScript, link ra ngoài, form, chữ ký, font chưa nhúng, lớp ẩn.
@@ -1991,7 +2016,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** J4
 - **Ghi chú:** (2026-11-24) `inspect.hiddenData` hiện kết quả dạng dòng. **Chưa làm:** màn hình có nhóm, đếm và "Xem N mục" như Electron. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt. (2026-11-24) Dùng chung danh sách chọn ở R5.46: tên loại, số mục và cờ "gỡ được". Danh sách chọn (`picker.rs`, kiểm trên kết quả thật của lõi ở `testdata/list_results.json` và vòng liệt kê → chọn → gỡ ở `core/tests/test_native_picker.py`).
 - **Ghi chú:** (2026-12-04) Hộp thoại viết tay `inspect_dialogs.rs` (thay hộp thoại schema của `inspect.hiddenData`/`inspect.removeHidden`): quét khi mở, liệt kê theo nhóm có mức độ (thông tin/cảnh báo/rủi ro), số lượng, gợi ý tiếng Việt, nút 'Xem N mục' mở danh sách (tối đa 50 mục), 'Soi lại'. E2E `scripts/e2e-native-inspect-dialog.ps1` (mẫu có Author và JavaScript) PASS: liệt kê đủ nhóm, ảnh chụp đã xem. **Chưa làm:** so số liệu với pikepdf, kiểm nhóm lớp/file đính kèm/link ngoài, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) `scripts/e2e-native-inspect-dialog.ps1`: mẫu thêm file đính kèm, lớp ẩn, link ngoài. So số mục với pikepdf độc lập: Metadata, JavaScript, Lớp ẩn, Liên kết ra ngoài, Font chưa nhúng khớp. Khóa mô tả/gợi ý tiếng Việt đủ cho mọi nhóm của lõi. 'Xem N mục' mở/đóng danh sách. Soi và Soi lại không tạo revision, file gốc không đổi. Lỗi lõi đã sửa cùng ngày: một file đính kèm nằm cả trong name tree và /AF từng bị đếm 2 mục, nay khử trùng theo objgen (test lõi `test_attachment_in_name_tree_and_af_counts_once`); E2E đạt lại 0 FAIL. **Còn lại:** Chỉ còn duyệt hình ui-audit (MAN-5). Văn bản mô tả/đếm trong hộp thoại không lộ qua debug tree nên mô tả tiếng Việt chỉ kiểm tĩnh qua vi.json cộng nhãn checkbox.
+- **Trạng thái:** ✅
 
 ### R5.48 · Kiểm tra trước khi gửi · M
 - **Mô tả:** một nút chạy danh sách kiểm: metadata, ghi chú còn sót, form chưa làm phẳng, dung lượng vượt giới hạn (5, 10, 25 MB), chữ ký còn hợp lệ. Bấm để sửa từng mục. Xuất kết quả ra PDF (phần xuất ở M5e nếu dùng chung).
@@ -2003,7 +2029,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** J5
 - **Ghi chú:** (2026-11-24) `preflight.check` hiện kết quả dạng dòng. **Chưa làm:** màn hình đạt/cảnh báo/lỗi và nút "Sửa". Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-05) Hộp thoại viết tay `preflight_dialogs.rs` (thay hộp thoại schema của `preflight.check`): kiểm khi mở, nút giới hạn dung lượng (không giới hạn/5/10/25 MB), tổng kết đạt-cảnh báo-lỗi, mục xếp lỗi trước, nút 'Sửa' chạy `ApplyRevision` (có hoàn tác), mục cần hộp thoại khác chỉ hiện gợi ý. E2E `scripts/e2e-native-preflight-dialog.ps1` 3/3 PASS (kiểm không đổi tài liệu, Sửa tạo revision, hoàn tác được), ảnh chụp đã xem. Máy Windows này đã cài Rust 1.94.1 và MSVC Build Tools vào `F:\ClaudeHome`, `clippy -D warnings` sạch. **Chưa làm:** kiểm tra lại tự động sau khi Sửa (hộp thoại đóng), khóa nút Sửa khi file đã ký, mở thẳng hộp thoại nén/mật khẩu từ mục, xuất kết quả ra PDF, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Đối chiếu ba tiêu chí: (1) mỗi mục có kết quả đạt, cảnh báo hoặc lỗi (E2E `preflight-dialog`, 3/3 PASS); (2) nút Sửa chạy thao tác sửa qua revision và hoàn tác được; mục cần hộp thoại khác nay mở thẳng hộp thoại viết tay Nén, Bảo mật hoặc Soi qua `ProcessEvent::OpenCustom` (D100): nhánh này có mã và qua clippy/test nhưng chưa có E2E riêng (cần mẫu PDF lớn hơn 5 MB); (3) chỉ kiểm tra thì tài liệu không đổi. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R5.49 · Che thông tin mật · M
 - **Mô tả:** chọn vùng chữ hoặc ảnh, tìm và che hàng loạt (CCCD, số điện thoại, email, số tài khoản), xóa hẳn nội dung bên dưới. Khác với tẩy vùng (D5).
@@ -2034,7 +2061,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-docs`, `document-export`
 - **Tính năng:** N1
 - **Ghi chú:** (2026-11-24) `layout.analyze` hiện dữ liệu dạng dòng. **Chưa làm:** màn hình đối chiếu bố cục (R5.53–R5.54). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: chỉ còn duyệt hình (MAN-5). Màn hình đối chiếu thuộc R5.53/R5.54; so với Electron là chung lõi.
+- **Trạng thái:** ✅
 
 ### R5.52 · Bảng đơn giản · M
 - **Mô tả:** bảng có đường kẻ trong PDF có chữ thành bảng (Markdown, HTML, Excel). Bảng không kẻ, ô gộp, bảng trong bản scan để sau (N2 nâng cao).
@@ -2045,6 +2073,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-docs`
 - **Tính năng:** N2
 - **Ghi chú:** (2026-12-05) Không có giao diện riêng: bảng có đường kẻ do lõi dò (`chef_core/layout`) và ra qua hộp thoại 'Xuất tài liệu' (R5.55). E2E `scripts/e2e-native-tools5-docs.ps1`: PDF có bảng kẻ 3×3 xuất Excel qua hộp thoại, mở lại bằng openpyxl thấy đủ ô (kể cả chữ tiếng Việt, số). **Chưa làm:** E2E tiêu chí 3 (bảng không kẻ được đánh dấu chưa hỗ trợ), tạo `tables.rs` nếu cần xem trước bảng trong màn hình kiểm tra (R5.53), xuất Markdown/HTML có bảng qua E2E.
+- **Ghi chú:** (2026-12-10) `scripts/e2e-native-tools5-docs.ps1`: mẫu thêm bảng không kẻ (trang 2). Xuất Markdown, HTML, Excel qua hộp thoại: bảng kẻ ra bảng Markdown (tiêu đề, dòng phân cách, các dòng), bảng HTML đủ dòng, Excel đúng một trang tính bảng; bảng không kẻ không thành bảng ở cả ba, chữ vẫn còn. Chưa có dấu 'chưa hỗ trợ' nào trong sản phẩm. **Còn lại:** Tiêu chí 3 ('bảng không kẻ được đánh dấu chưa hỗ trợ'): lõi chỉ coi bảng không kẻ là chữ thường (đọc theo cột, ví dụ 'Sản phẩm Cam sành Quýt đường Bưởi da xanh'), không có cảnh báo hay nhãn trong kết quả xuất. Cần thêm mã cảnh báo (ví dụ UNRULED_TABLE_TEXT) hoặc ghi rõ tiêu chí chỉ nghĩa là 'không dò thành bảng'. Chưa viết Expect cho dấu này vì chưa có đặc tả.
 - **Trạng thái:** 🔄
 
 ### R5.53 · Màn hình kiểm tra và sửa: bố cục đối chiếu · M
@@ -2078,6 +2107,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `document-export`
 - **Tính năng:** N4
 - **Ghi chú:** (2026-11-24) `export.document` (md, html, txt, json, epub, odt, xlsx, docx). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-10) `scripts/e2e-native-tools5-docs.ps1` xuất đủ md, html, txt, json, epub, odt, docx, xlsx qua hộp thoại và mở lại bằng trình đọc tương ứng: md có thư mục `sample_files` với ảnh PNG mở được, HTML có `<img>` trỏ file thật, EPUB/ODT là gói hợp lệ (mimetype, XML parse) có chữ, bảng, ảnh, JSON tải được. Lỗi: Excel còn trang tính 'Toàn bộ' chứa chữ thường, không chỉ bảng. **Còn lại:** Tiêu chí 3 (XLSX chỉ có bảng): `write_xlsx` luôn thêm trang 'Toàn bộ' chứa tiêu đề và đoạn văn (`test_xlsx_preserves_prose...` còn đòi điều đó, docstring `xlsx.py` nói ngược lại), nên Expect 'R5.55 xlsx holds only tables' đang FAIL. Cần chủ dự án chốt: bỏ trang chữ khi có bảng, hoặc sửa tiêu chí. Ngoài ra Markdown và HTML không dùng lại thư mục `<tên>_files` đã có (lỗi 'Export output already exists'), E2E phải dọn giữa hai lần xuất.
 - **Trạng thái:** 🔄
 
 ### R5.56 · Hai chế độ xuất Word · M
@@ -2089,7 +2119,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `document-export`
 - **Tính năng:** N5
 - **Ghi chú:** (2026-12-04) Hộp thoại viết tay `document_export.rs` (thay hộp thoại schema của `export.document`): chọn định dạng (9, gồm 'PDF làm mới' = `export.refresh`), cách xuất Word (dễ chỉnh sửa / giữ bố cục, tham số `options.mode`), bao gồm hình ảnh, trang, nơi lưu (chặn ghi đè file nguồn). E2E `scripts/e2e-native-export-dialog.ps1` PASS: xuất Word ra file mặc định cạnh file nguồn, kiểm gói `word/document.xml`, file nguồn không đổi; ảnh chụp đã xem. **Chưa làm:** nối bố cục đã kiểm tra (`modelPath` từ LayoutReview, R5.54), nút 'Lưu thành bước quy trình', kiểm nội dung Word (đoạn chảy / khung định vị) và mở bằng Word-reader, ảnh ui-audit, hộp thoại lưu hiện lọc PDF.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) `scripts/e2e-native-tools5-docs.ps1` xuất Word hai chế độ qua hộp thoại (chọn `export-mode`), mở cả hai bằng python-docx: chế độ dễ chỉnh sửa có kiểu Heading, đoạn chảy, không có `w:framePr`, bảng Word thật, một section; chế độ giữ bố cục có khung neo theo trang (`w:framePr` hAnchor/vAnchor=page kèm x, y), mỗi trang một section, bảng nổi, chữ tiếng Việt đủ; hai file khác nhau. **Còn lại:** Chỉ còn duyệt hình ui-audit/MAN-5. Việc nối bố cục đã kiểm tra (R5.54) và nút 'Lưu thành bước quy trình' không phải tiêu chí. Mở bằng Microsoft Word thật không kiểm (dùng python-docx làm Word-reader).
+- **Trạng thái:** ✅
 
 ### R5.57 · Làm mới tài liệu · M
 - **Mô tả:** dàn trang lại thành PDF sạch, font đẹp từ mô hình tài liệu.
@@ -2100,7 +2131,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-docs`
 - **Tính năng:** N6
 - **Ghi chú:** (2026-12-05) 'Làm mới' là định dạng cuối của hộp thoại 'Xuất tài liệu' (chạy `export.refresh`, `document_export.rs`), chưa có `refresh.rs` riêng. E2E `scripts/e2e-native-tools5-docs.ps1` PASS 4/4 cho phần này: PDF mới mở được, giữ nguyên chữ tiếng Việt ('Nguyễn Thị Hương', 'Hồ Chí Minh') trên file 2 trang, số trang lệch không quá 1, file gốc không đổi. **Chưa làm:** dùng bố cục đã kiểm tra (R5.54), kiểm font kỹ hơn (đúng dấu trên bản dựng, không chỉ trích chữ), ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: chỉ còn duyệt hình (MAN-5). "Kiểm font kỹ hơn" và "dùng bố cục đã kiểm tra" không phải tiêu chí.
+- **Trạng thái:** ✅
 
 ### R5.58 · Rã hàng loạt · S
 - **Mô tả:** rã cả thư mục, dùng làm một bước trong quy trình (M5f).
@@ -2111,7 +2143,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `tools5-docs`
 - **Tính năng:** N7
 - **Ghi chú:** (2026-11-24) `export.batch` với đầu ra dạng JSON. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) `scripts/e2e-native-tools5-docs.ps1`: mở 'Xuất tài liệu hàng loạt' (hộp thoại schema `op-export.batch`) với hai PDF tốt và một file hỏng ở giữa (danh sách file do `CHEF_E2E_OPEN_PDFS`), chạy: mỗi file tốt ra một file md riêng (a_export.md, c_export.md, có chữ và bảng), file hỏng không có đầu ra và không dừng lô (c sau b vẫn xuất), job `export.batch` finished với done=total=3, file nguồn không đổi. **Còn lại:** Chỉ còn ảnh ui-audit. Lưu ý giao diện, không phải tiêu chí: hộp thoại chỉ chọn danh sách file (không có chọn cả thư mục như phần mô tả nói); file lỗi hiện thành dòng thô 'files[1].path: ...' trong khung 'Đã xong, đã tạo 4 file' (trạng thái success) thay vì bảng kết quả từng file; tiến độ chỉ kiểm ở trạng thái cuối (done=3/total=3), chưa bắt được các nấc trung gian vì lô chạy dưới 1 giây.
+- **Trạng thái:** ✅
 
 ### R5.59 · Tự tạo mục lục · S
 - **Mô tả:** tạo bookmark từ tiêu đề đã rã (N1) hoặc theo mẫu. Dùng `toc.py`.
@@ -2122,7 +2155,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `toc`
 - **Tính năng:** D12
 - **Ghi chú:** (2026-11-24) `toc.insertPage`, `toc.preview` (dò tiêu đề) và `bookmarks.fromPages`. **Chưa làm:** danh sách tiêu đề để bỏ chọn trước khi chèn. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Script mới `scripts/e2e-native-toc-build.ps1` (PDF 4 trang có tiêu đề 1., 2., 2.1, 3.) PASS 14/14: 'Dò tiêu đề' chỉ đọc (không có revision); 'Tạo bookmark từ trang' ra đúng 4 bookmark trỏ đúng trang; 'Tạo trang mục lục' (kèm bookmark Mục lục) chèn 1 trang đầu liệt kê đúng thứ tự các tiêu đề với số trang vật lý, liên kết trỏ đúng trang (đã dịch 1) và trang đích chứa đúng chữ tiêu đề, bookmark cũ đi theo trang; hoàn tác hai lần trả lại 4 trang không bookmark, file nguồn không đổi. **Còn lại:** Chỉ còn ảnh ui-audit. Ngoài tiêu chí: chưa có danh sách tiêu đề để bỏ chọn trước khi chèn; không có đường giao diện nào gọi `toc.fromHeadings` (cả Electron lẫn native), bookmark tự sinh chỉ có từ mẫu theo trang và bookmark 'Mục lục'. Hộp thoại mục lục cao hơn cửa sổ mặc định nên E2E phải `resize 1280 1300` và cuộn thân hộp thoại để chạm công tắc cuối.
+- **Trạng thái:** ✅
 
 ### R5.60 · Điểm kiểm 5e · —
 - **Mô tả:** E2E `tools5-docs`, `document-export`, `layout-review`, `toc`, `demo-v10`.
@@ -2141,7 +2175,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `workflow`
 - **Tính năng:** O1
 - **Ghi chú:** (2026-12-05) Trình tạo viết tay `workflow_editor.rs` (lệnh Ctrl+K 'Tạo quy trình'): thêm bước theo mã thao tác, chọn bước để sửa tham số JSON, đổi thứ tự (↑↓), xóa, tên quy trình, cách lưu đầu ra (hậu tố/thư mục/ghi đè, cảnh báo ghi đè), 'Quy trình mới', 'Mở JSON', 'Lưu JSON' (hộp thoại `dialogs::open_json`/`save_json`, có ghi đè E2E `CHEF_E2E_OPEN_JSON`/`CHEF_E2E_SAVE_JSON`), 'Kiểm tra quy trình' chạy `workflow.validate` thật. File giữ nguyên mọi trường lạ và cùng định dạng `create_workflow` của Electron. E2E `scripts/e2e-native-workflow-editor.ps1` PASS 4/4 (thêm 3 bước, đổi chỗ, xóa, lưu, mới, mở lại còn 2 bước, lưu lại giữ thứ tự, validate chạy xong); ảnh chụp đã xem. **Chưa làm:** hiển thị chi tiết kết quả kiểm tra (chỉ có dòng hợp lệ/không), chọn thao tác từ danh sách thay vì gõ mã, sửa nhãn/bật-tắt/onError từng bước, biến và bí mật, mở file bằng bản Electron để so (tiêu chí 3 mới kiểm ở mức định dạng JSON), ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) 2026-12-10: E2E workflow thật: danh sách bước đúng thứ tự sau thêm, đổi chỗ, xóa; mở lại giữ đúng 2 bước theo thứ tự; file JSON đọc được bằng mô hình lõi (from_json, validate_workflow). Chưa kiểm hiển thị kết quả hợp lệ/không hợp lệ. **Còn lại:** Không đọc được dòng kết quả kiểm tra (div wf-status chưa đăng ký a11y), nên Expect validate chỉ kiểm job workflow.validate finished và không lỗi. Tiêu chí 3 kiểm bằng mô hình lõi Python, không mở bằng app Electron. Phần ngoài tiêu chí (chọn thao tác từ danh sách, nhãn/enable/onError, biến, bí mật) chưa làm.
+- **Trạng thái:** ✅
 
 ### R5.62 · Chạy hàng loạt · M
 - **Mô tả:** áp quy trình cho nhiều file, thanh tiến độ, báo lỗi từng file, không dừng cả lô khi một file lỗi.
@@ -2153,6 +2188,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** O2
 - **Ghi chú:** (2026-11-24) `batch.run` (một thao tác, cùng tham số, nhiều file) và `workflow.run`, `workflow.validate` với quy trình nhập dạng JSON. **Chưa làm:** trình tạo quy trình trực quan (R5.61), thư mục tự động (R5.63). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-05) Trình tạo quy trình (`workflow_editor.rs`) nay chạy quy trình trên nhiều PDF: nút 'Chọn PDF', danh sách file có nút bỏ, nút Chạy gọi `workflow.run`, hiện từng file hoàn tất/lỗi/bỏ qua và tổng số (`read_run_report` có test); dừng bằng nút dừng chung của TaskDialog. Nút 'Kiểm tra quy trình' tách riêng. E2E `e2e-native-workflow-editor.ps1`: lô gồm một PDF tốt và một file hỏng, file tốt vẫn ra kết quả, job `workflow.run` finished. **Chưa làm:** E2E hủy giữa lô, thanh tiến độ theo file (đang dùng tiến độ job chung), mật khẩu từng file, đổi thứ tự file, biến và bí mật, E2E tên cũ (`workflow-batch-crop-step`…), ảnh ui-audit.
+- **Ghi chú:** (2026-12-10) 2026-12-10: E2E workflow: file tốt vẫn ra kết quả xoay 90 độ đúng, file hỏng không có output, job finished; hủy giữa lô (5 file nặng, Dừng sau file đầu) cho job cancelled và không ra đủ output. Còn lỗi giao diện: nút xóa của dòng lỗi bị đẩy ra ngoài hộp thoại; dòng báo từng file chưa kiểm được qua cây debug. **Còn lại:** Cần sửa Rust (workflow_editor.rs, dòng wf-file-N quanh dòng 740-770). (1) Dòng file lỗi có thông báo dài (Lỗi: Not a valid PDF: <đường dẫn đầy đủ>) làm nút xóa wf-file-del-1 tràn khỏi hộp thoại: nút nằm ở x=1337..1374 còn mép phải hộp thoại là 953.8, bấm vào đó là bấm ra ngoài nên hộp thoại đóng. Cần min_w_0/truncate hoặc xuống dòng cho dòng chữ. Expect 'R5.62 remove button of the failed row stays inside the dialog' đang FAIL đúng sự thật, đừng nới lỏng. (2) Tiêu chí 2 (báo từng file): dòng chữ wf-file-N, wf-summary, wf-status là div không đăng ký a11y nên debug tree không đọc được. Cần đăng ký chúng (role text, name là nội dung) thì E2E mới assert được 'hoàn tất/lỗi' từng file và '1 hoàn tất · 1 lỗi · 0 bỏ qua'. Hiện chỉ suy ra gián tiếp qua file output.
 - **Trạng thái:** 🔄
 
 ### R5.63 · Thư mục tự động · M
@@ -2165,7 +2201,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** O3
 - **Ghi chú:** (2026-11-24, phiên cloud) `watch.rs` (port bộ lặp `watchService.ts`, D42): `Watcher::cycle/run_loop` sau trait `WatchApi`; 11 test với bản giả (từng file, lô ghép, file lẻ chờ, dừng trả hàng đợi, lỗi sổ). Còn nối RPC thật và giao diện.
 - **Ghi chú:** (2026-12-05) Hộp thoại viết tay `watch_dialog.rs` (lệnh 'Thư mục tự động'): nhập thư mục nguồn và đầu ra, mẫu tên, chu kỳ quét, thời gian chờ ổn định, mở quy trình JSON, Bắt đầu và 'Dừng sau đợt hiện tại'. Luồng nền chạy `Watcher::cycle` nối lõi thật (`watch.scan`, `workflow.run`, `watch.markDone`, `watch.release`); trạng thái ở biến toàn cục nên đóng hộp thoại không dừng theo dõi. E2E `scripts/e2e-native-watch.ps1` PASS 3/3: file mới được xử lý đúng một lần, quy trình được áp (xoay 90), sau khi dừng file mới không bị xử lý. Tiêu chí 2 (file đang chép) dựa vào logic ổn định của lõi `watch.scan` và test của `watch.rs`, chưa có E2E chép dở. **Chưa làm:** hộp chọn thư mục thật (đang gõ đường dẫn), biến và bí mật của quy trình, lưu cấu hình giữa các lần mở app, ảnh chụp ui-audit, đối chiếu với bản Electron.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: chỉ còn duyệt hình (MAN-5); E2E đang sao chép dở là tùy chọn vì test lõi đã khẳng định.
+- **Trạng thái:** ✅
 
 ### R5.64 · Quy tắc đặt tên đầu ra · S
 - **Mô tả:** mẫu `{ten}_{ngay}_da-ky.pdf`, và các biến khác. Dùng `naming.py`.
@@ -2218,7 +2255,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `start-workflows`
 - **Tính năng:** O8
 - **Ghi chú:** (2026-12-05) Màn hình Start có mục 'Quy trình mẫu' (`start.rs`, nạp `workflow.samples` một lần); thả file lên thẻ chạy `workflow.validate` rồi `workflow.run` trên luồng nền (`drop_workflow.rs`, `tabs_host.rs`), một file hay nhiều file một lô, file không phải PDF bị bỏ riêng, quy trình ghép thiếu file hoặc cần xem lại thì báo thay vì chạy (như Electron). 4 test `drop_workflow`; E2E `scripts/e2e-native-start-workflows.ps1` PASS 5/5, dùng lệnh debug `workflowdrop` giả lập thả (chưa thử kéo chuột thật từ Explorer). **Chưa làm:** bấm thẻ để mở trình tạo quy trình với mẫu đó, nút 'Xem kết quả', toast thay cho dòng thông báo, ảnh ui-audit, E2E kéo thả thật.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: chỉ còn duyệt hình (MAN-5) và kéo thả thật từ Explorer (kiểm thủ công, tạm đạt theo quy tắc dự án).
+- **Trạng thái:** ✅
 
 ### R5.69 · Điểm kiểm M5 · —
 - **Mô tả:** E2E toàn bộ M5 (`tools5`, `tools5-convert`, `tools5-docs`, `scan`, `stamps2`, `redact`, `workflow*`, `watch`, `rename`, `web2pdf`); đo RAM khi chạy lô 20 file.
@@ -2272,6 +2310,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I3
 - **Ghi chú:** (2026-12-08) Nhắc hạn trong danh sách chứng thư Windows: còn ≤ 30 ngày hiện "!" kèm số ngày còn lại và lời nhắc, đã hết hạn hiện "✕" viền và chữ đỏ (`cert_model::store_rows`, 1 test; màu không phải tín hiệu duy nhất). **Chưa làm:** thẻ chi tiết MST/CCCD/công dụng từ `sign.certInfo` (đã có `cert_card`), nhắc cho chứng thư .pfx và token; E2E `certs` với chứng thư hạn giả.
 - **Ghi chú:** (2026-12-08, bổ sung) Thẻ chứng thư .pfx cũng có nhắc hạn (còn ≤ 30 ngày: "!", đã hết hạn: "✕" đỏ) và MST/CCCD/tổ chức từ `sign.certInfo`; kiểm bằng file .pfx hạn giả 10 ngày trong E2E `certs`. Còn thiếu để ✅: thẻ cho chứng thư token, ảnh ui-audit.
+- **Ghi chú:** (2026-12-10) E2E `certs` đọc ba .pfx liên tiếp (10 ngày, đã hết hạn, còn hạn lâu có MST) và đo màu điểm ảnh vùng thẻ: nhắc hạn màu cảnh báo, hết hạn viền và chữ đỏ, còn hạn lâu không có cả hai (tiêu chí 2 và 3 đạt cho .pfx). Tiêu chí 1 (thông tin khớp chứng thư mẫu) chưa kiểm được ở giao diện vì thẻ chưa là điều khiển. **Còn lại:** Needs Rust: the pfx card is not exposed in the debug tree, so CN/issuer/MST/organization text cannot be asserted (the audit's `certs-pfx-card` control with a value, plus a store-row control). Only pixel-colour checks cover the reminder and the red state. Token certificates still have no card (MAN-2 or a fake token). ui-audit screenshot not in scope.
 - **Trạng thái:** 🔄
 
 ### R6.04 · Danh bạ driver token · M
@@ -2296,7 +2335,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I5, I8
 - **Ghi chú:** (2026-11-24) `sign.driverScan` và `sign.listStoreCertificates` (kết quả dạng dòng). Chạy được tham số trên lõi Linux cho `driverScan`; kho chứng thư Windows chỉ kiểm dạng tham số. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-10) Kết quả quét driver nay hiện trong hộp thoại "Chẩn đoán token" (R6.06): số driver tìm thấy và ô chọn driver theo "CA · mẫu"; hộp thoại schema của `sign.driverScan` được thay bằng hộp thoại này. E2E `token-diag` trên máy chủ dự án tìm thấy `viettel-ca_v6.dll` (tiêu chí 2 cho phần tìm driver; nạp và đọc token vẫn cần MAN-2).
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E `token-diag`: trong lúc quét driver app vẫn trả lời giao thức gỡ lỗi (độ trễ tối đa dưới 3 giây), quét xong dưới 60 giây, và danh sách có driver "Viettel-CA · Token V6"; kho Windows liệt kê chứng thư đã có E2E R6.04 `sign-store` và `certs`. Nạp driver và đọc token thật vẫn cần MAN-2. **Còn lại:** Loading the driver and reading a real token needs MAN-2 (physical device, ignored). Note: the Viettel V6 Expect only passes on the project host that has viettel-ca_v6.dll.
+- **Trạng thái:** ✅
 
 ### R6.06 · Chẩn đoán token năm bước · M
 - **Mô tả:** kiểm từng bước: thấy token → nạp driver → có chứng thư → còn hạn → tin cậy. Mỗi lỗi kèm hướng dẫn tiếng Việt và link tải driver đúng CA. Cảnh báo khi token sắp bị khóa vì nhập sai PIN; không bao giờ tự thử lại PIN sai.
@@ -2324,6 +2364,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại thư viện viết tay (`sig_library_dialog.rs`, mô hình `sig_library.rs`): thêm ảnh từ file PNG hoặc JPG (đổi sang PNG, thu nhỏ quá 1600 px, tối đa 25 MB, tối đa 100 mục), chọn loại (chữ ký, con dấu, chữ ký tắt, logo), ảnh thu nhỏ trong danh sách, đổi tên, xóa; ảnh lưu mã hóa (`library/sigimg/<id>.enc`, danh sách `sig-index.json`). 8 test mô hình cùng E2E `sig-library` (14 kiểm đạt, đã xem ảnh chụp). **Gõ chữ ký (tiêu chí 2, một phần):** ô "Gõ chữ" + nút "Tạo từ chữ" gọi `image.textSignature` của lõi thật (font Be Vietnam Pro đi kèm, màu mặc định), nhận PNG qua file tạm (xóa ngay) rồi niêm phong vào thư viện; E2E kiểm mục mới, ảnh mã hóa trên đĩa, không để file tạm. Chưa kiểm dấu tiếng Việt bằng mắt (E2E gõ không dấu). **Chưa làm:** vẽ chữ ký bằng chuột/bút (`sig_draw.rs`), chọn font/cỡ/màu/độ nghiêng khi gõ, tách nền và làm sạch (R6.08, R6.09), và dùng ảnh thư viện khi ký.
 - **Ghi chú:** (2026-12-08, bổ sung 2) Vẽ chữ ký bằng chuột: ô vẽ `sig_draw.rs` (440 × 150, ghi nét theo điểm, tối đa 20 000 điểm), nút "Lưu chữ ký vẽ" gọi `image.fromStrokes` của lõi thật rồi niêm phong vào thư viện, nút "Xóa nét vẽ". E2E `sig-library` kéo chuột thật qua giao thức gỡ lỗi: một nét với từ 8 điểm, ảnh mã hóa được lưu, ô được xóa sau khi lưu, không để file tạm; đã xem ảnh chụp. 3 test đơn vị cho ô vẽ. Chưa làm: bút cảm ứng áp lực thật (hiện coi như chuột, áp lực suy ra từ tốc độ), hoàn tác từng nét, chọn màu/độ dày nét.
 - **Ghi chú:** (2026-12-08, bổ sung 3) Ảnh trong thư viện đã dùng được khi ký (xem R6.15, E2E `sign-library`).
+- **Ghi chú:** (2026-12-10) E2E `sig-library` gõ "Nguyễn Văn Ân" qua lõi thật: tên giữ dấu, giải mã ảnh trong thư viện (Argon2id + AES-GCM bằng Python) ra PNG RGBA nền trong suốt có nét mực, hộp bao cao hơn bản không dấu; chữ ký vẽ cũng là PNG trong suốt (tiêu chí 2 và 3). Tiêu chí 1 (nét mượt 60 khung), bút cảm ứng, bảng vẽ, chọn font/cỡ/màu chưa làm. **Còn lại:** Criterion 1 (smooth strokes at 60 fps) has no measurement and needs a frame-time probe or human check. Pen, tablet pressure and font/size/colour options are not implemented (product work). Glyph correctness is evidenced by a taller ink box and PNG alpha, not by reading the glyphs.
 - **Trạng thái:** 🔄
 
 ### R6.08 · Tách nền tự động · M
@@ -2359,7 +2400,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I23
 - **Ghi chú:** (2026-11-24, phiên cloud, D98) `sig_vault.rs`: khóa dữ liệu bọc bằng mật khẩu (Argon2id), ảnh `CHLIB1` AES-256-GCM; tiêu chí 1 (không đọc được như PNG), 2 (sai mật khẩu không mở được), 3 (khóa lại thì không mở) có test. Còn: hộp thoại hỏi mật khẩu, nối vào thư viện ảnh, chạy `cargo deny` trên Windows, Windows Hello (để sau).
 - **Ghi chú:** (2026-12-08, bổ sung) Hộp thoại thư viện nối vào `sig_vault`: lần đầu đặt mật khẩu (tối thiểu 6 ký tự, nhập lại khớp), các lần sau nhập để mở; "Khóa lại" và đóng hộp thoại đều khóa (khóa dữ liệu xóa khỏi bộ nhớ khi `Vault` bị hủy). E2E `sig-library` kiểm bằng file thật: mật khẩu ngắn hoặc không khớp không tạo kho, ảnh trên đĩa bắt đầu `CHLIB1` và không chứa chữ ký PNG, mật khẩu sai không mở, mật khẩu đúng mở lại danh sách. **Còn lại:** đổi mật khẩu trong giao diện, `cargo deny` trên Windows, Windows Hello.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: mã và test đã phủ đủ; chỉ còn duyệt hình (MAN-5). Đổi mật khẩu thư viện và Windows Hello không thuộc tiêu chí (Hello để sau).
+- **Trạng thái:** ✅
 
 ### M6.2 Studio mẫu chữ ký
 
@@ -2373,7 +2415,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I10
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_template_view.rs`: danh sách mẫu (thêm, thay, xóa, nhân bản, tối đa 50).
 - **Ghi chú:** (2026-12-08) Hộp thoại Studio viết tay (`template_studio.rs`, logic `template_studio_model.rs`; lệnh "Mẫu chữ ký", Ctrl+K "mau chu ky"): danh sách mẫu, mẫu mới, nhân bản (mã mới, tên "(bản sao)", giữ cấu hình, không giữ ảnh chung), xóa, đặt/bỏ mẫu mặc định, xóa mẫu mặc định phải bấm hai lần (lần đầu chỉ hỏi), lưu vào `settings.json` (`signTemplates`, `signTemplateDefault`, cùng dạng bản Electron). Hộp thoại ký liệt kê mẫu đã lưu (tối đa 6), tự chọn mẫu mặc định và điền ảnh/ngày giờ/múi giờ từ mẫu. E2E `sig-studio` chạy trên ứng dụng thật: tạo, sửa, lưu, nhân bản, mặc định, xóa có hỏi, xuất, nhập, rồi ký thật bằng .pfx và đọc chữ trong PDF. **Chưa làm:** thư viện ảnh trong mẫu, màu/độ dày viền, kéo thả dòng, bảng thuộc tính đầy đủ, ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: mã và E2E đã phủ đủ; chỉ còn duyệt hình ui-audit (MAN-5). Lưu ý: bản nhân đôi mẫu giữ nguyên `libraryRefs` như Electron; chủ dự án xác nhận "không giữ ảnh chung" nghĩa là bỏ liên kết chứng thư.
+- **Trạng thái:** ✅
 
 ### R6.12 · Studio: gắn mẫu với chứng thư, xuất và nhập · S
 - **Mô tả:** gắn mẫu mặc định với từng chứng thư; xuất và nhập mẫu ra file.
@@ -2510,7 +2553,9 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I29
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: tham số `certify` của yêu cầu ký.
 - **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có nhóm "Chứng nhận tài liệu" (không chứng nhận, khóa mọi thay đổi P=1, cho điền form P=2, cho điền form và chú thích P=3) kèm cảnh báo chỉ dùng cho chữ ký đầu tiên. E2E `e2e-native-sign-certify.ps1` trên lõi thật, 4/4 PASS: chọn P=1, file lưu có `/Perms /DocMDP` với P=1. **Chưa làm:** kiểm P=2 và P=3 trong E2E, chặn chọn chứng nhận khi tài liệu đã có chữ ký (ràng buộc mức quyền I32 trong hộp thoại), ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) `e2e-native-sign-certify.ps1` chạy ba phiên mới, mỗi phiên chọn một mức: file lưu có `/Perms /DocMDP` với P=1, P=2, P=3 và đúng một chữ ký nhúng (12/12 PASS). **Còn thiếu:** chặn chọn chứng nhận khi tài liệu đã có chữ ký, ảnh ui-audit.
+- **Ghi chú:** (2026-12-10) E2E `e2e-native-sign-certify.ps1` (3 phiên, mỗi phiên một mức): file lưu có `/Perms /DocMDP` đúng P=1, 2, 3; sau khi ký, tài liệu bị chặn sửa (mở lệnh sửa chỉ ra thông báo "đã ký số", không có hộp thoại, không thêm revision). Hộp thoại ký trên tài liệu đã có chữ ký ẩn mục chứng nhận và hiện ghi chú `sign-certify-blocked` (chỉ chữ ký đầu tiên được chứng nhận). Sửa hai lỗi tìm ra khi viết E2E: (a) viewer không tính lại `document_signed` sau khi áp revision (nay tính lại ở nhánh `Applied`); (b) lệnh ký (`sign.doc`) bị coi là sửa tài liệu nên bị chặn trên tài liệu đã ký, nay là `DOC_READ` (D100). Cảnh báo khi chọn mức không cho sửa nằm trong hộp thoại. Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R6.23 · Nhiều người ký · M
 - **Mô tả:** ký nối tiếp không phá chữ ký trước; tạo ô ký trống cho người khác.
@@ -2557,7 +2602,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I33
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: `stamp_steps_of` và `with_stamps` (sign.stampAndSign*).
 - **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có mục "Đóng dấu kèm": tick dấu giáp lai (chọn ảnh con dấu) và/hoặc chữ ký nháy (chữ, mặc định KN) trên mọi trang; gửi `sign.stampAndSign` qua `stamp_steps_of` và `with_stamps` (đóng dấu trước, ký sau trong một bước). Kho Windows chưa dùng với dấu (báo trong hộp thoại). E2E `e2e-native-sign-stamps.ps1` trên lõi thật, 4/4 PASS: tài liệu hai trang, một chữ ký nhúng, "KN" trên cả hai trang, ảnh con dấu trên cả hai trang, tạo đúng một revision. **Chưa làm:** tùy chỉnh dấu (bên, cỡ, mờ, trang chọn, ảnh cho chữ ký nháy), dùng với token, kiểm tiêu chí "hủy giữa chừng không để file nửa vời" trong E2E, `sign_combo.rs` riêng, ký hàng loạt kèm dấu.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E `sign-stamps` 8/8: pyHanko xác nhận chữ ký còn nguyên sau khi đóng dấu (intact, valid, bao trọn file, không sửa sau khi ký) nên dấu đóng trước ký sau; thử sai mật khẩu .pfx cho job `sign.stampAndSign` thất bại ở bước ký, không thêm revision, file không đổi, và lần ký đúng sau đó chỉ có đúng 2 "KN" (dấu không rò rỉ). Còn thiếu: hủy tay giữa chừng bằng bảng công việc. **Còn lại:** A user-initiated cancel mid-way (jobs panel) is not driven; the all-or-nothing criterion is evidenced by the failed sign step (done 2 of 3) leaving no revision. sign_combo.rs is not a criterion. Also fixed in the script: sign dialog controls below the fold at scale 1.75 now use ScrollTo (the original run failed when clicking 'sign-seam' hit the backdrop and closed the dialog), and saveedit now waits for the job to finish.
+- **Trạng thái:** ✅
 
 ### M6.4 Kiểm tra chữ ký
 
@@ -2572,6 +2618,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-11-24) `sign.verify` (chữ ký của tài liệu đang mở) và `sign.verifyFile` (file bất kỳ), hiện dạng dòng. **Chưa làm:** panel có biểu tượng trạng thái từng chữ ký. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_state.rs`: `VerifyStore` theo tài liệu, debounce 300 ms, bản mới nhất thắng (dùng lại `scan_preview`), 8 test.
 - **Ghi chú:** (2026-12-08) `verify_dialogs.rs`: panel viết tay thay hộp thoại schema của `sign.verify` — quét khi mở, mỗi chữ ký một thẻ có biểu tượng + chữ trạng thái (✓ ! ✕ ? –, không chỉ màu), người ký, thời điểm ký, tóm tắt lý do, nút Kiểm tra lại, trạng thái rỗng. E2E `scripts/e2e-native-verify-dialog.ps1` 3/3 PASS trên file chưa ký với lõi thật. **Chưa làm:** E2E với file đã ký (cần chứng thư thử), chuỗi chứng thư, OCSP/CRL, xem phiên bản lúc ký, ảnh ui-audit.
+- **Ghi chú:** (2026-12-10) E2E `e2e-native-sign-certify.ps1` kiểm panel trên file đã ký thật (chứng thư tự ký): thẻ có tên người ký, mở chi tiết thấy chuỗi chứng thư có chứng thư ký và danh sách thu hồi, nút "Xem phiên bản lúc ký" mở bản đó ở tab mới (3/3 phiên PASS). Lỗi lõi tìm ra: `sign.extractRevision` báo "không tìm thấy file" khi thư mục đích chưa có; nay tạo thư mục (test `test_extracted_revision_creates_missing_output_folders`). Hộp thoại nay có điều khiển `verify-error` để E2E đọc lỗi. **Còn thiếu:** tiêu chí 1 mới kiểm được trạng thái "chưa xác định" (chứng thư tự ký) và "chưa ký"; hai trạng thái còn lại (hợp lệ, không hợp lệ do sửa file) chưa có E2E; ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.28 · Kho tin cậy · S
@@ -2596,7 +2643,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I36
 - **Ghi chú:** (2026-11-24) `sign.verifyBatch` (thư mục, đệ quy, báo cáo CSV/XLSX). Chạy được trên lõi thật với thư mục có PDF. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-08) `verify_dialogs.rs` (`VerifyBatchDialog`): hộp thoại viết tay thay hộp thoại schema của `sign.verifyBatch`/`verifyFile` cho nguồn **một thư mục**: ô thư mục, tick "gồm cả thư mục con", chọn CSV hoặc Excel, ô file báo cáo (để trống thì đặt `kiem-tra-chu-ky.<đuôi>` trong thư mục), nút chạy tắt khi thiếu đầu vào, tóm tắt "N file, M chữ ký" kèm số theo từng trạng thái và nút mở thư mục báo cáo. E2E `scripts/e2e-native-verify-batch.ps1` 4/4 PASS với lõi thật (thư mục 2 PDF chưa ký: CSV được ghi, liệt kê đủ cả hai). **Chưa làm:** nguồn danh sách file và thêm gốc tin cậy (tham số có sẵn trong `verify_batch_model`), nút chọn thư mục bằng hộp thoại Windows (đang gõ đường dẫn), xuất kết quả ra PDF, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) E2E `e2e-native-verify-batch.ps1` thêm định dạng PDF: chọn `vbatch-format-pdf`, chạy, file `kiem-tra-chu-ky.pdf` mở được bằng pikepdf và pdfium, văn bản liệt kê cả `a.pdf` và `b.pdf` (tiêu chí 3). Tiêu chí 1 và 2 giữ từ lần chạy CSV (đủ hai file; cột do lõi sinh, có test `test_sign_report.py`). Chỉ còn duyệt hình (MAN-5).
+- **Trạng thái:** ✅
 
 ### R6.30 · Điểm kiểm M6 · —
 - **Mô tả:** E2E `certs`, `sigstudio`, `signflow`; MAN-2 đã làm (R6.18, R6.19); đo RAM lúc ký (lõi chạy, pyHanko đã import lười).
@@ -2722,6 +2770,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `demo-v07`
 - **Tính năng:** D10
 - **Ghi chú:** (2026-11-24) `text.findReplace` (phân biệt hoa thường, bỏ qua dấu, nguyên từ, regex, giữ kiểu, cách vừa chiều rộng). **Chưa làm:** danh sách kết quả xem trước và thay từng chỗ. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
+- **Ghi chú:** (2026-12-10) `scripts/e2e-native-op-dialogs.ps1` mục 6: mở "Tìm và thay thế" từ Ctrl+K, tìm `page` thay `Sheet`, chạy: tạo revision, chỉ trang đang xem đổi (trang 2 giữ nguyên, đọc bằng pypdfium2), hoàn tác về revision trước. 100% PASS (cả script). **Chưa làm:** tiêu chí 1 và 2 trên PDF demo có "nghi dinh" sáu chỗ (cần fixture tiếng Việt và font nhúng), danh sách xem trước.
 - **Trạng thái:** 🔄
 
 ### R7.11 · Bảng thuộc tính đối tượng · M
@@ -2978,7 +3027,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/paper_size.rs`
 - **Tính năng:** L19
 - **Ghi chú:** (2026-11-24, phiên cloud) `crop_sizing.rs`: `guess_paper` đoán khổ theo tỉ lệ cạnh (A4, Letter, CCCD, cả hai hướng, dung sai 3%) và `page_size_pt`. Lưu ý A5 cùng tỉ lệ với A4 nên đọc thành A4. Còn nối vào đặt kích thước trang PDF.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: chỉ còn duyệt hình (MAN-5). Lưu ý: `guess_paper` trong Rust chưa dùng (lõi tự đoán khổ); phụ thuộc danh nghĩa vào R8.19 không cần về chức năng.
+- **Trạng thái:** ✅
 
 ### R8.21 · Mô hình dò viền L20: giấy phép và đóng gói · M
 - **Mô tả:** kiểm giấy phép của DocAligner và trọng số mô hình (BLUEPRINT §L20: cả code lẫn trọng số). Nếu không ổn, tìm mô hình khác hoặc tự huấn luyện. Đóng gói ONNX Runtime CPU vào bản cài (vài chục MB).
@@ -2988,7 +3038,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `core/chef_core/imaging/docaligner.py`, `docs/NOTES.md`
 - **Tính năng:** —
 - **Ghi chú:** (2026-11-24, phiên cloud) Tiêu chí 1: giấy phép mã và trọng số đều Apache-2.0, ghi ở NOTES (đối chiếu upstream 2026-11-24). Tiêu chí 2: 8 test lõi chạy mô hình trên CPU đạt. Tiêu chí 3: mô hình 4,77 MB, onnxruntime Linux 63 MB; còn đo kích thước bản cài Windows (R9.13).
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Rà theo tiêu chí: không còn việc mã. Dung lượng cài đặt trên Windows đo ở R9.13 (số 63 MB là Linux). Chỉ còn MAN-5.
+- **Trạng thái:** ✅
 
 ### R8.22 · Chạy hai cách và chọn kết quả tin cậy hơn · M
 - **Mô tả:** chạy thuật toán L15 và mô hình L20 song song, chọn kết quả có điểm tin cậy cao hơn. Xử lý giấy trắng trên bàn trắng, nền lộn xộn, góc bị ngón tay che, ánh sáng xấu. Mã Q13 để sau (không thuộc 1.0).

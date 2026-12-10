@@ -2184,6 +2184,15 @@
       "duplicate": "Đã có preset hoặc mẫu có tên này."
     },
     "fitLabel": "Nén sao cho file ≤ (MB)",
+    "fx": {
+      "title": "Hiệu ứng scan (bật riêng từng cái; không bật cái nào thì dùng mẫu đã chọn)",
+      "tilt": "Nghiêng nhẹ",
+      "noise": "Hạt nhiễu",
+      "tint": "Ám màu giấy",
+      "shadow": "Bóng mép",
+      "blur": "Mờ nhẹ",
+      "contrast": "Lệch tương phản"
+    },
     "fitHint": "Tự tìm độ phân giải và chất lượng phù hợp, dựa trên vài trang mẫu.",
     "fitRun": "Tìm thiết lập",
     "fit": {
@@ -2308,7 +2317,8 @@
       "noChanges": "Khóa mọi thay đổi (P=1)",
       "formFill": "Cho phép điền form (P=2)",
       "annotate": "Cho phép điền form và chú thích (P=3)",
-      "warning": "Chứng nhận giới hạn các thay đổi sau này. Chỉ dùng cho chữ ký đầu tiên của tài liệu."
+      "warning": "Chứng nhận giới hạn các thay đổi sau này. Chỉ dùng cho chữ ký đầu tiên của tài liệu.",
+      "alreadySigned": "Tài liệu đã có chữ ký nên không thể chứng nhận: chỉ chữ ký đầu tiên mới được chứng nhận."
     },
     "place": {
       "sectionTitle": "Vị trí chữ ký",

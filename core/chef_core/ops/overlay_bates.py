@@ -5,6 +5,9 @@ list: file 1 holds numbers 1..n1, file 2 holds n1+1..n1+n2, and so on. A file th
 not use any numbers, so the sequence has no gaps from failures. The result lists, per file, the
 first and last number and their labels (prefix, zero-padded number, suffix).
 
+A page that already carries a Bates number (an earlier run on the same file) is left alone and
+does not use a number, so running the op again never numbers a page twice.
+
 Standalone: the op opens every input itself (passwords are per file and never echoed). A signed
 input is refused with BLOCKED_BY_SIGNATURE, because re-saving it would break its signatures.
 Outputs follow the same naming rules as batch signing (``pdf/outnames.py``).
@@ -25,12 +28,14 @@ from chef_core.ops.overlay import HexColor, hex_color
 from chef_core.ops.overlay_header import NUMBER_ALIGN, Margins, NumberPosition, number_placement
 from chef_core.overlay.engine import OverlayWriter, TextStyle
 from chef_core.overlay.pagecontent import page_frame
+from chef_core.overlay.registry import list_overlays
 from chef_core.pdf.io import atomic_copy, atomic_save, open_pdf
 from chef_core.pdf.outnames import OutputRule, resolve_output_path
 from chef_core.session.info import has_signatures
 from chef_core.signing.batch import ENCRYPTED_NOTE
 
 MAX_FILES = 1000
+BATES_LABEL = "Bates"
 FILE_PASSWORD_DOC = "Password of this PDF, when it is encrypted. Never stored or echoed back."
 
 
@@ -171,7 +176,7 @@ def _number_file(
                 ErrorKind.INVALID_PDF, "The document has no pages", {"path": str(source)}
             )
         writer = OverlayWriter(
-            pdf, kind="number", group=uuid.uuid4().hex, label="Bates", warn=warnings.append
+            pdf, kind="number", group=uuid.uuid4().hex, label=BATES_LABEL, warn=warnings.append
         )
         style = TextStyle(
             font_family=p.font_name,
@@ -180,10 +185,19 @@ def _number_file(
             color=hex_color(p.color),
             align=NUMBER_ALIGN.get(p.position, "center"),
         )
+        done = {
+            page for info in list_overlays(pdf) if info.label == BATES_LABEL for page in info.pages
+        }
+        numbered = 0
         for i in range(count):
-            piece = writer.text(_label(p, first + i), style)
+            if i in done:
+                continue
+            piece = writer.text(_label(p, first + numbered), style)
             frame = page_frame(pdf.pages[i])
             writer.place(i, piece, number_placement(p.position, frame, p.margins, i, p.opacity))
+            numbered += 1
+        if done:
+            warnings.append(f"{len(done)} page(s) already carry a Bates number and were skipped")
         writer.commit()
         if pdf.is_encrypted:
             warnings.append(ENCRYPTED_NOTE)
@@ -196,16 +210,17 @@ def _number_file(
         raise to_chef_error(exc) from exc
     finally:
         work_file.unlink(missing_ok=True)
-    last = first + count - 1
+    last = first + numbered - 1
     item: dict[str, Any] = {
         "path": entry.path,
         "status": "done",
         "outputPath": str(target),
         "pages": count,
-        "firstNumber": first,
-        "lastNumber": last,
-        "firstLabel": _label(p, first),
-        "lastLabel": _label(p, last),
+        "firstNumber": first if numbered else None,
+        "lastNumber": last if numbered else None,
+        "firstLabel": _label(p, first) if numbered else None,
+        "lastLabel": _label(p, last) if numbered else None,
+        "skippedPages": count - numbered,
         "errorKind": None,
         "message": None,
         "warnings": warnings,

@@ -544,13 +544,14 @@ pub static CUSTOM: &[CustomSpec] = &[
         true,
         crate::template_studio::open,
     ),
+    // Ký thêm chữ ký là cập nhật gia tăng nên vẫn được phép trên tài liệu đã ký (chỉ ẩn phần chứng nhận).
     spec(
         C::SignDoc,
         "sign.doc",
         "sign.doc.title",
         "tools",
         &["ky so", "sign"],
-        DOC_EDIT,
+        DOC_READ,
         &[],
         true,
         crate::sign_dialogs::open,

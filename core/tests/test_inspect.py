@@ -164,6 +164,18 @@ def test_metadata_removal_clears_info_and_xmp(harness: Harness, tmp_path: Path) 
         assert "/Metadata" not in pdf.Root
 
 
+def test_attachment_in_name_tree_and_af_counts_once(harness: Harness, tmp_path: Path) -> None:
+    path = with_embedded(tmp_path / "emb_af.pdf")
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        spec = next(iter(pdf.attachments.values())).obj
+        pdf.Root.AF = pikepdf.Array([spec])
+        pdf.save(path)
+    with pikepdf.open(path) as pdf:
+        expected = len(pdf.attachments)
+    found = _findings(harness, _open(harness, path))
+    assert len(found["embeddedFiles"]["items"]) == expected
+
+
 def test_embedded_and_form_values_are_really_removed(harness: Harness, tmp_path: Path) -> None:
     sid = _open(harness, with_embedded(tmp_path / "emb.pdf"))
     harness.op("inspect.removeHidden", {"categories": ["embeddedFiles"]}, sid)

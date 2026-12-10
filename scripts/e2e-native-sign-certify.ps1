@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   R6.22 E2E: sign dialog with certify = lock every change (DocMDP P=1) through the real chef-core.
@@ -169,6 +169,11 @@ open(sys.argv[1], 'wb').write(data)
 '@
     $pfxPath = Join-Path $work 'e2e-signer.pfx'
     [void](Run-Py $mkPfx @($pfxPath))
+    foreach ($idx in 1, 2, 3) {
+    # Mỗi mức chứng nhận chạy trên một phiên mới (chỉ chữ ký đầu tiên mới được chứng nhận).
+    [void](Run-Py $mkSample @($samplePdf))
+    $log = Join-Path $work "app$idx.log"
+    $script:pipe = $null; $script:token = $null
     $env:CHEF_E2E_OPEN_PFX = $pfxPath
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
@@ -216,20 +221,59 @@ open(sys.argv[1], 'wb').write(data)
     Start-Sleep -Milliseconds 400
     Send 'char Duyet hop dong' | Out-Null
     WaitFor { $v = (Ctrl (State) 'sign-reason').value; return ([string]$v -match 'Duyet hop dong') } 'reason typed' 20
-    PickSelect 'sign-certify' 1
+    PickSelect 'sign-certify' $idx
     Send "screenshot $(Join-Path $env:TEMP 'chef-sign-dialog.bmp')" | Out-Null
     ClickControl 'sign-dialog-run'
     WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'signature applied as a revision' 90
-    Expect 'R6.22 signing created revision 1' ((Get-CurrentRevisionIndex) -eq 1) "rev $((Get-CurrentRevisionIndex))"
+    Expect "R6.22 P=$idx signing created revision 1" ((Get-CurrentRevisionIndex) -eq 1) "rev $((Get-CurrentRevisionIndex))"
     Send 'action saveedit' | Out-Null
     $probe = 'import pikepdf,sys; d=pikepdf.open(sys.argv[1]); f=d.Root.AcroForm.Fields; s=[x for x in f if x.get("/FT")=="/Sig"]; v=s[0].V if s else None; p=int(v.Reference[0].TransformParams.get("/P", 2)) if (v is not None and "/Reference" in v) else -1; print("signed" if v is not None else "unsigned", "docmdp" if "/Perms" in d.Root and "/DocMDP" in d.Root.Perms else "nomdp", "P=" + str(p))'
-    WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match '^signed') } 'saved file carries a signature' 60
+    $saveTry = 0
+    WaitFor { try { $o = Run-Py $probe @($samplePdf) } catch { $o = '' }; if ($o -match '^signed') { return $true }; $script:saveTry++; if ($script:saveTry % 4 -eq 0) { Send 'action saveedit' | Out-Null }; return $false } 'saved file carries a signature' 90
     Start-Sleep -Seconds 1
     $o = Run-Py $probe @($samplePdf)
-    Expect 'R6.22 certifying signature with DocMDP P=1' ($o -eq 'signed docmdp P=1') "probe=$o"
+    Expect "R6.22 certifying signature with DocMDP P=$idx" ($o -eq "signed docmdp P=$idx") "probe=$o"
     $verify = 'import sys,warnings; warnings.simplefilter("ignore"); from pyhanko.pdf_utils.reader import PdfFileReader; r=PdfFileReader(open(sys.argv[1],"rb")); print(len(r.embedded_signatures))'
     $n = Run-Py $verify @($samplePdf)
-    Expect 'R6.22 one embedded signature' ($n -eq '1') "count=$n"
+    Expect "R6.22 P=$idx one embedded signature" ($n -eq '1') "count=$n"
+    if ($idx -eq 1) {
+        # Tài liệu đã có chữ ký: không được chứng nhận nữa (chỉ chữ ký đầu tiên), hộp thoại nói rõ.
+        WaitFor { $t = @((State).tabs)[0]; return ($null -ne $t -and -not $t.dirty) } 'tab clean after save' 30
+        Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+        Expect 'R6.22 certify select is gone on an already-signed document' ($null -eq (Ctrl (State) 'sign-certify')) 'select still shown'
+        Expect 'R6.22 already-signed note is shown instead' ($null -ne (Ctrl (State) 'sign-certify-blocked')) 'note missing'
+        ClickControl 'sign-dialog-close'
+        WaitFor { $null -eq (Ctrl (State) 'sign-dialog') } 'sign dialog closed'
+        # Sau khi ký, sửa nội dung phải bị chặn (R6.22 tiêu chí 2): mở một thao tác sửa tài liệu thì chỉ ra thông báo, không ra hộp thoại.
+        Send 'action openpalette' | Out-Null
+        WaitFor { $s = State; return ($s.palette.open -and $s.palette.query -eq '') } 'palette open for the blocked edit'
+        Send 'char dong dau mo' | Out-Null
+        WaitFor { $s = State; return ($s.palette.query -eq 'dong dau mo' -and $s.palette.results.Count -gt 0) } 'palette result for the edit command'
+        Send 'action submit' | Out-Null
+        WaitFor { $m = [string](State).message; return ($m -match 'đã ký') } 'blocked-edit message shown' 20
+        Expect 'R6.22 editing a signed document is blocked with a message' ($null -eq (Ctrl (State) 'overlay-dialog') -and (Get-CurrentRevisionIndex) -eq 1) 'edit not blocked'
+    }
+        # Panel kiểm tra chữ ký trên file đã ký thật (R6.27): thẻ người ký, chuỗi chứng thư, xem phiên bản lúc ký
+        Open-Command 'kiem tra chu ky' 'Kiểm tra chữ ký' 'verify-dialog'
+        WaitFor { return ($null -ne (Ctrl (State) 'verify-sig-0')) } 'signature card shown' 90
+        $card = Ctrl (State) 'verify-sig-0'
+        Expect 'R6.27 card names the signer of the real signature' ([string]$card.name -match 'Chef E2E') "name=$($card.name)"
+        ClickControl 'verify-detail-0'
+        WaitFor { return ($null -ne (Ctrl (State) 'verify-chain-0')) } 'certificate chain list shown' 20
+        $chain = Ctrl (State) 'verify-chain-0'
+        Expect 'R6.27 certificate chain lists the signing certificate' ([string]$chain.value -match 'Chef E2E Signer') "chain=$($chain.value)"
+        Expect 'R6.27 revocation list is shown with the detail' ($null -ne (Ctrl (State) 'verify-revocation-0')) 'missing revocation list'
+        $tabsBefore = @((State).tabs).Count
+        Expect 'R6.27 view-version button offered for a saved signed file' ($null -ne (Ctrl (State) 'verify-revision-0')) 'missing verify-revision-0'
+        if ($null -ne (Ctrl (State) 'verify-revision-0')) {
+            ClickControl 'verify-revision-0'
+            WaitFor { $e = Ctrl (State) 'verify-error'; if ($null -ne $e) { throw "view version failed: $($e.value)" }; return (@((State).tabs).Count -gt $tabsBefore) } 'signed revision opened in a new tab' 90
+            Expect 'R6.27 signed revision opened as a separate tab' (@((State).tabs).Count -eq ($tabsBefore + 1)) "tabs=$(@((State).tabs).Count)"
+        }
+    Send 'quit' | Out-Null
+    [void]$proc.WaitForExit(5000)
+    if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 catch {

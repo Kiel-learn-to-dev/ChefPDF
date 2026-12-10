@@ -132,6 +132,62 @@ pub struct SigItem {
     pub timestamp_time: Option<String>,
     pub timestamp_ok: Option<bool>,
     pub level: Option<String>,
+    /// Chuỗi chứng thư từ chứng thư người ký lên gốc (R6.27 tiêu chí 2).
+    pub chain: Vec<ChainRow>,
+    /// Kết quả kiểm tra thu hồi (OCSP/CRL) từng chứng thư.
+    pub revocation: Vec<RevocationRow>,
+    /// Chỉ số revision lúc ký; có thì xem được bản tài liệu như lúc ký (tiêu chí 3).
+    pub revision_index: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChainRow {
+    pub subject: String,
+    pub issuer: String,
+    pub not_after: Option<String>,
+    pub trusted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevocationRow {
+    pub cert: String,
+    pub source: String,
+    pub status: String,
+}
+
+fn rows_of<T>(v: &Value, key: &str, f: impl Fn(&Value) -> Option<T>) -> Vec<T> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(f).collect())
+        .unwrap_or_default()
+}
+
+/// Một dòng cho mỗi chứng thư trong chuỗi: "1. Tên chung · hết hạn 2027-01-01 · tin cậy".
+pub fn chain_lines(item: &SigItem, trusted: &str, untrusted: &str, expires: &str) -> Vec<String> {
+    item.chain
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut line = format!("{}. {}", i + 1, common_name_of(&row.subject));
+            if let Some(end) = &row.not_after {
+                line.push_str(&format!(" · {expires} {}", end.get(..10).unwrap_or(end)));
+            }
+            line.push_str(" · ");
+            line.push_str(if row.trusted { trusted } else { untrusted });
+            line
+        })
+        .collect()
+}
+
+/// Nhãn trạng thái thu hồi của lõi ("good", "revoked", "unknown", "skipped"); mã lạ giữ nguyên.
+pub fn revocation_key(status: &str) -> Option<&'static str> {
+    match status {
+        "good" => Some("sig.panel.revStatus.good"),
+        "revoked" => Some("sig.panel.revStatus.revoked"),
+        "unknown" => Some("sig.panel.revStatus.unknown"),
+        "skipped" => Some("sig.panel.revStatus.skipped"),
+        _ => None,
+    }
 }
 
 /// Đọc danh sách kết quả kiểm tra của lõi; dòng thiếu `fieldName`/`status` bị bỏ.
@@ -162,6 +218,22 @@ pub fn parse_items(data: &Value) -> Vec<SigItem> {
                         timestamp_time: s(v, "timestampTime"),
                         timestamp_ok: v.get("timestampOk").and_then(Value::as_bool),
                         level: s(v, "level"),
+                        chain: rows_of(v, "chain", |c| {
+                            Some(ChainRow {
+                                subject: s(c, "subject")?,
+                                issuer: s(c, "issuer").unwrap_or_default(),
+                                not_after: s(c, "notAfter"),
+                                trusted: c.get("trusted").and_then(Value::as_bool).unwrap_or(false),
+                            })
+                        }),
+                        revocation: rows_of(v, "revocation", |r| {
+                            Some(RevocationRow {
+                                cert: s(r, "cert")?,
+                                source: s(r, "source").unwrap_or_default(),
+                                status: s(r, "status").unwrap_or_default(),
+                            })
+                        }),
+                        revision_index: v.get("revisionIndex").and_then(Value::as_i64),
                     })
                 })
                 .collect()
@@ -415,7 +487,37 @@ mod tests {
             timestamp_time: None,
             timestamp_ok: None,
             level: None,
+            chain: Vec::new(),
+            revocation: Vec::new(),
+            revision_index: None,
         }
+    }
+
+    #[test]
+    fn chain_revocation_and_revision_are_read_from_the_core() {
+        let data = json!({"signatures": [{
+            "fieldName": "Sig1", "status": "valid-with-warnings", "revisionIndex": 2,
+            "chain": [
+                {"subject": "CN=Nguyễn Văn A,O=Cty", "issuer": "CN=CA", "notAfter": "2027-03-04T00:00:00+00:00", "trusted": false},
+                {"subject": "CN=CA", "issuer": "CN=CA", "notAfter": "2030-01-01T00:00:00+00:00", "trusted": true}
+            ],
+            "revocation": [{"cert": "CN=Nguyễn Văn A", "source": "ocsp", "status": "good"}]
+        }]});
+        let items = parse_items(&data);
+        assert_eq!(items[0].revision_index, Some(2));
+        assert_eq!(items[0].revocation[0].status, "good");
+        assert_eq!(
+            chain_lines(&items[0], "tin cậy", "chưa tin cậy", "hết hạn"),
+            [
+                "1. Nguyễn Văn A · hết hạn 2027-03-04 · chưa tin cậy",
+                "2. CA · hết hạn 2030-01-01 · tin cậy"
+            ]
+        );
+        assert_eq!(revocation_key("good"), Some("sig.panel.revStatus.good"));
+        assert_eq!(revocation_key("zzz"), None);
+        // Thiếu hết thì rỗng, không lỗi.
+        let bare = parse_items(&json!({"signatures": [{"fieldName": "S", "status": "valid"}]}));
+        assert!(bare[0].chain.is_empty() && bare[0].revision_index.is_none());
     }
 
     #[test]

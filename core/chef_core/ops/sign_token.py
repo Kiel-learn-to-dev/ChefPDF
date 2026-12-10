@@ -29,6 +29,7 @@ from chef_core.signing.diag import run_diagnostics
 from chef_core.signing.drivers import (
     current_environment,
     scan_drivers,
+    user_database_problem,
     validate_module_path,
 )
 from chef_core.signing.pades import preflight_pades, sign_pades
@@ -99,7 +100,9 @@ def driver_scan(ctx: OpContext, p: DriverScanParams) -> OpOutput:
                 probed[hit.path] = _probe(backend, hit.path)
             row["probe"] = probed[hit.path]
         rows.append(row)
-    return OpOutput(data={"os": env.os_name, "drivers": rows})
+    return OpOutput(
+        data={"os": env.os_name, "drivers": rows, "userFileProblem": user_database_problem()}
+    )
 
 
 # -- sign.listTokens -------------------------------------------------------------------------

@@ -179,9 +179,27 @@ pdf.save(sys.argv[1])
         } $What 90
     }
 
+    $scanClock = [System.Diagnostics.Stopwatch]::StartNew()
     Open-Command 'chan doan token' 'Chẩn đoán token' 'diag-dialog'
     Expect 'R6.06 hand-written diagnosis replaces schema dialog' ($null -eq (Ctrl (State) 'op-sign.diagnoseToken')) 'schema dialog still present'
+    # R6.05 tiêu chí 1: trong lúc quét driver (chạy cùng chẩn đoán lần đầu) app vẫn trả lời giao thức gỡ lỗi
+    $maxLatency = 0.0
+    $polls = 0
+    $scanDeadline = [DateTime]::UtcNow.AddSeconds(90)
+    do {
+        $lat = [System.Diagnostics.Stopwatch]::StartNew()
+        $s = State
+        $lat.Stop()
+        $polls++
+        if ($lat.Elapsed.TotalSeconds -gt $maxLatency) { $maxLatency = $lat.Elapsed.TotalSeconds }
+        $run = Ctrl $s 'diag-dialog-run'
+        $done = ($null -ne $run -and (-not $run.disabled) -and $null -ne (Ctrl $s 'diag-overall'))
+        if (-not $done) { Start-Sleep -Milliseconds 100 }
+    } until ($done -or [DateTime]::UtcNow -gt $scanDeadline)
+    $scanClock.Stop()
     Wait-Diagnosis 'first diagnosis finished'
+    Expect 'R6.05 the app keeps answering while the driver scan runs' ($maxLatency -lt 3.0 -and $polls -ge 1) "max State latency $([math]::Round($maxLatency, 2)) s over $polls polls"
+    Expect 'R6.05 the driver scan finishes within 60 s' ($scanClock.Elapsed.TotalSeconds -lt 60) "scan + diagnosis took $([math]::Round($scanClock.Elapsed.TotalSeconds, 1)) s"
     $s = State
     $ids = StepIds $s
     Expect 'R6.06 eight steps in ladder order' (($ids -join ',') -eq ($ladder -join ',')) "steps: $($ids -join ',')"
@@ -200,6 +218,12 @@ pdf.save(sys.argv[1])
     # Chọn driver cụ thể (khi máy có driver): đường tham số modulePath đến lõi thật
     $opt = $null
     ClickControl 'diag-driver'
+    Start-Sleep -Milliseconds 400
+    # R6.05 tiêu chí 2: máy chủ dự án có driver Viettel V6 (viettel-ca_v6.dll); ô chọn liệt kê theo "CA · mẫu"
+    $driverOpts = @((State).controls.controls | Where-Object { $_.id -like 'diag-driver-opt-*' -and $_.id -ne 'diag-driver-opt-0' })
+    $optNames = @($driverOpts | ForEach-Object { [string]$_.name })
+    Write-Output "INFO driver options: $($optNames -join ' ; ')"
+    Expect 'R6.05 scan finds a Viettel V6 driver' (@($optNames | Where-Object { $_ -match 'Viettel.*V6' }).Count -gt 0) "driver options: $($optNames -join ' ; ')"
     try {
         WaitFor { $null -ne (Ctrl (State) 'diag-driver-opt-1') } 'driver option 1' 5
         $opt = Ctrl (State) 'diag-driver-opt-1'

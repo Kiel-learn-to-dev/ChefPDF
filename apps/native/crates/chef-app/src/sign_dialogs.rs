@@ -909,7 +909,11 @@ impl SignDocDialog {
             reason: self.reason.read(cx).text().to_string(),
             location: self.location.read(cx).text().to_string(),
             contact: String::new(),
-            certify: CERTIFY.get(self.certify).map_or(CertifyMode::None, |c| c.0),
+            certify: if self.ctx.signed {
+                CertifyMode::None
+            } else {
+                CERTIFY.get(self.certify).map_or(CertifyMode::None, |c| c.0)
+            },
             template: if self.placement == 0 {
                 None
             } else {
@@ -1920,20 +1924,42 @@ impl Render for SignDocDialog {
                     }),
                 dark,
             ))
-            .child(select_field(
-                t("sign.certify.title"),
-                Select::new("sign-certify", t("sign.certify.title"), certify_options)
-                    .selected(self.certify)
-                    .dark(dark)
-                    .on_change(move |i, _, cx| {
-                        certify_entity.update(cx, |me, cx| {
-                            me.certify = i;
-                            cx.notify();
-                        });
-                    }),
-                dark,
-            ))
-            .when(self.certify != 0, |d| {
+            .when(!self.ctx.signed, |d| {
+                d.child(select_field(
+                    t("sign.certify.title"),
+                    Select::new("sign-certify", t("sign.certify.title"), certify_options)
+                        .selected(self.certify)
+                        .dark(dark)
+                        .on_change(move |i, _, cx| {
+                            certify_entity.update(cx, |me, cx| {
+                                me.certify = i;
+                                cx.notify();
+                            });
+                        }),
+                    dark,
+                ))
+            })
+            .when(self.ctx.signed, |d| {
+                chef_ui::a11y::register(chef_ui::a11y::Registered {
+                    id: "sign-certify-blocked".into(),
+                    role: "status",
+                    name: t("sign.certify.alreadySigned"),
+                    disabled: false,
+                    focused: false,
+                    hovered: false,
+                    checked: None,
+                    value: None,
+                    bounds: None,
+                });
+                d.child(
+                    div()
+                        .id("sign-certify-blocked")
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(t("sign.certify.alreadySigned")),
+                )
+            })
+            .when(self.certify != 0 && !self.ctx.signed, |d| {
                 d.child(
                     div()
                         .text_size(px(small))
@@ -2100,7 +2126,9 @@ impl Render for SignDocDialog {
             }
         }
         order.push(select::trigger_focus("sign-level", window, cx));
-        order.push(select::trigger_focus("sign-certify", window, cx));
+        if !self.ctx.signed {
+            order.push(select::trigger_focus("sign-certify", window, cx));
+        }
         order.push(self.seam_focus.clone());
         if self.seam_on {
             order.push(self.seam_pick_focus.clone());
@@ -2556,6 +2584,7 @@ mod tests {
             "sign.certify.formFill",
             "sign.certify.annotate",
             "sign.certify.warning",
+            "sign.certify.alreadySigned",
             "sign.signer.readCert",
             "tpl.usingCert",
         ];

@@ -2,7 +2,8 @@
 
 Each file is checked with the same verifier as sign.verifyFile (signing/verify.py). A file that
 cannot be read gets an "error" row; a file with no signature gets an "unsigned" row. The report is
-CSV (UTF-8 with a byte order mark, so Excel reads Vietnamese correctly) or XLSX (openpyxl).
+CSV (UTF-8 with a byte order mark, so Excel reads Vietnamese correctly), XLSX (openpyxl) or a
+printable PDF table (reportlab, Be Vietnam Pro).
 Cancelling stops between files and writes nothing.
 """
 
@@ -16,12 +17,18 @@ from typing import Any, Literal
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from pydantic import Field, model_validator
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
 
 from chef_core.errors import ChefError, ErrorKind, invalid_params
 from chef_core.models import WireModel
 from chef_core.ops.base import OpContext, OpOutput, operation
 from chef_core.ops.sign_verify import VerifyParams
 from chef_core.pdf.io import atomic_write
+from chef_core.signing.fonts import font_path
 from chef_core.signing.trust import default_trust_store, load_trust_paths
 from chef_core.signing.verify import VerifyOptions, verify_document
 
@@ -65,7 +72,7 @@ class VerifyBatchParams(VerifyParams):
     report_path: str = Field(
         min_length=1, description="Report file to write (replaced atomically)."
     )
-    format: Literal["csv", "xlsx"] = Field(default="csv")
+    format: Literal["csv", "xlsx", "pdf"] = Field(default="csv")
 
     @model_validator(mode="after")
     def _one_source(self) -> VerifyBatchParams:
@@ -164,6 +171,68 @@ def _write_xlsx(dest: Path, rows: list[dict[str, str]]) -> None:
     atomic_write(dest, write)
 
 
+PDF_COLUMNS = [
+    ("file", "Tệp", 0.24),
+    ("signerName", "Người ký", 0.17),
+    ("status", "Trạng thái", 0.09),
+    ("signingTime", "Thời gian ký", 0.14),
+    ("trusted", "Tin cậy", 0.06),
+    ("reasons", "Chi tiết", 0.30),
+]
+_PDF_REG, _PDF_BOLD = "ChefReportBeVietnam", "ChefReportBeVietnamBold"
+
+
+def _write_pdf(dest: Path, rows: list[dict[str, str]], counts: Counter[str]) -> None:
+    if _PDF_REG not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(_PDF_REG, str(font_path("BeVietnamPro", bold=False))))
+        pdfmetrics.registerFont(TTFont(_PDF_BOLD, str(font_path("BeVietnamPro", bold=True))))
+    width, height = landscape(A4)
+    margin, size, leading = 36.0, 8.5, 11.0
+    usable = width - 2 * margin
+    xs, widths, x = [], [], margin
+    for _, _, share in PDF_COLUMNS:
+        xs.append(x)
+        widths.append(usable * share - 6)
+        x += usable * share
+
+    def write(tmp: Path) -> None:
+        pdf = canvas.Canvas(str(tmp), pagesize=(width, height))
+        pdf.setTitle("Báo cáo kiểm tra chữ ký")
+        y = height - margin
+
+        def header() -> float:
+            top = height - margin
+            pdf.setFont(_PDF_BOLD, 14)
+            pdf.drawString(margin, top, "Báo cáo kiểm tra chữ ký")
+            pdf.setFont(_PDF_REG, size)
+            summary = ", ".join(f"{k}: {v}" for k, v in sorted(counts.items()))
+            pdf.drawString(margin, top - 16, f"{len(rows)} dòng · {summary}")
+            pdf.setFont(_PDF_BOLD, size)
+            for (_, label, _), cx in zip(PDF_COLUMNS, xs, strict=True):
+                pdf.drawString(cx, top - 34, label)
+            return top - 34 - leading
+
+        y = header()
+        pdf.setFont(_PDF_REG, size)
+        for row in rows:
+            cells = [
+                simpleSplit(row.get(key, "") or "", _PDF_REG, size, w) or [""]
+                for (key, _, _), w in zip(PDF_COLUMNS, widths, strict=True)
+            ]
+            need = max(len(c) for c in cells) * leading + 4
+            if y - need < margin:
+                pdf.showPage()
+                y = header()
+                pdf.setFont(_PDF_REG, size)
+            for lines, cx in zip(cells, xs, strict=True):
+                for n, line in enumerate(lines):
+                    pdf.drawString(cx, y - n * leading, line)
+            y -= need
+        pdf.save()
+
+    atomic_write(dest, write)
+
+
 @operation(
     id="sign.verifyBatch",
     title="Verify many files and write a report",
@@ -190,11 +259,13 @@ def verify_batch(ctx: OpContext, p: VerifyBatchParams) -> OpOutput:
         signatures += count
     dest = Path(p.report_path).expanduser().absolute()
     ctx.check_cancelled()
+    by_status = Counter(row["status"] for row in rows)
     if p.format == "xlsx":
         _write_xlsx(dest, rows)
+    elif p.format == "pdf":
+        _write_pdf(dest, rows, by_status)
     else:
         _write_csv(dest, rows)
-    by_status = Counter(row["status"] for row in rows)
     return OpOutput(
         changed_pages=[],
         outputs=[str(dest)],

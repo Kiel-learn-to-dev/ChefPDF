@@ -1218,6 +1218,12 @@ impl OpDialog {
                 if let Some((field, text)) = &pages {
                     form.set_text(field, text, cx);
                 }
+                // Mã QR và mã vạch đặt theo x, y bắt buộc (mm): điền sẵn góc trên trái để chỉ cần
+                // nhập nội dung là chạy được (R5.37).
+                if matches!(spec.def, "OverlayQrCodeParams" | "OverlayBarcodeParams") {
+                    form.set_text("x", "15", cx);
+                    form.set_text("y", "15", cx);
+                }
             });
         }
         let n = spec.paths.len();

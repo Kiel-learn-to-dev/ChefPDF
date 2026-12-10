@@ -202,6 +202,15 @@ pdf.save(sys.argv[1])
     Expect 'R6.29 report CSV was written next to the folder content' (Test-Path -LiteralPath $report) "missing $report"
     $rows = if (Test-Path -LiteralPath $report) { @(Get-Content -LiteralPath $report -Encoding utf8 | Where-Object { $_.Trim() }) } else { @() }
     Expect 'R6.29 report lists both files' (($rows -join "`n") -match 'a\.pdf' -and ($rows -join "`n") -match 'b\.pdf') "rows: $($rows -join ' | ')"
+    # Báo cáo PDF (tiêu chí 3): chọn định dạng PDF, chạy lại, file kết quả mở được và liệt kê cả hai file
+    ClickControl 'vbatch-format-pdf'
+    ClickControl 'vbatch-dialog-run'
+    $reportPdf = Join-Path $batchDir 'kiem-tra-chu-ky.pdf'
+    WaitFor { return (Test-Path -LiteralPath $reportPdf) } 'PDF report written' 90
+    Start-Sleep -Seconds 1
+    $probePdf = 'import sys,pikepdf,pypdfium2 as p; d=pikepdf.open(sys.argv[1]); t=p.PdfDocument(sys.argv[1])[0].get_textpage().get_text_range(); print(len(d.pages), "a.pdf" in t, "b.pdf" in t)'
+    $res = Run-Py $probePdf @($reportPdf)
+    Expect 'R6.29 PDF report opens and lists both files' ($res -match '^\d+ True True$') "probe=$res"
     Send 'key 27' | Out-Null
     WaitFor { return ($null -eq (Ctrl (State) 'vbatch-dialog')) } 'batch dialog closed with Esc'
 }

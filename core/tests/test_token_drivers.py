@@ -168,3 +168,77 @@ def test_extension_depends_on_os(tmp_path: Path) -> None:
     with pytest.raises(ChefError) as exc2:
         validate_module_path(str(dylib), "linux", fs)
     assert exc2.value.kind is ErrorKind.INVALID_PARAMS
+
+
+# -- R6.04: a user file in the data directory extends the registry without a new build -------
+
+
+def _user_db(model_id: str = "mytoken") -> str:
+    return (
+        '{"version": 1, "cas": [{"id": "my-ca", "name": "My CA", "models": [{"id": "'
+        + model_id
+        + '", "name": "My token", "drivers": {"windows": '
+        '[{"path": "%WINDIR%\\\\System32\\\\my.dll", "confidence": "documented"}]}}]}]}'
+    )
+
+
+def test_user_file_adds_a_ca_and_replaces_a_model_of_the_bundled_registry(tmp_path: Path) -> None:
+    from chef_core.signing.drivers import (
+        load_database_with_user,
+        set_user_driver_file,
+        user_database_problem,
+    )
+
+    bundled = load_database()
+    user = tmp_path / "token_drivers.json"
+    user.write_text(_user_db(), encoding="utf-8")
+    set_user_driver_file(user)
+    try:
+        merged = load_database_with_user()
+        assert user_database_problem() is None
+        assert {ca.id for ca in merged.cas} == {ca.id for ca in bundled.cas} | {"my-ca"}
+        assert len(merged.cas) == len(bundled.cas) + 1
+        # An entry with a bundled CA id and model id replaces that model only.
+        first = bundled.cas[0]
+        override = (
+            '{"version": 1, "cas": [{"id": "'
+            + first.id
+            + '", "name": "'
+            + first.name
+            + '", "models": [{"id": "'
+            + first.models[0].id
+            + '", "name": "Renamed", '
+            '"drivers": {}}]}]}'
+        )
+        user.write_text(override, encoding="utf-8")
+        merged = load_database_with_user()
+        changed = next(ca for ca in merged.cas if ca.id == first.id)
+        assert changed.models[0].name == "Renamed"
+        assert len(changed.models) == len(first.models)
+    finally:
+        set_user_driver_file(None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{not json", '{"version": 1, "cas": [{"id": 5}]}', '{"version": 1, "cas": []'],
+)
+def test_corrupt_user_file_is_ignored_and_reported_without_stopping(
+    tmp_path: Path, text: str
+) -> None:
+    from chef_core.signing.drivers import (
+        load_database_with_user,
+        set_user_driver_file,
+        user_database_problem,
+    )
+
+    user = tmp_path / "token_drivers.json"
+    user.write_text(text, encoding="utf-8")
+    set_user_driver_file(user)
+    try:
+        merged = load_database_with_user()
+        assert [ca.id for ca in merged.cas] == [ca.id for ca in load_database().cas]
+        problem = user_database_problem()
+        assert problem is not None and problem.startswith("token_drivers.json")
+    finally:
+        set_user_driver_file(None)

@@ -195,3 +195,28 @@ def test_invalid_output_mode_is_rejected(harness: Harness, tmp_path: Path) -> No
     with pytest.raises(RpcFailure) as exc:
         _run(harness, [{"path": str(a)}], output={"mode": "folder"})
     assert exc.value.code == -32602
+
+
+def test_second_run_does_not_number_a_page_twice(harness: Harness, tmp_path: Path) -> None:
+    a = _pdf(tmp_path / "again.pdf", 2)
+    first = _run(harness, [{"path": str(a)}])
+    once = Path(first["data"]["files"][0]["outputPath"])
+    assert first["data"]["files"][0]["skippedPages"] == 0
+    # Chạy lại trên file đã đánh: không trang nào mang hai số, và không dùng số nào.
+    second = _run(
+        harness,
+        [{"path": str(once)}],
+        start_number=5,
+        output={"mode": "folder", "folder": str(tmp_path / "again-out")},
+    )
+    item = second["data"]["files"][0]
+    assert item["skippedPages"] == 2
+    assert item["firstNumber"] is None and item["lastNumber"] is None
+    assert second["data"]["nextNumber"] == 5
+    out = Path(item["outputPath"])
+    with pikepdf.open(out) as doc:
+        for page in doc.pages:
+            contents = page.obj.Contents
+            streams = list(contents) if isinstance(contents, pikepdf.Array) else [contents]
+            raw = b"\n".join(bytes(s.read_bytes()) for s in streams)
+            assert raw.count(b"/Kind (number)") == 1

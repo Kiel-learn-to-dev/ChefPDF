@@ -408,6 +408,7 @@ mod tests {
             target_pages: Vec::new(),
             page_sizes: Vec::new(),
             dirty: false,
+            signed: false,
             bookmarks: None,
             initial_dir: None,
             dark: false,

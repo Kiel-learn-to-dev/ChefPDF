@@ -661,6 +661,19 @@ def test_extracted_revision_keeps_the_signed_bytes(
     assert only.intact and only.valid
 
 
+def test_extracted_revision_creates_missing_output_folders(
+    harness: Harness, pki: Any, tmp_path: Path, services: Any
+) -> None:
+    signed = signed_copy(harness, tmp_path, "extract_dir", [_a(pki)])
+    out = tmp_path / "new" / "folders" / "rev.pdf"
+    result = harness.op(
+        "sign.extractRevision",
+        {"path": str(signed), "fieldName": "Signature1", "outputPath": str(out)},
+    )
+    assert result["outputs"] == [str(out)]
+    assert out.is_file()
+
+
 def test_extracting_the_last_signature_gives_the_whole_file(
     harness: Harness, pki: Any, tmp_path: Path, services: Any
 ) -> None:

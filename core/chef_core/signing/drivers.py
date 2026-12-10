@@ -1,8 +1,13 @@
 """PKCS#11 driver registry, scan and manual driver paths (features I4, I5; task T3.02).
 
 The registry is data (``chef_core/resources/token_drivers.json``), so a new token model can be
-added without a new app release. The scan only looks at the file system through ``FileSystem``,
-so tests can run it against a fake layout. Nothing here loads a driver: loading is the backend's
+added without a new app release: a file ``token_drivers.json`` in the data directory (same format)
+is merged over the bundled one (a CA or model with the same id replaces the bundled entry, others
+are added). A user file that cannot be read never stops the app: it is ignored and the reason is
+available from ``user_database_problem()``.
+
+The scan only looks at the file system through ``FileSystem``, so tests can run it against a
+fake layout. Nothing here loads a driver: loading is the backend's
 job (``chef_core.signing.pkcs11``).
 """
 
@@ -19,6 +24,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from importlib import resources
+from pathlib import Path
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -83,6 +89,52 @@ def load_database(text: str | None = None) -> DriverDatabase:
     return db
 
 
+_USER_DB_FILE: Path | None = None
+_USER_DB_PROBLEM: str | None = None
+
+
+def set_user_driver_file(path: Path | None) -> None:
+    """The user registry file of this process (``<data-dir>/token_drivers.json``), or None."""
+    global _USER_DB_FILE, _USER_DB_PROBLEM
+    _USER_DB_FILE = path
+    _USER_DB_PROBLEM = None
+
+
+def user_database_problem() -> str | None:
+    """Why the last read of the user registry file failed, or None when it is fine or absent."""
+    return _USER_DB_PROBLEM
+
+
+def merge_databases(base: DriverDatabase, extra: DriverDatabase) -> DriverDatabase:
+    """``extra`` over ``base``: same CA id merges its models, same model id is replaced."""
+    cas = {ca.id: ca.model_copy(deep=True) for ca in base.cas}
+    for add in extra.cas:
+        current = cas.get(add.id)
+        if current is None:
+            cas[add.id] = add.model_copy(deep=True)
+            continue
+        models = {m.id: m for m in current.models}
+        for model in add.models:
+            models[model.id] = model.model_copy(deep=True)
+        cas[add.id] = current.model_copy(update={"name": add.name, "models": list(models.values())})
+    return base.model_copy(update={"cas": list(cas.values())})
+
+
+def load_database_with_user() -> DriverDatabase:
+    """The bundled registry merged with the user file; a bad user file is ignored."""
+    global _USER_DB_PROBLEM
+    bundled = load_database()
+    _USER_DB_PROBLEM = None
+    path = _USER_DB_FILE
+    if path is None or not path.is_file():
+        return bundled
+    try:
+        return merge_databases(bundled, load_database(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        _USER_DB_PROBLEM = f"{path.name}: {str(exc).splitlines()[0] if str(exc) else 'invalid'}"
+        return bundled
+
+
 class FileSystem(Protocol):
     environ: Mapping[str, str]
 
@@ -129,7 +181,9 @@ _OVERRIDE: TokenEnvironment | None = None
 def current_environment() -> TokenEnvironment:
     if _OVERRIDE is not None:
         return _OVERRIDE
-    return TokenEnvironment(fs=OsFileSystem(), os_name=current_os_name(), database=load_database())
+    return TokenEnvironment(
+        fs=OsFileSystem(), os_name=current_os_name(), database=load_database_with_user()
+    )
 
 
 @contextlib.contextmanager

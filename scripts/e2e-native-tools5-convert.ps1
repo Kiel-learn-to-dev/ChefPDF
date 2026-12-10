@@ -292,9 +292,33 @@ with pikepdf.Pdf.open(sys.argv[1]) as pdf:
         if ($new.Count -eq 1) {
             $pages = Run-Py 'import pikepdf,sys; print(len(pikepdf.Pdf.open(sys.argv[1]).pages))' @((Join-Path $work $new[0]))
             Expect "$($case.Tag) output has 2 pages" ($pages -eq '2') "got '$pages'"
+            if ($case.Id -eq 'doc.optimizeWeb') {
+                $lin = Run-Py 'import pikepdf,sys,pypdfium2 as p; print(pikepdf.Pdf.open(sys.argv[1]).is_linearized, len(p.PdfDocument(sys.argv[1])))' @((Join-Path $work $new[0]))
+                Expect 'R5.21 output is linearized and pdfium opens it' ($lin -eq 'True 2') "got '$lin'"
+            }
             Remove-Item -LiteralPath (Join-Path $work $new[0]) -Force
         }
     }
+
+    # R5.20 sửa metadata: giá trị lưu đọc lại đúng, có hoàn tác
+    $rev0 = Get-CurrentRevisionIndex
+    Open-Op 'metadata' 'doc.setMetadata' 'op-doc.setMetadata'
+    ClickControl 'schema-DocSetMetadataParams-title'
+    Send 'char Hop dong E2E' | Out-Null
+    ClickControl 'schema-DocSetMetadataParams-author'
+    Start-Sleep -Milliseconds 400
+    Send 'char Chef Tester' | Out-Null
+    Run-Dialog 'op-doc.setMetadata'
+    WaitFor { (Get-CurrentRevisionIndex) -gt $rev0 } 'doc.setMetadata made a revision'
+    Close-Dialog 'op-doc.setMetadata'
+    $latest = Get-ChildItem -LiteralPath (Join-Path $dataDir 'sessions') -Recurse -Filter '*.pdf' | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+    $meta = Run-Py 'import pikepdf,sys
+with pikepdf.open(sys.argv[1]) as pdf:
+    m = pdf.docinfo; print(str(m.get("/Title")) + "|" + str(m.get("/Author")))' @($latest.FullName)
+    Expect 'R5.20 title and author saved' ($meta -eq 'Hop dong E2E|Chef Tester') "got '$meta'"
+    Send 'action undoedit' | Out-Null
+    WaitFor { (Get-CurrentRevisionIndex) -eq [math]::Max(0, $rev0) } 'doc.setMetadata undone'
+    Expect 'R5.20 doc.setMetadata undone' ((Get-CurrentRevisionIndex) -eq [math]::Max(0, $rev0)) 'not undone'
 
     # R5.18 trích xuất văn bản
     Open-Op 'trich van ban' 'doc.extractText' 'op-doc.extractText'
@@ -318,6 +342,31 @@ with pikepdf.Pdf.open(sys.argv[1]) as pdf:
         $dim = Run-Py 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); print(im.size[0], im.size[1])' @($pngs[0].FullName)
         $wh = $dim -split ' '
         Expect 'R5.12 150 dpi Letter is about 1275x1650 (+-1 px)' ([math]::Abs([int]$wh[0] - 1275) -le 1 -and [math]::Abs([int]$wh[1] - 1650) -le 1) "got '$dim'"
+    }
+
+    # R5.12 tiêu chí 3: TIFF nhiều trang (trang 1-2 vào một file, mở được bằng PIL)
+    Open-Op 'pdf to image' 'convert.pdfToImages' 'op-convert.pdfToImages'
+    for ($try = 0; $try -lt 4; $try++) {
+        ClickControl 'schema-ConvertPdfToImagesParams-pages'
+        Start-Sleep -Milliseconds 400
+        Send 'action selectall' | Out-Null
+        Start-Sleep -Milliseconds 200
+        Send 'char 1-2' | Out-Null
+        Start-Sleep -Milliseconds 200
+        if ([string](Ctrl (State) 'schema-ConvertPdfToImagesParams-pages').value -eq '1-2') { break }
+    }
+    ClickControl 'schema-ConvertPdfToImagesParams-format'
+    WaitFor { @((State).controls.controls | Where-Object { $_.id -like 'schema-ConvertPdfToImagesParams-format-opt-*' -and [string]$_.name -match 'TIFF' }).Count -gt 0 } 'TIFF option listed' 10
+    $tiffOpt = @((State).controls.controls | Where-Object { $_.id -like 'schema-ConvertPdfToImagesParams-format-opt-*' -and [string]$_.name -match 'TIFF' })[0]
+    ClickControl ([string]$tiffOpt.id)
+    ClickControl 'schema-ConvertPdfToImagesParams-multiPageTiff'
+    Run-Dialog 'op-convert.pdfToImages'
+    Close-Dialog 'op-convert.pdfToImages'
+    $tifs = @(Get-ChildItem -LiteralPath $outDir -Recurse -Include '*.tif','*.tiff' -ErrorAction SilentlyContinue)
+    Expect 'R5.12 multi-page TIFF written as one file' ($tifs.Count -eq 1) "got $($tifs.Count)"
+    if ($tifs.Count -eq 1) {
+        $frames = Run-Py 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); print(getattr(im, "n_frames", 1))' @($tifs[0].FullName)
+        Expect 'R5.12 multi-page TIFF opens with two pages' ($frames -eq '2') "frames '$frames'"
     }
 
     # R5.18 trích xuất ảnh gốc: ảnh 40x30 nhúng ở trang 1 phải ra đúng kích thước gốc

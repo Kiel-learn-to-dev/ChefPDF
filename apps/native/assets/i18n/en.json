@@ -2204,6 +2204,15 @@
       "duplicate": "A preset with this name already exists."
     },
     "fitLabel": "Compress to file ≤ (MB)",
+    "fx": {
+      "title": "Scan effects (switch on one by one; with none on, the chosen preset is used)",
+      "tilt": "Slight tilt",
+      "noise": "Grain",
+      "tint": "Paper tint",
+      "shadow": "Edge shadow",
+      "blur": "Slight blur",
+      "contrast": "Contrast shift"
+    },
     "fitHint": "Finds a suitable resolution and quality, based on a few sample pages.",
     "fitRun": "Find settings",
     "fit": {
@@ -2328,7 +2337,8 @@
       "noChanges": "Lock all changes (P=1)",
       "formFill": "Allow form filling (P=2)",
       "annotate": "Allow form filling and comments (P=3)",
-      "warning": "Certification restricts later changes. Use it only for the first signature of a document."
+      "warning": "Certification restricts later changes. Use it only for the first signature of a document.",
+      "alreadySigned": "This document is already signed, so it cannot be certified: only the first signature can certify."
     },
     "place": {
       "sectionTitle": "Signature position",

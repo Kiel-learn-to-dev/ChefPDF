@@ -2,8 +2,8 @@
 //! từng chữ ký theo mức nghiêm trọng (trạng thái có biểu tượng và chữ, không chỉ màu), người ký, thời
 //! điểm ký, mức chữ ký và tóm tắt lý do. Không đổi tài liệu. Logic thuần ở `sign_verify_model.rs`.
 //!
-//! Chưa có: chi tiết chuỗi chứng thư và thu hồi (mở rộng từng dòng), xuất CSV, cài đặt tin cậy
-//! (R6.28 là hộp thoại riêng).
+//! Mỗi thẻ mở rộng được: chuỗi chứng thư, kết quả thu hồi (OCSP/CRL) và nút "Xem bản đã ký"
+//! (`sign.extractRevision`, mở thành tab mới). Cài đặt tin cậy là hộp thoại riêng (R6.28).
 
 use chef_ui::button::{Button, Size, Variant};
 use chef_ui::dialog::Width;
@@ -17,11 +17,13 @@ use serde_json::json;
 
 use crate::custom_dialogs::{self, Custom};
 use crate::process::{
-    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
+    Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, Target, spawn_job,
+    spawn_jobs, wire,
 };
 use crate::sign_verify_model::{
-    Icon, Lang, SigItem, Tone, TrustRow, can_remove, parse_items, parse_trust, signer_of,
-    sort_by_severity, status_style, summary_of, timestamp_line,
+    Icon, Lang, SigItem, Tone, TrustRow, can_remove, chain_lines, common_name_of, parse_items,
+    parse_trust, revocation_key, signer_of, sort_by_severity, status_style, summary_of,
+    timestamp_line,
 };
 use crate::viewer::Viewer;
 
@@ -32,6 +34,10 @@ pub struct VerifyDialog {
     error: Option<String>,
     need_scan: bool,
     refresh_focus: FocusHandle,
+    /// Thẻ nào đang mở chi tiết, và tiêu điểm của hai nút mỗi thẻ (cùng thứ tự `items`).
+    open: Vec<bool>,
+    detail_focus: Vec<FocusHandle>,
+    revision_focus: Vec<FocusHandle>,
     return_to: FocusHandle,
     runner: Runner,
 }
@@ -90,6 +96,9 @@ impl VerifyDialog {
             error: None,
             need_scan: true,
             refresh_focus: cx.focus_handle(),
+            open: Vec::new(),
+            detail_focus: Vec::new(),
+            revision_focus: Vec::new(),
             return_to,
             runner: Runner::default(),
         }
@@ -112,10 +121,72 @@ impl VerifyDialog {
             json!({}),
             |me, outcome, cx| {
                 match outcome {
-                    Ok(ok) => me.items = Some(sort_by_severity(&parse_items(&ok.data))),
+                    Ok(ok) => {
+                        let items = sort_by_severity(&parse_items(&ok.data));
+                        me.open = vec![false; items.len()];
+                        me.detail_focus = items.iter().map(|_| cx.focus_handle()).collect();
+                        me.revision_focus = items.iter().map(|_| cx.focus_handle()).collect();
+                        me.items = Some(items);
+                    }
                     Err(JobFail::Cancelled) => me.items = Some(Vec::new()),
                     Err(JobFail::Failed(message)) => {
                         me.items = Some(Vec::new());
+                        me.error = Some(t_with("sig.panel.error", &[("message", &message)]));
+                    }
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    /// `sign.extractRevision`: ghi bản tài liệu như lúc ký ra thư mục tạm rồi mở thành tab mới.
+    fn view_revision(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.items.as_ref().and_then(|v| v.get(index)).cloned() else {
+            return;
+        };
+        let Some(source) = self.ctx.source.clone() else {
+            return;
+        };
+        if self.runner.running || item.revision_index.is_none() {
+            return;
+        }
+        let stem = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("document");
+        let safe: String = item
+            .field_name
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '_' })
+            .collect();
+        let out = std::env::temp_dir()
+            .join("ChefPDF")
+            .join("signed-revisions")
+            .join(format!("{stem}-{safe}.pdf"));
+        let params = json!({
+            "path": source.to_string_lossy().trim_start_matches(r"\\?\"),
+            "fieldName": item.field_name,
+            "outputPath": out.to_string_lossy(),
+        });
+        self.error = None;
+        let ctx = self.ctx.clone();
+        spawn_jobs(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.extractRevision",
+            vec![(Target::None, params)],
+            |me, outcome, cx| {
+                match outcome {
+                    Ok(done) => {
+                        if let Some(path) = done.first().and_then(|j| j.outputs.first()) {
+                            cx.emit(ProcessEvent::OpenFile(path.into()));
+                        }
+                    }
+                    Err(JobFail::Cancelled) => {}
+                    Err(JobFail::Failed(message)) => {
                         me.error = Some(t_with("sig.panel.error", &[("message", &message)]));
                     }
                 }
@@ -215,6 +286,114 @@ impl Render for VerifyDialog {
                     if !summary.is_empty() {
                         card = card.child(div().text_size(px(small)).child(summary));
                     }
+                    let is_open = self.open.get(index).copied().unwrap_or(false);
+                    let toggle_entity = entity.clone();
+                    let revision_entity = entity.clone();
+                    let can_view = item.revision_index.is_some() && self.ctx.source.is_some();
+                    let mut actions = div().flex().items_center().gap(px(8.)).child(
+                        Button::new(
+                            gpui::SharedString::from(format!("verify-detail-{index}")),
+                            self.detail_focus[index].clone(),
+                        )
+                        .label(t(if is_open {
+                            "sig.panel.hideDetail"
+                        } else {
+                            "sig.panel.showDetail"
+                        }))
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .dark(dark)
+                        .on_click(move |_, _, cx| {
+                            toggle_entity.update(cx, |me, cx| {
+                                if let Some(flag) = me.open.get_mut(index) {
+                                    *flag = !*flag;
+                                }
+                                cx.notify();
+                            });
+                        }),
+                    );
+                    if can_view {
+                        actions = actions.child(
+                            Button::new(
+                                gpui::SharedString::from(format!("verify-revision-{index}")),
+                                self.revision_focus[index].clone(),
+                            )
+                            .label(t("sig.panel.viewVersion"))
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm)
+                            .dark(dark)
+                            .disabled(self.runner.running)
+                            .on_click(move |_, _, cx| {
+                                revision_entity.update(cx, |me, cx| me.view_revision(index, cx));
+                            }),
+                        );
+                    }
+                    card = card.child(actions);
+                    if is_open {
+                        let muted = rgba(colors.muted);
+                        let heading = |key: &str| {
+                            div()
+                                .text_size(px(small))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(t(key))
+                        };
+                        let line =
+                            |text: String| div().text_size(px(small)).text_color(muted).child(text);
+                        card = card.child(heading("sig.panel.chain"));
+                        let chain = chain_lines(
+                            item,
+                            &t("sig.panel.trusted"),
+                            &t("sig.panel.notTrusted"),
+                            &t("sig.trust.col.expiry"),
+                        );
+                        if chain.is_empty() {
+                            card = card.child(line(t("sig.panel.noChain")));
+                        }
+                        chef_ui::a11y::register(chef_ui::a11y::Registered {
+                            id: format!("verify-chain-{index}"),
+                            role: "list",
+                            name: t("sig.panel.chain"),
+                            disabled: false,
+                            focused: false,
+                            hovered: false,
+                            checked: None,
+                            value: Some(chain.join(" | ")),
+                            bounds: None,
+                        });
+                        for text in chain {
+                            card = card.child(line(text));
+                        }
+                        card = card.child(heading("sig.panel.revocation"));
+                        let mut revocation_texts: Vec<String> = Vec::new();
+                        if item.revocation.is_empty() {
+                            card = card.child(line(t("sig.panel.noRevocation")));
+                        }
+                        for row in &item.revocation {
+                            let status =
+                                revocation_key(&row.status).map_or_else(|| row.status.clone(), t);
+                            let source = match row.source.as_str() {
+                                "embedded" | "crl" | "ocsp" | "none" => {
+                                    t(&format!("sig.panel.revSource.{}", row.source))
+                                }
+                                other => other.to_string(),
+                            };
+                            let text =
+                                format!("{} · {source} · {status}", common_name_of(&row.cert));
+                            revocation_texts.push(text.clone());
+                            card = card.child(line(text));
+                        }
+                        chef_ui::a11y::register(chef_ui::a11y::Registered {
+                            id: format!("verify-revocation-{index}"),
+                            role: "list",
+                            name: t("sig.panel.revocation"),
+                            disabled: false,
+                            focused: false,
+                            hovered: false,
+                            checked: None,
+                            value: Some(revocation_texts.join(" | ")),
+                            bounds: None,
+                        });
+                    }
                     chef_ui::a11y::register(chef_ui::a11y::Registered {
                         id: format!("verify-sig-{index}"),
                         role: "status",
@@ -234,6 +413,17 @@ impl Render for VerifyDialog {
             }
         }
         if let Some(message) = self.error.clone() {
+            chef_ui::a11y::register(chef_ui::a11y::Registered {
+                id: "verify-error".into(),
+                role: "alert",
+                name: message.clone(),
+                disabled: false,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: Some(message.clone()),
+                bounds: None,
+            });
             main = main.child(
                 div()
                     .text_size(px(small))
@@ -241,7 +431,7 @@ impl Render for VerifyDialog {
                     .child(message),
             );
         }
-        let on_refresh = entity;
+        let on_refresh = entity.clone();
         main = main.child(
             div().flex().child(
                 Button::new("verify-refresh", self.refresh_focus.clone())
@@ -255,6 +445,12 @@ impl Render for VerifyDialog {
                     }),
             ),
         );
+        let mut tab_order = Vec::new();
+        for i in 0..self.detail_focus.len() {
+            tab_order.push(self.detail_focus[i].clone());
+            tab_order.push(self.revision_focus[i].clone());
+        }
+        tab_order.push(self.refresh_focus.clone());
         let dialog = TaskDialog::new("verify-dialog", t("opDialog.sign_verify.title"), dark)
             .icon("icons/shield-check.svg")
             .size(Width::Lg)
@@ -262,7 +458,7 @@ impl Render for VerifyDialog {
             .child(main)
             .run_label(t("sig.panel.refresh"))
             .can_run(!self.runner.running)
-            .tab_order(vec![self.refresh_focus.clone()]);
+            .tab_order(tab_order);
         wire(dialog, self, cx, |me, cx| me.scan(cx))
     }
 }
@@ -599,7 +795,7 @@ impl VerifyBatchDialog {
             result: None,
             error: None,
             recursive_focus: cx.focus_handle(),
-            format_focus: (0..2).map(|_| cx.focus_handle()).collect(),
+            format_focus: (0..3).map(|_| cx.focus_handle()).collect(),
             reveal_focus: cx.focus_handle(),
             return_to,
             runner: Runner::default(),
@@ -678,7 +874,7 @@ impl Render for VerifyBatchDialog {
         let report_focus = self.report.read(cx).focus_handle(cx);
         let on_recursive = entity.clone();
         let on_format = entity.clone();
-        let items: Vec<ToggleItem> = [("csv", "CSV"), ("xlsx", "Excel (.xlsx)")]
+        let items: Vec<ToggleItem> = [("csv", "CSV"), ("xlsx", "Excel (.xlsx)"), ("pdf", "PDF")]
             .iter()
             .enumerate()
             .map(|(i, (id, label))| {
@@ -725,14 +921,18 @@ impl Render for VerifyBatchDialog {
             )
             .child(
                 ToggleGroup::new("vbatch-format", t("verifyBatch.format"), items)
-                    .selected(usize::from(self.format == BatchFormat::Xlsx))
+                    .selected(match self.format {
+                        BatchFormat::Csv => 0,
+                        BatchFormat::Xlsx => 1,
+                        BatchFormat::Pdf => 2,
+                    })
                     .dark(dark)
                     .on_change(move |index, _, cx| {
                         on_format.update(cx, |me, cx| {
-                            me.format = if index == 1 {
-                                BatchFormat::Xlsx
-                            } else {
-                                BatchFormat::Csv
+                            me.format = match index {
+                                1 => BatchFormat::Xlsx,
+                                2 => BatchFormat::Pdf,
+                                _ => BatchFormat::Csv,
                             };
                             cx.notify();
                         });

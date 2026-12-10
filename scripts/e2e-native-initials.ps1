@@ -130,6 +130,26 @@ function Run-Py([string]$Script, [string[]]$PyArgs) {
     return (($out | Out-String).Trim())
 }
 
+function Ensure-Visible([string]$Id, [string]$DialogId) {
+    for ($i = 0; $i -lt 16; $i++) {
+        $st = State
+        $scale = [double]$st.controls.scale
+        $c = Ctrl $st $Id
+        $d = Ctrl $st $DialogId
+        if ($null -eq $c -or $null -eq $c.bounds -or $null -eq $d) { throw "no bounds for $Id" }
+        # Vùng nhìn thấy của thân hộp thoại: bỏ phần đầu (~90) và chân (~110) của khung.
+        $top = [double]$d.bounds[1] + 90
+        $bottom = [double]$d.bounds[1] + [double]$d.bounds[3] - 110
+        $cTop = [double]$c.bounds[1]; $cBottom = $cTop + [double]$c.bounds[3]
+        if ($cTop -ge $top -and $cBottom -le $bottom) { return }
+        $cx = [int](([double]$d.bounds[0] + [double]$d.bounds[2] / 2) * $scale)
+        $cy = [int](([double]$d.bounds[1] + [double]$d.bounds[3] / 2) * $scale)
+        $dir = if ($cTop -lt $top) { 200 } else { -200 }
+        Send "scroll $cx $cy $dir" | Out-Null
+        Start-Sleep -Milliseconds 200
+    }
+}
+
 try {
     New-Item -ItemType Directory -Force -Path $work, $dataDir, $outDir | Out-Null
 
@@ -148,7 +168,7 @@ pdf = pikepdf.new()
 font = pdf.make_indirect(pikepdf.Dictionary(
     Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica
 ))
-for label in ["Hello Page 1", "Hello Page 2"]:
+for label in ["Hello Page 1", "Hello Page 2", "Hello Page 3"]:
     pdf.add_blank_page(page_size=(612, 792))
     pg = pdf.pages[-1]
     pg.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
@@ -158,6 +178,25 @@ pdf.save(sys.argv[1])
     [void](Run-Py $mkSample @($samplePdf))
     $sampleHash = (Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash
 
+    $mkPfx = @'
+import sys, datetime
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Chef E2E Signer'), x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'Chef E2E Org')])
+now = datetime.datetime.now(datetime.timezone.utc)
+cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=365)).sign(key, hashes.SHA256()))
+data = pkcs12.serialize_key_and_certificates(b'e2e', key, cert, None, serialization.BestAvailableEncryption(b'pw123'))
+open(sys.argv[1], 'wb').write(data)
+'@
+    $pfxPath = Join-Path $work 'e2e-signer.pfx'
+    [void](Run-Py $mkPfx @($pfxPath))
+    $env:CHEF_E2E_OPEN_PFX = $pfxPath
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
     try {
@@ -165,6 +204,7 @@ pdf.save(sys.argv[1])
     } finally {
         Restore-Env 'CHEF_E2E' $oldE2E
         Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+        Remove-Item Env:CHEF_E2E_OPEN_PFX -ErrorAction SilentlyContinue
     }
 
     WaitFor {
@@ -177,24 +217,66 @@ pdf.save(sys.argv[1])
 
     WaitFor {
         $s = State
-        return ($null -ne $s.view -and [int]$s.view.pageCount -eq 2)
-    } 'initial 2-page sample.pdf loaded'
+        return ($null -ne $s.view -and [int]$s.view.pageCount -eq 3)
+    } 'initial 3-page sample.pdf loaded'
 
     # -----------------------------------------------------------------------
     # Mật khẩu & quyền viết tay (R5.44): đặt mật khẩu, lưu, đọc lại bằng pikepdf
     # -----------------------------------------------------------------------
+    $probe = 'import pypdfium2 as pdfium,sys
+d = pdfium.PdfDocument(sys.argv[1])
+print("pages", len(d), "KN", ",".join(str(i + 1) for i in range(len(d)) if "KN" in d[i].get_textpage().get_text_range()))'
+
+    # (2) bỏ qua một trang: khoảng trang 1,3 trên file 3 trang, trang 2 không có chữ ký nháy
     Open-Command 'ky nhay' 'Chữ ký nháy' 'initials-dialog'
     Expect 'R5.33 hand-written initials dialog replaces schema dialog' ($null -eq (Ctrl (State) 'op-stamp.initials')) 'schema dialog still present'
     Send "screenshot $(Join-Path $env:TEMP 'chef-initials-dialog.bmp')" | Out-Null
+    Ensure-Visible 'initials-pages' 'initials-dialog'
+    ClickControl 'initials-pages'
+    Send 'key 40' | Out-Null
+    Send 'key 13' | Out-Null
+    WaitFor { $null -ne (Ctrl (State) 'initials-range') } 'page range field shown' 10
+    Ensure-Visible 'initials-range' 'initials-dialog'
+    ClickControl 'initials-range'
+    Send 'char 1,3' | Out-Null
+    WaitFor { [string](Ctrl (State) 'initials-range').value -eq '1,3' } 'range 1,3 typed' 10
     ClickControl 'initials-dialog-run'
-    WaitFor { return ($null -eq (Ctrl (State) 'initials-dialog')) } 'initials dialog closed' 60
-    WaitFor { $t = @((State).tabs) | Select-Object -First 1; return ($null -ne $t -and $t.dirty) } 'tab dirty after initials' 60
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'initials-dialog') -and (Get-CurrentRevisionIndex) -eq 1) } 'initials on pages 1,3 applied' 60
+    Expect 'R5.33 initials on a page range created revision 1' ((Get-CurrentRevisionIndex) -eq 1) "rev $((Get-CurrentRevisionIndex))"
+    WaitFor { $t = @((State).tabs) | Select-Object -First 1; return ($null -ne $t -and $t.dirty) } 'tab dirty after the edit' 60
     Send 'action saveedit' | Out-Null
-    $probe = 'import pypdfium2 as pdfium,sys
-d = pdfium.PdfDocument(sys.argv[1])
-print("pages", len(d), "KN", sum(1 for p in d if "KN" in p.get_textpage().get_text_range()))'
-    WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match 'KN 2') } 'saved file has initials on both pages' 60
-    Expect 'R5.33 initials appear on every page' ((Run-Py $probe @($samplePdf)) -match 'KN 2') 'initials missing'
+    WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match 'KN 1') } 'saved file has initials on page 1' 60
+    $o = Run-Py $probe @($samplePdf)
+    Expect 'R5.33 range 1,3 puts initials on pages 1 and 3 and skips page 2' ($o -eq 'pages 3 KN 1,3') "probe=$o"
+
+    # (1) mọi trang: chọn "Tất cả"
+    Open-Command 'ky nhay' 'Chữ ký nháy' 'initials-dialog'
+    WaitFor { [string](Ctrl (State) 'initials-pages').value -match '^Tất cả' } 'dialog defaults to all pages' 10
+    ClickControl 'initials-dialog-run'
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'initials-dialog') -and (Get-CurrentRevisionIndex) -eq 2) } 'initials on all pages applied' 60
+    Expect 'R5.33 initials on all pages created revision 2' ((Get-CurrentRevisionIndex) -eq 2) "rev $((Get-CurrentRevisionIndex))"
+    WaitFor { $t = @((State).tabs) | Select-Object -First 1; return ($null -ne $t -and $t.dirty) } 'tab dirty after the edit' 60
+    Send 'action saveedit' | Out-Null
+    WaitFor { $o = Run-Py $probe @($samplePdf); return ($o -match 'KN 1,2,3') } 'saved file has initials on every page' 60
+    Expect 'R5.33 initials appear on every page' ((Run-Py $probe @($samplePdf)) -eq 'pages 3 KN 1,2,3') 'initials missing'
+
+    # (3) không chặn ký số về sau: ký file đã có chữ ký nháy, chữ ký phải hợp lệ và chữ ký nháy còn nguyên
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    ClickControl 'sign-pick'
+    ClickControl 'sign-password'
+    Start-Sleep -Milliseconds 400
+    Send 'char pw123' | Out-Null
+    WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
+    ClickControl 'sign-dialog-run'
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 3) } 'signature applied after initials' 90
+    Expect 'R5.33 signing after initials created revision 3' ((Get-CurrentRevisionIndex) -eq 3) "rev $((Get-CurrentRevisionIndex))"
+    WaitFor { $t = @((State).tabs) | Select-Object -First 1; return ($null -ne $t -and $t.dirty) } 'tab dirty after the edit' 60
+    Send 'action saveedit' | Out-Null
+    $verify = 'import sys,warnings,logging; warnings.simplefilter("ignore"); logging.disable(logging.CRITICAL); from pyhanko.pdf_utils.reader import PdfFileReader; from pyhanko.sign.validation import validate_pdf_signature; r=PdfFileReader(open(sys.argv[1],"rb")); sigs=r.embedded_signatures; print(len(sigs), " ".join("intact" if validate_pdf_signature(x).intact else "broken" for x in sigs))'
+    WaitFor { $v = Run-Py $verify @($samplePdf); return ($v -match '^1 ') } 'saved file carries a signature' 60
+    $v = Run-Py $verify @($samplePdf)
+    Expect 'R5.33 signing after initials gives one intact signature' ($v -eq '1 intact') "verify=$v"
+    Expect 'R5.33 initials still on every page of the signed file' ((Run-Py $probe @($samplePdf)) -eq 'pages 3 KN 1,2,3') 'initials lost after signing'
 }
 catch {
     Write-Output "ERROR: $($_.Exception.Message)"

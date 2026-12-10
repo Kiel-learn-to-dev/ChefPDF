@@ -15,8 +15,8 @@ use chef_ui::i18n::{t, t_with};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::TextInput;
 use gpui::{
-    AnyView, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, Subscription, Window,
-    div, prelude::*, px, rgba,
+    AnyView, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, SharedString,
+    Subscription, Window, div, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
@@ -254,7 +254,7 @@ impl Render for SecurityDialog {
                     .flex_col()
                     .child(
                         Checkbox::new(
-                            ("sec-perm", index as u32),
+                            SharedString::from(format!("sec-perm-{index}")),
                             self.perm_focus[index].clone(),
                             t(&format!("security.perm.{key}")),
                             if on {
