@@ -145,10 +145,16 @@ try {
     $mkSample = @'
 import sys
 from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+pdfmetrics.registerFont(TTFont("Arial", "C:/Windows/Fonts/arial.ttf"))
 cv = canvas.Canvas(sys.argv[1], pagesize=(612, 792))
 cv.setFont("Helvetica", 12)
 cv.drawString(72, 700, "Contract to sign")
 cv.drawString(300, 300, "SIGNER")
+cv.setFont("Arial", 12)
+cv.drawString(72, 600, "GIÁM ĐỐC")
+cv.drawString(72, 450, "GIÁM ĐỐC")
 cv.showPage()
 cv.save()
 '@
@@ -195,7 +201,30 @@ open(sys.argv[1], 'wb').write(data)
         return ($null -ne $s.view -and [int]$s.view.pageCount -eq 1)
     } 'initial 1-page sample.pdf loaded'
 
+    function ScrollTo([string]$Id) {
+        $prevY = $null; $still = 0
+        foreach ($i in 1..50) {
+            $c = Ctrl (State) $Id
+            if ($null -ne $c -and $null -ne $c.bounds) {
+                $top = [double]$c.bounds[1]; $bottom = $top + [double]$c.bounds[3]
+                if ($top -gt 200 -and $bottom -lt 740) { return }
+                if ($null -ne $prevY -and $top -eq $prevY) { $still++ } else { $still = 0 }
+                if ($still -ge 2) { return }
+                $prevY = $top
+                $dy = if ($top -le 200) { 120 } else { -120 }
+            } else { $dy = -120 }
+            Send "scroll 590 400 $dy" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        throw "could not scroll '$Id' into view"
+    }
     function PickSelect([string]$Id, [int]$Idx) {
+        ScrollTo $Id
+        $c = Ctrl (State) $Id
+        if ($null -ne $c -and $null -ne $c.bounds -and [double]$c.bounds[1] -gt 520) {
+            Send "scroll 590 400 -240" | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
         ClickControl $Id
         $opt = "$Id-opt-$Idx"
         WaitFor { $null -ne (Ctrl (State) $opt) } "select option '$opt'" 20
@@ -231,6 +260,50 @@ open(sys.argv[1], 'wb').write(data)
     $verify = 'import sys,warnings; warnings.simplefilter("ignore"); from pyhanko.pdf_utils.reader import PdfFileReader; r=PdfFileReader(open(sys.argv[1],"rb")); print(len(r.embedded_signatures))'
     $n = Run-Py $verify @($samplePdf)
     Expect 'R6.20 one embedded signature' ($n -eq '1') "count=$n"
+
+    function Open-AnchorSign([string]$Anchor) {
+        Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+        ClickControl 'sign-pick'
+        ClickControl 'sign-password'
+        Start-Sleep -Milliseconds 400
+        Send 'char pw123' | Out-Null
+        WaitFor { $v = (Ctrl (State) 'sign-password').value; return ([string]$v -ne '') } 'password typed' 20
+        PickSelect 'sign-placement' 2
+        ClickControl 'sign-anchor'
+        Start-Sleep -Milliseconds 300
+        Send 'action selectall' | Out-Null
+        Start-Sleep -Milliseconds 150
+        Send "char $Anchor" | Out-Null
+        WaitFor { $v = (Ctrl (State) 'sign-anchor').value; return ([string]$v -eq $Anchor) } "anchor '$Anchor' typed" 20
+    }
+
+    # 2) Chữ mốc có dấu, gõ không dấu; bên phải chỗ cuối cùng. Chữ mốc lần trước được nhớ thành nút.
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    PickSelect 'sign-placement' 2
+    $chip = Ctrl (State) 'NamedInteger("sign-anchor-chip", 0)'
+    Expect 'R6.20 the anchor used last time is offered as a button' ($null -ne $chip -and [string]$chip.name -eq 'signer') "chip=$($chip | ConvertTo-Json -Compress)"
+    Send 'key 27' | Out-Null
+    WaitFor { $null -eq (Ctrl (State) 'sign-dialog') } 'sign dialog closed' 20
+    Open-AnchorSign 'giam doc'
+    PickSelect 'sign-anchor-pos' 2
+    PickSelect 'sign-anchor-which' 1
+    ScrollTo 'sign-dialog-run'
+    ClickControl 'sign-dialog-run'
+    WaitFor { $s = State; return ($null -eq (Ctrl $s 'sign-dialog') -and (Get-CurrentRevisionIndex) -eq 2) } 'second signature applied' 90
+    Send 'action saveedit' | Out-Null
+    $probe2 = 'import pikepdf,sys; d=pikepdf.open(sys.argv[1]); s=[x for x in d.Root.AcroForm.Fields if x.get("/FT")=="/Sig"]; r=[float(x) for x in s[-1].Rect] if len(s)>1 else [0,0,0,0]; print(len(s), "right" if r[0]>=120 else "notright", "last" if (r[1]<=462 and r[3]>=445) else "notlast", ",".join(str(round(x)) for x in r))'
+    WaitFor { $o = Run-Py $probe2 @($samplePdf); return ($o -match '^2 ') } 'saved file carries the second signature' 60
+    Start-Sleep -Seconds 1
+    $o2 = Run-Py $probe2 @($samplePdf)
+    Expect 'R6.20 "giam doc" finds "GIÁM ĐỐC"; the box sits right of the last occurrence' ($o2 -match '^2 right last ') "probe=$o2"
+    $n2 = Run-Py 'import sys,warnings,logging; warnings.simplefilter("ignore"); logging.disable(logging.CRITICAL); from pyhanko.pdf_utils.reader import PdfFileReader; from pyhanko.sign.validation import validate_pdf_signature; r=PdfFileReader(open(sys.argv[1],"rb")); print(" ".join("intact" if validate_pdf_signature(x).intact else "broken" for x in r.embedded_signatures))' @($samplePdf)
+    Expect 'R6.20 both signatures stay intact' ($n2 -eq 'intact intact') "verify=$n2"
+
+    # 3) Không tìm thấy chữ mốc: báo, không ký, không tạo bước mới.
+    Open-AnchorSign 'khong co chu nay'
+    ClickControl 'sign-dialog-run'
+    Start-Sleep -Seconds 6
+    Expect 'R6.20 a missing anchor is reported and nothing is signed' (($null -ne (Ctrl (State) 'sign-dialog')) -and ((Get-CurrentRevisionIndex) -eq 2)) "rev $((Get-CurrentRevisionIndex))"
 }
 
 catch {

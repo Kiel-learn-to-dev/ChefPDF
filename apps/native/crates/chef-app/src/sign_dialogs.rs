@@ -31,7 +31,10 @@ use crate::process::{
     wire,
 };
 use crate::sig_multi::{FieldRow, PickError, empty_rows, field_rows, pick_field, stacked_rect};
-use crate::sign_anchor::{AnchorForm, place_from_anchor_params, validate_anchor_form};
+use crate::sign_anchor::{
+    AnchorForm, DIALOG_MATCHES, DIALOG_POSITIONS, MAX_RECENT_ANCHORS, match_count, pick_match,
+    place_from_anchor_params, remembered_anchors_of, validate_anchor_form,
+};
 use crate::sign_request::{
     CertifyMode, DigestName, ResolvedPlacement, SignLevel, SignOptionsDraft, SignRequestError,
     SignStamps, SignerChoice, build_sign_request, stamp_steps_of, with_stamps,
@@ -327,6 +330,14 @@ pub struct SignDocDialog {
     /// 0 = ẩn, 1 = góc phải dưới, 2 = theo chữ mốc.
     placement: usize,
     anchor: Entity<TextInput>,
+    /// Vị trí so với chữ mốc (chỉ số trong `DIALOG_POSITIONS`) và khớp dùng (`DIALOG_MATCHES`).
+    anchor_pos: usize,
+    anchor_which: usize,
+    /// Chữ mốc đã dùng gần đây (mới nhất đầu) và tiêu điểm của từng nút.
+    recent_anchors: Vec<String>,
+    anchor_focus: Vec<FocusHandle>,
+    /// Số khớp của lần tìm chữ mốc gần nhất (hiện cho người dùng biết có nhiều chỗ).
+    anchor_found: Option<usize>,
     /// 0 = B-B, 1 = B-T.
     level: usize,
     /// Thứ tự trong `CERTIFY`: không, khóa mọi thay đổi, điền form, điền form và chú thích.
@@ -435,6 +446,11 @@ impl SignDocDialog {
             }),
             placement: 0,
             anchor: cx.new(|cx| TextInput::new(cx, t("signDoc.anchor"))),
+            anchor_pos: 0,
+            anchor_which: 0,
+            recent_anchors: Vec::new(),
+            anchor_focus: (0..MAX_RECENT_ANCHORS).map(|_| cx.focus_handle()).collect(),
+            anchor_found: None,
             level: 0,
             certify: 0,
             seam_on: false,
@@ -494,6 +510,9 @@ impl SignDocDialog {
             _subs: Vec::new(),
         };
         me.load_templates(cx);
+        if let Some(settings) = me.ctx.settings.clone() {
+            me.recent_anchors = remembered_anchors_of(&settings.read(cx).value("signAnchors"));
+        }
         me
     }
 
@@ -1160,6 +1179,8 @@ impl SignDocDialog {
     ) {
         let form = AnchorForm {
             text: self.anchor.read(cx).text().trim().to_string(),
+            position: DIALOG_POSITIONS[self.anchor_pos.min(DIALOG_POSITIONS.len() - 1)].0,
+            which_match: DIALOG_MATCHES[self.anchor_which.min(DIALOG_MATCHES.len() - 1)].0,
             ..AnchorForm::default()
         };
         if validate_anchor_form(&form).is_some() {
@@ -1180,7 +1201,10 @@ impl SignDocDialog {
             find,
             move |me, outcome, cx| {
                 let matches = match outcome {
-                    Ok(ok) => first_match(&ok.data),
+                    Ok(ok) => {
+                        me.anchor_found = Some(match_count(&ok.data));
+                        pick_match(&ok.data, form.which_match)
+                    }
                     Err(JobFail::Cancelled) => return,
                     Err(JobFail::Failed(message)) => {
                         me.error = Some(message);
@@ -1203,7 +1227,15 @@ impl SignDocDialog {
                     params,
                     move |me, outcome, cx| match outcome {
                         Ok(ok) => match first_placement(&ok.data) {
-                            Some(placement) => me.finish(&signer, &options, Some(&placement), cx),
+                            Some(placement) => {
+                                if let Some(settings) = me.ctx.settings.clone() {
+                                    let text = form.text.clone();
+                                    settings.update(cx, |panel, cx| {
+                                        panel.remember_sign_anchor(&text, cx);
+                                    });
+                                }
+                                me.finish(&signer, &options, Some(&placement), cx);
+                            }
                             None => {
                                 me.error = Some(t("signDoc.anchorOffPage"));
                                 cx.notify();
@@ -1220,12 +1252,6 @@ impl SignDocDialog {
         );
         cx.notify();
     }
-}
-
-/// Khớp đầu tiên của `sign.findAnchors`: (trang từ 0, hình chữ nhật).
-pub fn first_match(data: &Value) -> Option<(u64, [f64; 4])> {
-    let m = data.get("matches")?.as_array()?.first()?;
-    Some((m.get("pageIndex")?.as_u64()?, rect_of(m.get("rect")?)?))
 }
 
 /// Hộp đầu tiên của `sign.placeFromAnchor`.
@@ -1249,6 +1275,107 @@ fn rect_of(v: &Value) -> Option<[f64; 4]> {
 }
 
 impl SignDocDialog {
+    /// Phần còn lại của "Dưới chữ mốc" (R6.20): nút chữ mốc gần đây, vị trí so với chữ mốc, khớp đầu
+    /// hoặc cuối, và số chỗ tìm thấy ở lần ký trước nếu có.
+    fn anchor_section(
+        &self,
+        dark: bool,
+        colors: Colors,
+        small: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let entity = cx.entity();
+        let chips = div().flex().flex_row().flex_wrap().gap(px(6.)).children(
+            self.recent_anchors
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let entity = entity.clone();
+                    let value = text.clone();
+                    Button::new(
+                        gpui::ElementId::NamedInteger("sign-anchor-chip".into(), i as u64),
+                        self.anchor_focus[i].clone(),
+                    )
+                    .label(text.clone())
+                    .size(Size::Sm)
+                    .variant(chef_ui::button::Variant::Ghost)
+                    .dark(dark)
+                    .on_click(move |_, _, cx| {
+                        entity.update(cx, |me, cx| {
+                            me.anchor.update(cx, |input, cx| input.set_text(&value, cx));
+                            cx.notify();
+                        });
+                    })
+                })
+                .collect::<Vec<_>>(),
+        );
+        let pos_entity = entity.clone();
+        let pos_options: Vec<SharedString> =
+            DIALOG_POSITIONS.iter().map(|(_, k)| t(k).into()).collect();
+        let which_entity = entity.clone();
+        let which_options: Vec<SharedString> =
+            DIALOG_MATCHES.iter().map(|(_, k)| t(k).into()).collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(chips)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(12.))
+                    .child(
+                        div().flex_1().child(select_field(
+                            t("signDoc.anchorPosition"),
+                            Select::new(
+                                "sign-anchor-pos",
+                                t("signDoc.anchorPosition"),
+                                pos_options,
+                            )
+                            .selected(self.anchor_pos)
+                            .dark(dark)
+                            .on_change(move |i, _, cx| {
+                                pos_entity.update(cx, |me, cx| {
+                                    me.anchor_pos = i;
+                                    cx.notify();
+                                });
+                            }),
+                            dark,
+                        )),
+                    )
+                    .child(
+                        div().flex_1().child(select_field(
+                            t("signDoc.anchorWhich"),
+                            Select::new(
+                                "sign-anchor-which",
+                                t("signDoc.anchorWhich"),
+                                which_options,
+                            )
+                            .selected(self.anchor_which)
+                            .dark(dark)
+                            .on_change(move |i, _, cx| {
+                                which_entity.update(cx, |me, cx| {
+                                    me.anchor_which = i;
+                                    cx.notify();
+                                });
+                            }),
+                            dark,
+                        )),
+                    ),
+            )
+            .when_some(self.anchor_found.filter(|n| *n > 1), |d, n| {
+                d.child(
+                    div()
+                        .id("sign-anchor-found")
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(t_with("signDoc.anchorFound", &[("count", &n.to_string())])),
+                )
+            })
+            .into_any_element()
+    }
+
     /// Khối "Ô ký có sẵn" (R6.23): chọn ô trống sẽ ký vào và danh sách người ký của tài liệu (đã ký,
     /// chờ ký) theo thứ tự trong file.
     fn fields_section(
@@ -1595,6 +1722,7 @@ impl Render for SignDocDialog {
             ))
             .when(self.placement == 2, |d| {
                 d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
+                    .child(self.anchor_section(dark, colors, small, cx))
             })
             .when(self.placement == 3, |d| {
                 d.child(self.fields_section(dark, colors, small, cx))
@@ -1927,6 +2055,14 @@ impl Render for SignDocDialog {
         order.push(self.add_field_focus.clone());
         if self.placement == 2 {
             order.push(self.anchor.read(cx).focus_handle(cx));
+            order.extend(
+                self.anchor_focus
+                    .iter()
+                    .take(self.recent_anchors.len())
+                    .cloned(),
+            );
+            order.push(select::trigger_focus("sign-anchor-pos", window, cx));
+            order.push(select::trigger_focus("sign-anchor-which", window, cx));
         }
         if self.placement == 3
             && self
@@ -2279,8 +2415,17 @@ mod tests {
     #[test]
     fn anchor_results_are_read_from_the_core_payload() {
         let found = json!({"matches": [{"pageIndex": 2, "rect": [10.0, 20.0, 110.0, 40.0]}]});
-        assert_eq!(first_match(&found), Some((2, [10.0, 20.0, 110.0, 40.0])));
-        assert_eq!(first_match(&json!({"matches": []})), None);
+        assert_eq!(
+            pick_match(&found, crate::sign_anchor::WhichMatch::First),
+            Some((2, [10.0, 20.0, 110.0, 40.0]))
+        );
+        assert_eq!(
+            pick_match(
+                &json!({"matches": []}),
+                crate::sign_anchor::WhichMatch::First
+            ),
+            None
+        );
         let placed = json!({"placements": [{"pageIndex": 2, "rect": [5.0, 6.0, 7.0, 8.0], "anchorIndex": 0}]});
         let p = first_placement(&placed).unwrap();
         assert_eq!((p.page, p.rect), (2, [5.0, 6.0, 7.0, 8.0]));
@@ -2387,6 +2532,15 @@ mod tests {
             "signDoc.anchorEmpty",
             "signDoc.anchorMissing",
             "signDoc.anchorOffPage",
+            "signDoc.anchorPosition",
+            "signDoc.anchorBelow",
+            "signDoc.anchorAbove",
+            "signDoc.anchorRight",
+            "signDoc.anchorLeft",
+            "signDoc.anchorWhich",
+            "signDoc.anchorFirst",
+            "signDoc.anchorLast",
+            "signDoc.anchorFound",
             "signDoc.stampSection",
             "signDoc.seam",
             "signDoc.seamPick",

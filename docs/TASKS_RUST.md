@@ -55,12 +55,12 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 6. **R9.02:** mục Giới thiệu trong Cài đặt: "Đăng ký Mở bằng", chuột phải PDF, đặt mặc định, gỡ đăng ký.
 7. **R9.04:** bộ cài NSIS chưa có; cài và gỡ thử khi có.
 8. **R6.28 (dữ liệu):** cung cấp hoặc xác minh file chứng thư gốc NEAC và Ban Cơ yếu Chính phủ để nạp sẵn vào `core/chef_core/resources/certs/` (hiện chỉ có README).
-9. **MAN-5 (R6.23, 2026-12-10):** hộp thoại "Ký tài liệu" với vị trí "Ô ký có sẵn": ô chọn "Ô ký sẽ ký vào" và danh sách người ký (đã ký / chờ ký); xem trên tài liệu có hai ô trống trở lên.
+9. **MAN-5 (R6.23, 2026-12-10):** hộp thoại "Ký tài liệu" với vị trí "Ô ký có sẵn": ô chọn "Ô ký sẽ ký vào" và danh sách người ký (đã ký / chờ ký); xem trên tài liệu có hai ô trống trở lên. Cùng hộp thoại, vị trí "Dưới chữ mốc" (R6.20): nút chữ mốc gần đây, hai ô chọn vị trí và chỗ khớp.
 10. **MAN-6 (R9.12), R9.14–R9.16:** dùng hằng ngày một tuần, quyết định và gỡ Electron. **Không làm khi chưa có xác nhận của chủ dự án.**
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.20 (R6.12–R6.16 ✅ 2026-12-09/10, R6.23 ✅ 2026-12-10); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 58 đạt, 99 một phần, 7 chưa làm (2026-12-10).
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
 
 ## Tổng quan
 
@@ -2482,7 +2482,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I26
 - **Ghi chú:** (2026-12-08) Hộp thoại "Ký tài liệu" có lựa chọn vị trí "Dưới chữ mốc": nhập chữ mốc (không phân biệt hoa thường, bỏ dấu), gọi `sign.findAnchors` rồi `sign.placeFromAnchor` (không đổi tài liệu), lấy hộp của khớp đầu tiên rồi ký. Không thấy chữ mốc, hoặc hộp tràn trang, thì báo trong hộp thoại và không ký. 1 test thuần đọc kết quả lõi. E2E `e2e-native-sign-anchor.ps1` trên lõi thật, 4/4 PASS: chữ "SIGNER" ở (300, 300), hộp ký hiện ngay dưới chữ. **Chưa làm:** vị trí trên, trái, phải, lệch, căn lề, khớp cuối hoặc tất cả, xem trước các khớp trên trang, nhớ chữ mốc gần đây, chữ mốc khi ký hàng loạt từ hộp thoại.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-10) Hộp thoại ký, vị trí "Dưới chữ mốc": chọn vị trí so với chữ mốc (dưới, trên, phải, trái) và chỗ dùng khi chữ mốc xuất hiện nhiều lần (đầu tiên, cuối cùng; một chữ ký chỉ có một khung nên không có "tất cả"); chữ mốc ký thành công được nhớ (`signAnchors` trong cài đặt, tối đa 8, hoa thường và dấu không tạo mục trùng) và hiện thành nút điền nhanh; báo số chỗ tìm thấy khi lỗi. 3 test thuần mới trong `sign_anchor.rs`. E2E `e2e-native-sign-anchor.ps1` trên lõi thật, 8/8 PASS: "signer" đặt dưới "SIGNER"; chữ mốc lần trước hiện thành nút; gõ "giam doc" tìm được "GIÁM ĐỐC" (font Arial, hai chỗ), khung nằm bên phải chỗ cuối cùng, hai chữ ký đều nguyên vẹn; chữ mốc không có thì báo, không ký, không tạo bước mới. Đủ 3 tiêu chí. Còn có thể thêm sau (không thuộc tiêu chí): xem trước các khớp trên trang, chỉnh lệch và căn lề trong hộp thoại.
+- **Trạng thái:** ✅
 
 ### R6.21 · Tùy chọn kỹ thuật · S
 - **Mô tả:** tùy chọn SHA-256, cấp độ PAdES, máy chủ TSA (danh sách TSA Việt Nam, có dự phòng), và các thiết lập của chữ ký trong file.

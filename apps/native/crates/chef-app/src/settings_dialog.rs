@@ -556,6 +556,16 @@ impl SettingsPanel {
         }
     }
 
+    /// Nhớ chữ mốc vừa dùng để đặt chữ ký (R6.20): đưa lên đầu `signAnchors`, tối đa 8, hoa thường và
+    /// dấu không tạo mục thứ hai.
+    pub fn remember_sign_anchor(&mut self, text: &str, cx: &mut Context<Self>) {
+        let saved = crate::sign_anchor::remembered_anchors_of(&self.value("signAnchors"));
+        let list = crate::sign_anchor::remember_anchor(&saved, text);
+        if list != saved {
+            self.write_key("signAnchors", serde_json::json!(list), cx);
+        }
+    }
+
     /// Nơi ký mặc định đã dùng gần nhất (`signDefaultLocation`, R6.14).
     pub fn sign_default_location(&self) -> String {
         self.value("signDefaultLocation")

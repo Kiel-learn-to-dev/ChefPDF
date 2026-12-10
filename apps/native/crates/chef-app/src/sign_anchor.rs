@@ -301,6 +301,61 @@ pub fn fixed_placement_params(f: &FixedForm) -> Value {
     })
 }
 
+/// Vị trí hộp ký so với chữ mốc trong hộp thoại ký: (giá trị, khóa i18n). Chỉ số 0 là mặc định.
+pub const DIALOG_POSITIONS: [(Position, &str); 4] = [
+    (Position::Below, "signDoc.anchorBelow"),
+    (Position::Above, "signDoc.anchorAbove"),
+    (Position::Right, "signDoc.anchorRight"),
+    (Position::Left, "signDoc.anchorLeft"),
+];
+
+/// Khớp dùng khi ký một chữ ký: (giá trị, khóa i18n). Một chữ ký chỉ có một khung nên không có "tất cả".
+pub const DIALOG_MATCHES: [(WhichMatch, &str); 2] = [
+    (WhichMatch::First, "signDoc.anchorFirst"),
+    (WhichMatch::Last, "signDoc.anchorLast"),
+];
+
+/// Chữ mốc đã nhớ từ giá trị `signAnchors` của cài đặt (mảng chuỗi): bỏ rỗng, bỏ trùng theo khóa so
+/// sánh, tối đa `MAX_RECENT_ANCHORS`.
+pub fn remembered_anchors_of(value: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for text in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .rev()
+    {
+        out = remember_anchor(&out, text);
+    }
+    out
+}
+
+/// Khớp chọn được từ kết quả `sign.findAnchors` (theo thứ tự tài liệu): (trang từ 0, hình chữ nhật).
+pub fn pick_match(data: &Value, which: WhichMatch) -> Option<(u64, [f64; 4])> {
+    let matches = data.get("matches")?.as_array()?;
+    let m = match which {
+        WhichMatch::Last => matches.last()?,
+        _ => matches.first()?,
+    };
+    let rect = m.get("rect")?.as_array()?;
+    if rect.len() != 4 {
+        return None;
+    }
+    let mut r = [0.0; 4];
+    for (slot, v) in r.iter_mut().zip(rect) {
+        *slot = v.as_f64()?;
+    }
+    Some((m.get("pageIndex")?.as_u64()?, r))
+}
+
+/// Số khớp trong kết quả `sign.findAnchors`.
+pub fn match_count(data: &Value) -> usize {
+    data.get("matches")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,5 +446,48 @@ mod tests {
             fixed_placement_params(&FixedForm::default())["page"],
             "last"
         );
+    }
+
+    #[test]
+    fn remembered_anchors_keep_order_and_drop_duplicates() {
+        let v = json!(["GIÁM ĐỐC", "giam doc", "", 3, "Người ký"]);
+        assert_eq!(remembered_anchors_of(&v), ["GIÁM ĐỐC", "Người ký"]);
+        assert!(remembered_anchors_of(&json!(null)).is_empty());
+        let many: Vec<String> = (0..20).map(|i| format!("m{i}")).collect();
+        let got = remembered_anchors_of(&json!(many));
+        assert_eq!(got.len(), MAX_RECENT_ANCHORS);
+        assert_eq!(got[0], "m0");
+    }
+
+    #[test]
+    fn first_or_last_match_is_picked() {
+        let data = json!({"matches": [
+            {"pageIndex": 0, "rect": [1.0, 2.0, 3.0, 4.0]},
+            {"pageIndex": 2, "rect": [5.0, 6.0, 7.0, 8.0]},
+        ]});
+        assert_eq!(
+            pick_match(&data, WhichMatch::First),
+            Some((0, [1.0, 2.0, 3.0, 4.0]))
+        );
+        assert_eq!(
+            pick_match(&data, WhichMatch::Last),
+            Some((2, [5.0, 6.0, 7.0, 8.0]))
+        );
+        assert_eq!(match_count(&data), 2);
+        assert_eq!(pick_match(&json!({"matches": []}), WhichMatch::Last), None);
+        assert_eq!(match_count(&json!({})), 0);
+    }
+
+    #[test]
+    fn dialog_positions_send_the_core_names() {
+        let params = place_from_anchor_params(
+            &AnchorForm {
+                text: "x".into(),
+                position: DIALOG_POSITIONS[2].0,
+                ..AnchorForm::default()
+            },
+            &[(0, [0.0, 0.0, 1.0, 1.0])],
+        );
+        assert_eq!(params["position"], "right");
     }
 }
