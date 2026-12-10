@@ -278,27 +278,41 @@ print(";".join(out))
     $f1 = Probe $fields
     Expect 'R6.23 an empty signature field is created for someone else' ($f1 -match '^Signature1:empty:36,') "fields=$f1"
 
-    # 2) Ký vào ô có sẵn: không tạo thêm ô.
+    # 1b) Ô trống thứ hai cùng trang: xếp lên trên, không đè ô thứ nhất.
+    Open-Sign
+    ClickAt 'sign-add-field'
+    SaveAndWait 2
+    WaitFor { ((Probe $fields) -split ';').Count -eq 2 } 'second empty field saved' 60
+    $f1b = Probe $fields
+    $parts = $f1b -split ';'
+    $r1 = @((($parts[0] -split ':')[2] -split ',') | ForEach-Object { [int]$_ })
+    $r2 = @((($parts[1] -split ':')[2] -split ',') | ForEach-Object { [int]$_ })
+    Expect 'R6.23 a second empty field is stacked above the first, not on top of it' ($parts[1] -match '^Signature2:empty:' -and $r2[1] -ge $r1[3]) "fields=$f1b"
+
+    # 2) Chọn ô cụ thể: ký vào ô thứ hai, ô thứ nhất vẫn trống, không tạo thêm ô.
     Open-Sign
     PickSelect 'sign-placement' 3
-    ClickControl 'sign-dialog-run'
-    SaveAndWait 2
-    WaitFor { (Probe $fields) -match 'signed' } 'signature saved in the ready-made field' 60
-    $f2 = Probe $fields
-    Expect 'R6.17 signing goes into the existing field and creates no new one' ($f2 -match '^Signature1:signed:36,' -and ($f2 -split ';').Count -eq 1) "fields=$f2"
-
-    # 3) Người thứ hai ký tiếp: chữ ký trước vẫn hợp lệ, thứ tự ký được ghi.
-    Open-Sign
-    PickSelect 'sign-placement' 1
+    WaitFor { $null -ne (Ctrl (State) 'sign-field') } 'empty-field picker loaded' 60
+    PickSelect 'sign-field' 1
     ClickControl 'sign-dialog-run'
     SaveAndWait 3
+    WaitFor { (Probe $fields) -match 'signed' } 'signature saved in the chosen field' 60
+    $f2 = Probe $fields
+    Expect 'R6.23 signing goes into the chosen field (the second), the first stays empty' ($f2 -match '^Signature1:empty:' -and $f2 -match ';Signature2:signed:' -and ($f2 -split ';').Count -eq 2) "fields=$f2"
+
+    # 3) Người thứ hai ký vào ô còn lại: chữ ký trước vẫn hợp lệ, thứ tự ký được ghi.
+    Open-Sign
+    PickSelect 'sign-placement' 3
+    WaitFor { $null -ne (Ctrl (State) 'sign-field') } 'empty-field picker loaded again' 60
+    ClickControl 'sign-dialog-run'
+    SaveAndWait 4
     WaitFor { (Probe $verify) -match '^2 ' } 'two signatures saved' 60
     $v = Probe $verify
     Expect 'R6.23 the second signer does not break the first signature' ($v -match '^2 intact intact ') "verify=$v"
     $ends = ($v -split ' ')[3..4]
     Expect 'R6.23 the signing order is recorded in the file (first signature ends before the second)' ([int64]$ends[0] -lt [int64]$ends[1]) "verify=$v"
     $f3 = Probe $fields
-    Expect 'R6.17 the second signature is in a new field, the first stays put' ($f3 -match '^Signature1:signed:36,' -and ($f3 -split ';').Count -eq 2) "fields=$f3"
+    Expect 'R6.23 both ready-made fields are signed and no new field is created' ($f3 -match '^Signature1:signed:' -and $f3 -match ';Signature2:signed:' -and ($f3 -split ';').Count -eq 2) "fields=$f3"
 }
 
 catch {

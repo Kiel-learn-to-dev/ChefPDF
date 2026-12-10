@@ -1,11 +1,12 @@
-//! Hộp thoại "Ký tài liệu" viết tay (TASKS_RUST R6.17, R6.14, R6.21 một phần; FEATURES I26, I27): ký
-//! bằng file chứng thư `.pfx`/`.p12` với `sign.pades`, qua `ApplyRevision` (một bước mới, sau đó tài
-//! liệu chuyển sang trạng thái đã ký). Chọn file, mật khẩu (ẩn, không lưu; lõi không ghi vào nhật ký),
-//! lý do, nơi ký, cấp độ (B-B hoặc B-T với máy chủ TSA trong Cài đặt) và vị trí (ẩn hoặc góc phải dưới
-//! trang đang xem). Tham số do `sign_request::build_sign_request` dựng.
+//! Hộp thoại "Ký tài liệu" viết tay (TASKS_RUST R6.14, R6.17, R6.20–R6.23 một phần; FEATURES I26,
+//! I27, I30): ký bằng file chứng thư `.pfx`/`.p12` hoặc chứng thư trong kho Windows với `sign.pades`,
+//! qua `ApplyRevision` (một bước mới, sau đó tài liệu chuyển sang trạng thái đã ký). Chọn chứng thư,
+//! mật khẩu (ẩn, không lưu; lõi không ghi vào nhật ký), lý do, nơi ký, cấp độ (B-B hoặc B-T với máy chủ
+//! TSA trong Cài đặt), chứng nhận, mẫu chữ ký, định dạng ngày giờ và vị trí: ẩn, góc phải dưới trang
+//! đang xem, dưới chữ mốc, hoặc ô ký có sẵn (chọn ô trống cụ thể, xem danh sách người ký; R6.23).
+//! Tham số do `sign_request::build_sign_request` dựng.
 //!
-//! Chưa có: chứng thư trong kho Windows và token (R6.04–R6.06), kéo khung lên trang, ô ký sẵn, chữ mốc
-//! (R6.17, R6.20), mẫu chữ ký (R6.07–R6.13), ký nhiều người (R6.23), định dạng ngày giờ (R6.14).
+//! Chưa có: token (R6.05), kéo khung lên trang.
 //! Lý do: lý do có sẵn và lý do đã nhập gần đây hiện thành nút bấm điền vào ô (R6.14).
 
 use chef_ui::button::{Button, Size};
@@ -29,6 +30,7 @@ use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, select_field, spawn_job,
     wire,
 };
+use crate::sig_multi::{FieldRow, PickError, empty_rows, field_rows, pick_field, stacked_rect};
 use crate::sign_anchor::{AnchorForm, place_from_anchor_params, validate_anchor_form};
 use crate::sign_request::{
     CertifyMode, DigestName, ResolvedPlacement, SignLevel, SignOptionsDraft, SignRequestError,
@@ -343,6 +345,10 @@ pub struct SignDocDialog {
     add_field_focus: FocusHandle,
     /// Tên ô ký rỗng có sẵn sẽ ký vào (lõi vẽ khung ngay trong ô đó; không gửi page/rect).
     pending_field: Option<String>,
+    /// Ô ký của tài liệu (R6.23), đọc khi chọn "Ô ký có sẵn"; None khi chưa đọc.
+    fields: Option<Vec<FieldRow>>,
+    /// Ô trống đã chọn, chỉ số trong `empty_rows(fields)`.
+    field_choice: usize,
     /// Ảnh trong khung chữ ký nhìn thấy (R6.15 một phần): cách đặt và file ảnh.
     img_layout: usize,
     img_path: Option<String>,
@@ -447,6 +453,8 @@ impl SignDocDialog {
             pick_focus: cx.focus_handle(),
             add_field_focus: cx.focus_handle(),
             pending_field: None,
+            fields: None,
+            field_choice: 0,
             img_layout: 0,
             img_path: None,
             img_pick_focus: cx.focus_handle(),
@@ -1009,15 +1017,16 @@ impl SignDocDialog {
         }
     }
 
-    /// Ký vào ô ký rỗng có sẵn: `sign.listFields` (không đổi tài liệu), lấy ô chưa ký đầu tiên. Không có
-    /// ô trống thì báo, không ký.
-    fn resolve_field(
-        &mut self,
-        signer: SignerChoice,
-        options: SignOptionsDraft,
-        cx: &mut Context<Self>,
-    ) {
-        self.error = None;
+    /// Tên ô trống đang chọn trong danh sách đã đọc; None khi chưa đọc hoặc không có ô trống.
+    fn chosen_field(&self) -> Option<String> {
+        let rows = self.fields.as_ref()?;
+        empty_rows(rows)
+            .get(self.field_choice)
+            .map(|r| r.name.clone())
+    }
+
+    /// Đọc danh sách ô ký (`sign.listFields`, không đổi tài liệu) để chọn ô và hiện người ký.
+    fn load_fields(&mut self, cx: &mut Context<Self>) {
         let ctx = self.ctx.clone();
         spawn_job(
             self,
@@ -1027,17 +1036,11 @@ impl SignDocDialog {
             "sign.listFields",
             json!({}),
             move |me, outcome, cx| match outcome {
-                Ok(ok) => match first_empty_field(&ok.data) {
-                    Some(placement) => {
-                        // Ô có sẵn: chỉ gửi tên ô, lõi tự lấy vị trí của ô.
-                        me.pending_field = placement.field_name;
-                        me.finish(&signer, &options, None, cx);
-                    }
-                    None => {
-                        me.error = Some(t("signDoc.noEmptyField"));
-                        cx.notify();
-                    }
-                },
+                Ok(ok) => {
+                    me.fields = Some(field_rows(&ok.data));
+                    me.field_choice = 0;
+                    cx.notify();
+                }
                 Err(JobFail::Cancelled) => {}
                 Err(JobFail::Failed(message)) => {
                     me.error = Some(message);
@@ -1048,8 +1051,80 @@ impl SignDocDialog {
         cx.notify();
     }
 
-    /// Thêm một ô ký trống vào trang đang xem để người khác ký sau (`sign.addField`, có hoàn tác).
+    /// Ký vào ô ký rỗng có sẵn: đọc lại `sign.listFields` lúc ký. Đã chọn ô thì chỉ ký vào đúng ô đó
+    /// (ô vừa được ký hoặc không còn thì báo, không chuyển sang ô khác); chưa chọn thì lấy ô trống đầu
+    /// tiên. Không có ô trống thì báo, không ký.
+    fn resolve_field(
+        &mut self,
+        signer: SignerChoice,
+        options: SignOptionsDraft,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = None;
+        let wanted = self.chosen_field();
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.listFields",
+            json!({}),
+            move |me, outcome, cx| match outcome {
+                Ok(ok) => {
+                    let rows = field_rows(&ok.data);
+                    match pick_field(&rows, wanted.as_deref()) {
+                        Ok(name) => {
+                            // Ô có sẵn: chỉ gửi tên ô, lõi tự lấy vị trí của ô.
+                            me.pending_field = Some(name);
+                            me.finish(&signer, &options, None, cx);
+                        }
+                        Err(problem) => {
+                            me.error = Some(t(match problem {
+                                PickError::NoneEmpty => "signDoc.noEmptyField",
+                                PickError::Gone => "signDoc.fieldGone",
+                            }));
+                            me.fields = Some(rows);
+                            me.field_choice = 0;
+                            cx.notify();
+                        }
+                    }
+                }
+                Err(JobFail::Cancelled) => {}
+                Err(JobFail::Failed(message)) => {
+                    me.error = Some(message);
+                    cx.notify();
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// Thêm một ô ký trống vào trang đang xem để người khác ký sau (`sign.addField`, có hoàn tác). Ô
+    /// mới đặt ở góc trái dưới; đã có ô ở đó thì xếp lên trên, không đè.
     fn add_empty_field(&mut self, cx: &mut Context<Self>) {
+        self.error = None;
+        let ctx = self.ctx.clone();
+        spawn_job(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "sign.listFields",
+            json!({}),
+            move |me, outcome, cx| match outcome {
+                Ok(ok) => me.emit_add_field(&field_rows(&ok.data), cx),
+                Err(JobFail::Cancelled) => {}
+                Err(JobFail::Failed(message)) => {
+                    me.error = Some(message);
+                    cx.notify();
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn emit_add_field(&mut self, rows: &[FieldRow], cx: &mut Context<Self>) {
         let page = self.ctx.target_pages.first().copied().unwrap_or(0);
         let (w, h) = self
             .ctx
@@ -1062,6 +1137,7 @@ impl SignDocDialog {
         let width = rect[2] - rect[0];
         rect[0] = MARGIN_PT;
         rect[2] = MARGIN_PT + width;
+        let rect = stacked_rect(rect, page as u64, rows, f64::from(h));
         let mut params = json!({"page": page, "rect": rect});
         let label = self.reason.read(cx).text().trim().to_string();
         if !label.is_empty() {
@@ -1152,20 +1228,6 @@ pub fn first_match(data: &Value) -> Option<(u64, [f64; 4])> {
     Some((m.get("pageIndex")?.as_u64()?, rect_of(m.get("rect")?)?))
 }
 
-/// Ô ký rỗng (chưa ký, có vị trí) đầu tiên của `sign.listFields`.
-pub fn first_empty_field(data: &Value) -> Option<ResolvedPlacement> {
-    data.get("fields")?.as_array()?.iter().find_map(|f| {
-        if f.get("signed").and_then(Value::as_bool) != Some(false) {
-            return None;
-        }
-        Some(ResolvedPlacement {
-            page: f.get("page")?.as_u64()?,
-            rect: rect_of(f.get("rect")?)?,
-            field_name: Some(f.get("fieldName")?.as_str()?.to_string()),
-        })
-    })
-}
-
 /// Hộp đầu tiên của `sign.placeFromAnchor`.
 pub fn first_placement(data: &Value) -> Option<ResolvedPlacement> {
     let p = data.get("placements")?.as_array()?.first()?;
@@ -1187,6 +1249,84 @@ fn rect_of(v: &Value) -> Option<[f64; 4]> {
 }
 
 impl SignDocDialog {
+    /// Khối "Ô ký có sẵn" (R6.23): chọn ô trống sẽ ký vào và danh sách người ký của tài liệu (đã ký,
+    /// chờ ký) theo thứ tự trong file.
+    fn fields_section(
+        &self,
+        dark: bool,
+        colors: Colors,
+        small: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let note = |id: &'static str, text: String| {
+            div()
+                .id(id)
+                .text_size(px(small))
+                .text_color(rgba(colors.muted))
+                .child(text)
+        };
+        let Some(rows) = self.fields.as_ref() else {
+            return note("sign-fields-loading", t("signDoc.fieldsLoading")).into_any_element();
+        };
+        let page_word = t("signDoc.page");
+        let empties = empty_rows(rows);
+        let mut body = div().flex().flex_col().gap(px(6.));
+        if empties.is_empty() {
+            body = body.child(note("sign-fields-none", t("signDoc.noEmptyField")));
+        } else {
+            let options: Vec<SharedString> = empties
+                .iter()
+                .map(|r| crate::sig_multi::row_title(r, &page_word).into())
+                .collect();
+            let choice_entity = cx.entity();
+            body = body.child(select_field(
+                t("signDoc.field"),
+                Select::new("sign-field", t("signDoc.field"), options)
+                    .selected(self.field_choice.min(empties.len() - 1))
+                    .dark(dark)
+                    .on_change(move |i, _, cx| {
+                        choice_entity.update(cx, |me, cx| {
+                            me.field_choice = i;
+                            cx.notify();
+                        });
+                    }),
+                dark,
+            ));
+        }
+        if !rows.is_empty() {
+            let mut list = div()
+                .id("sign-signers")
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .text_size(px(small))
+                .child(
+                    div()
+                        .text_color(rgba(colors.muted))
+                        .child(t("signDoc.signers")),
+                );
+            for (i, row) in rows.iter().enumerate() {
+                let (mark, state) = if row.signed {
+                    ("✓", t("signDoc.fieldSigned"))
+                } else {
+                    ("○", t("signDoc.fieldPending"))
+                };
+                list = list.child(
+                    div()
+                        .id(("sign-signer-row", i))
+                        .flex()
+                        .gap(px(6.))
+                        .text_color(rgba(colors.text))
+                        .child(format!("{}. {mark}", i + 1))
+                        .child(crate::sig_multi::row_title(row, &page_word))
+                        .child(div().text_color(rgba(colors.muted)).child(state)),
+                );
+            }
+            body = body.child(list);
+        }
+        body.into_any_element()
+    }
+
     /// Khối chọn ảnh từ thư viện: ẩn khi chưa mở; chưa mở khóa thì hỏi mật khẩu, mở rồi thì liệt kê mục.
     fn library_section(
         &self,
@@ -1445,6 +1585,9 @@ impl Render for SignDocDialog {
                     .on_change(move |i, _, cx| {
                         placement_entity.update(cx, |me, cx| {
                             me.placement = i;
+                            if i == 3 && me.fields.is_none() {
+                                me.load_fields(cx);
+                            }
                             cx.notify();
                         });
                     }),
@@ -1452,6 +1595,9 @@ impl Render for SignDocDialog {
             ))
             .when(self.placement == 2, |d| {
                 d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
+            })
+            .when(self.placement == 3, |d| {
+                d.child(self.fields_section(dark, colors, small, cx))
             })
             .child(
                 div().flex().child(
@@ -1782,6 +1928,14 @@ impl Render for SignDocDialog {
         if self.placement == 2 {
             order.push(self.anchor.read(cx).focus_handle(cx));
         }
+        if self.placement == 3
+            && self
+                .fields
+                .as_ref()
+                .is_some_and(|r| r.iter().any(|f| !f.signed))
+        {
+            order.push(select::trigger_focus("sign-field", window, cx));
+        }
         if self.placement != 0 {
             if !self.tpl_entries.is_empty() {
                 order.push(select::trigger_focus("sign-tpl", window, cx));
@@ -1875,25 +2029,6 @@ pub fn open(
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn the_first_unsigned_field_is_chosen_for_a_ready_made_box() {
-        let data = json!({"fields": [
-            {"fieldName": "Signature1", "page": 0, "rect": [10.0, 10.0, 90.0, 40.0], "signed": true},
-            {"fieldName": "Signature2", "page": 1, "rect": [10.0, 20.0, 110.0, 70.0], "signed": false},
-            {"fieldName": "Signature3", "page": 1, "rect": [10.0, 90.0, 110.0, 140.0], "signed": false},
-        ]});
-        let p = first_empty_field(&data).unwrap();
-        assert_eq!(p.field_name.as_deref(), Some("Signature2"));
-        assert_eq!((p.page, p.rect), (1, [10.0, 20.0, 110.0, 70.0]));
-        assert!(first_empty_field(&json!({"fields": []})).is_none());
-        let hidden =
-            json!({"fields": [{"fieldName": "S", "page": 0, "rect": null, "signed": false}]});
-        assert!(
-            first_empty_field(&hidden).is_none(),
-            "ô không có vị trí không dùng được"
-        );
-    }
 
     #[test]
     fn shown_name_drops_the_folder() {
@@ -2218,6 +2353,13 @@ mod tests {
             "signDoc.byField",
             "signDoc.addField",
             "signDoc.noEmptyField",
+            "signDoc.field",
+            "signDoc.fieldGone",
+            "signDoc.fieldsLoading",
+            "signDoc.signers",
+            "signDoc.fieldSigned",
+            "signDoc.fieldPending",
+            "signDoc.page",
             "signDoc.tpl",
             "signDoc.tplNone",
             "signDoc.libPick",

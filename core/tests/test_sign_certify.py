@@ -381,7 +381,14 @@ def test_list_fields_reports_each_field_and_does_not_change_the_document(
         "sign.addField", {"page": 0, "rect": [10.0, 10.0, 90.0, 50.0], "fieldName": "A"}, sid
     )
     harness.op(
-        "sign.addField", {"page": 1, "rect": [20.0, 30.0, 70.0, 60.0], "fieldName": "B"}, sid
+        "sign.addField",
+        {
+            "page": 1,
+            "rect": [20.0, 30.0, 70.0, 60.0],
+            "fieldName": "B",
+            "signerLabel": "Giám đốc",
+        },
+        sid,
     )
     harness.op(
         "sign.pades", {"pfxPath": str(pki.pfx_a()), "password": PASSWORD_A, "fieldName": "A"}, sid
@@ -391,8 +398,20 @@ def test_list_fields_reports_each_field_and_does_not_change_the_document(
 
     listed = _fields(harness, sid)
     assert listed == [
-        {"fieldName": "A", "page": 0, "rect": [10.0, 10.0, 90.0, 50.0], "signed": True},
-        {"fieldName": "B", "page": 1, "rect": [20.0, 30.0, 70.0, 60.0], "signed": False},
+        {
+            "fieldName": "A",
+            "page": 0,
+            "rect": [10.0, 10.0, 90.0, 50.0],
+            "signed": True,
+            "label": None,
+        },
+        {
+            "fieldName": "B",
+            "page": 1,
+            "rect": [20.0, 30.0, 70.0, 60.0],
+            "signed": False,
+            "label": "Giám đốc",
+        },
     ]
     assert _revision(harness, sid) == before
     assert harness.call("session.state", {"sessionId": sid}) == state_before

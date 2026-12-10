@@ -250,6 +250,7 @@ def test_signature_field_is_created_by_sign_add_field(runner: Runner, tmp_path: 
     listed = runner.data("sign.listFields", {}, rev)["fields"]
     assert [f["fieldName"] for f in listed] == ["NguoiKy1"]
     assert listed[0]["signed"] is False
+    assert listed[0]["label"] == "Giám đốc"
 
 
 def test_signature_fields_survive_form_fill_and_flatten(runner: Runner, tmp_path: Path) -> None:

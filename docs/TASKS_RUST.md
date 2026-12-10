@@ -59,7 +59,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.20, R6.23 (R6.12–R6.16 ✅ 2026-12-09/10); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03, R6.20 (R6.12–R6.16 ✅ 2026-12-09/10, R6.23 ✅ 2026-12-10); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 47 đạt, 99 một phần, 18 chưa làm.
 
 ## Tổng quan
 
@@ -2515,7 +2515,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I30
 - **Ghi chú:** (2026-12-08) Hộp thoại ký có nút "Thêm ô ký trống cho người khác" (`sign.addField`, có hoàn tác; tên người cần ký lấy từ ô "Lý do" nếu có) và vị trí "Ô ký có sẵn" (`sign.listFields`, ký vào ô trống đầu tiên). E2E `sign-flow` trên lõi thật với file .pfx: ô trống tạo ở góc trái dưới; ký vào ô có sẵn không tạo thêm ô; người thứ hai ký tiếp, hai chữ ký đều hợp lệ (pyHanko), chữ ký trước kết thúc trước chữ ký sau (thứ tự ký ghi trong file). **Chưa làm:** chọn ô cụ thể khi có nhiều ô trống (hiện lấy ô đầu), danh sách người cần ký, E2E trên Adobe/Foxit (R6.19).
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-10) Chọn ô cụ thể và danh sách người ký: `sign.listFields` trả thêm `label` (người cần ký, `/TU` của ô, kế thừa từ ô cha; pytest `test_sign_certify`, `test_forms_create_flatten`). Chọn "Ô ký có sẵn" thì hộp thoại đọc danh sách ô, hiện ô chọn "Ô ký sẽ ký vào" (người cần ký · trang) cho các ô trống và danh sách người ký theo thứ tự trong file (đã ký / chờ ký). Lúc ký đọc lại danh sách: ô đã chọn vừa được ký hoặc không còn thì báo, không chuyển sang ô khác (`sig_multi::pick_field`). Ô trống mới không đè ô cũ: xếp lên trên từng nấc (`sig_multi::stacked_rect`). 4 test thuần trong `sig_multi.rs`. E2E `sign-flow` trên lõi thật: tạo hai ô trống (ô thứ hai nằm trên ô thứ nhất), ký vào ô **thứ hai**, ô thứ nhất vẫn trống; người thứ hai ký vào ô còn lại, hai chữ ký đều hợp lệ, thứ tự ký ghi trong file, không tạo thêm ô. Kiểm trên Adobe/Foxit thuộc MAN-2 (R6.19).
+- **Trạng thái:** ✅
 
 ### R6.24 · Ký hàng loạt · M
 - **Mô tả:** ký nhiều file trong một lần, nhập PIN một lần, kết hợp với quy trình. Báo lỗi từng file.

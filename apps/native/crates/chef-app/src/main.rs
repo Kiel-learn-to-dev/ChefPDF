@@ -133,6 +133,7 @@ mod sig_draw;
 mod sig_library;
 mod sig_library_dialog;
 mod sig_library_model;
+mod sig_multi;
 mod sig_separate_model;
 mod sig_vault;
 mod sign_anchor;

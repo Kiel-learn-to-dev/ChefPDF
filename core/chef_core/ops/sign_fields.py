@@ -112,6 +112,7 @@ def list_fields_op(ctx: OpContext, p: ListFieldsParams) -> OpOutput:
             "page": info.page,
             "rect": list(info.rect) if info.rect is not None else None,
             "signed": info.signed,
+            "label": info.label,
         }
         for info in infos
     ]

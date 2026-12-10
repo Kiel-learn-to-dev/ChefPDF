@@ -22,6 +22,31 @@ class SignatureFieldInfo:
     page: int | None  # 0-based, None if the widget is not on any page
     rect: Rect | None  # None when the field has no widget
     signed: bool
+    label: str | None = None  # who must sign here: the field's tooltip (/TU), None when absent
+
+
+def _text(obj: Any) -> str:
+    """A PDF text string as Python text (UTF-16 or UTF-8 with BOM, else PDFDocEncoding)."""
+    data = bytes(obj)
+    if data.startswith(b"\xfe\xff"):
+        return data[2:].decode("utf-16-be", errors="replace")
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data[3:].decode("utf-8", errors="replace")
+    return data.decode("latin-1", errors="replace")
+
+
+def _label_of(node: pikepdf.Dictionary) -> str | None:
+    """The /TU of the field, inherited from a parent field when the terminal node has none."""
+    current: Any = node
+    for _ in range(32):  # field trees are shallow; the bound guards against /Parent cycles
+        if not isinstance(current, pikepdf.Dictionary):
+            return None
+        value = current.get("/TU")
+        if isinstance(value, pikepdf.String):
+            text = _text(value).strip()
+            return text or None
+        current = current.get("/Parent")
+    return None
 
 
 def _objgen(obj: Any) -> tuple[int, int] | None:
@@ -85,6 +110,7 @@ def list_signature_fields(pdf: pikepdf.Pdf) -> list[SignatureFieldInfo]:
                 page=_page_of(pdf, node),
                 rect=_rect_of(node),
                 signed="/V" in node and node["/V"] is not None,
+                label=_label_of(node),
             )
         )
     return infos
