@@ -464,15 +464,44 @@ impl Render for DiagnoseDialog {
                 value: Some(format!("{overall:?}").to_lowercase()),
                 bounds: None,
             });
+            // Kết luận chung và nút chép báo cáo cùng một hàng, trên danh sách bước (không phải cuộn).
+            let copy_entity = entity.clone();
+            let mut copy_side = div().flex().flex_none().items_center().gap(px(8.));
+            if self.copied {
+                copy_side = copy_side.child(
+                    div()
+                        .text_size(px(small))
+                        .text_color(rgba(colors.muted))
+                        .child(t("diag.copied")),
+                );
+            }
+            copy_side = copy_side.child(
+                Button::new("diag-copy", self.copy_focus.clone())
+                    .label(t("diag.copy"))
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm)
+                    .dark(dark)
+                    .on_click(move |_, _, cx| {
+                        copy_entity.update(cx, |me, cx| me.copy_report(cx));
+                    }),
+            );
             main = main.child(
                 div()
                     .flex()
                     .items_center()
+                    .justify_between()
                     .gap(px(8.))
-                    .text_color(rgba(overall_color))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(div().font_weight(gpui::FontWeight::BOLD).child(glyph))
-                    .child(t(key)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_color(rgba(overall_color))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(div().font_weight(gpui::FontWeight::BOLD).child(glyph))
+                            .child(t(key)),
+                    )
+                    .child(copy_side),
             );
 
             for step in steps {
@@ -482,7 +511,8 @@ impl Render for DiagnoseDialog {
                 let mut row = div()
                     .flex()
                     .gap(px(10.))
-                    .p(px(8.))
+                    .px(px(10.))
+                    .py(px(6.))
                     .border_1()
                     .border_color(rgba(if step.status == Status::Fail {
                         colors.danger
@@ -503,7 +533,7 @@ impl Render for DiagnoseDialog {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.))
+                    .gap(px(1.))
                     .child(
                         div()
                             .flex()
@@ -562,28 +592,10 @@ impl Render for DiagnoseDialog {
             }
         }
 
-        let copy_entity = entity.clone();
-        let mut copy_row = div().flex().items_center().gap(px(10.)).child(
-            Button::new("diag-copy", self.copy_focus.clone())
-                .label(t("diag.copy"))
-                .variant(Variant::Ghost)
-                .size(Size::Sm)
-                .dark(dark)
-                .disabled(self.steps.is_none())
-                .on_click(move |_, _, cx| {
-                    copy_entity.update(cx, |me, cx| me.copy_report(cx));
-                }),
-        );
-        if self.copied {
-            copy_row = copy_row.child(
-                div()
-                    .text_size(px(small))
-                    .text_color(rgba(colors.muted))
-                    .child(t("diag.copied")),
-            );
+        let mut tab_order = vec![select_focus];
+        if self.steps.is_some() {
+            tab_order.push(self.copy_focus.clone());
         }
-        main = main.child(copy_row);
-
         let dialog = TaskDialog::new("diag-dialog", t("diag.title"), dark)
             .icon("icons/stethoscope.svg")
             .size(Width::Lg)
@@ -592,7 +604,7 @@ impl Render for DiagnoseDialog {
             .child(main)
             .run_label(t("diag.rerun"))
             .can_run(!self.runner.running && !self.scan_runner.running)
-            .tab_order(vec![select_focus, self.copy_focus.clone()]);
+            .tab_order(tab_order);
         wire(dialog, self, cx, |me, cx| me.rerun(cx))
     }
 }

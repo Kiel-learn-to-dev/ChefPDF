@@ -197,6 +197,32 @@ pdf.save(sys.argv[1])
     Expect 'R6.06 copy report enabled after diagnosis' ($null -ne $copy -and (-not $copy.disabled)) 'copy disabled'
     Send "screenshot $(Join-Path $env:TEMP 'chef-token-diag.bmp')" | Out-Null
 
+    # Chọn driver cụ thể (khi máy có driver): đường tham số modulePath đến lõi thật
+    $opt = $null
+    ClickControl 'diag-driver'
+    try {
+        WaitFor { $null -ne (Ctrl (State) 'diag-driver-opt-1') } 'driver option 1' 5
+        $opt = Ctrl (State) 'diag-driver-opt-1'
+    } catch {
+        Write-Output 'SKIP R6.06 driver choice: no driver found on this computer'
+        Send 'key 27' | Out-Null
+        Start-Sleep -Milliseconds 300
+    }
+    if ($null -ne $opt) {
+        ClickControl 'diag-driver-opt-1'
+        WaitFor {
+            $s = State
+            $run = Ctrl $s 'diag-dialog-run'
+            $found = Ctrl $s 'diag-step-driver_found'
+            return ($null -ne $run -and (-not $run.disabled) -and $null -ne $found -and $null -ne (Ctrl $s 'diag-overall') -and ([string](Ctrl $s 'diag-driver').value) -ne '' )
+        } 'diagnosis with chosen driver' 90
+        $s = State
+        $found = Ctrl $s 'diag-step-driver_found'
+        $sel = Ctrl $s 'diag-driver'
+        Expect 'R6.06 chosen driver reaches the core' (([string]$found.value).StartsWith('ok |')) "driver_found: $($found.value); select: $($sel.name) / $($sel.value)"
+        Expect 'R6.06 chosen driver stays selected' ([string]$sel.value -eq [string]$opt.name -or [string]$sel.name -eq [string]$opt.name) "select: $($sel.name) / $($sel.value), option: $($opt.name)"
+    }
+
     ClickControl 'diag-dialog-run'
     Wait-Diagnosis 'rerun finished'
     Expect 'R6.06 rerun keeps eight steps' ((StepIds (State)).Count -eq 8) 'step count changed'
