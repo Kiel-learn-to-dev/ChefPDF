@@ -64,7 +64,7 @@ pub(crate) fn icon_glyph(icon: Icon) -> &'static str {
 }
 
 /// Màu trạng thái lấy từ token: thành công hoặc cảnh báo.
-fn tone_pack(dark: bool, success: bool) -> u32 {
+pub(crate) fn tone_pack(dark: bool, success: bool) -> u32 {
     use chef_theme::{dark as d, light as l};
     use chef_ui::button::pack;
     match (dark, success) {

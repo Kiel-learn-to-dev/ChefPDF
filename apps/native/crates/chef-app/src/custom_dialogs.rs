@@ -520,7 +520,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         NO_DOC,
         &["sign.diagnoseToken", "sign.driverScan"],
         true,
-        crate::cert_manager::open,
+        crate::diagnose::open,
     ),
     spec(
         C::SigLibrary,

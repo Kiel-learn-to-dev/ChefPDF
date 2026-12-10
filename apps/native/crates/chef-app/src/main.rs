@@ -53,6 +53,7 @@ mod debug;
 #[path = "debug_stub.rs"]
 mod debug;
 mod diag_model;
+mod diagnose;
 #[cfg(windows)]
 mod dialogs;
 #[cfg(not(windows))]

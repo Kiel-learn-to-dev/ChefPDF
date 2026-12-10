@@ -2552,7 +2552,14 @@
     "driverLabel": "Driver",
     "noDriver": "not chosen (the first driver found is used)",
     "reportTitle": "Chef PDF: token diagnosis report",
-    "generatedAt": "Time"
+    "generatedAt": "Time",
+    "driverSelect": "Driver to check",
+    "driverAuto": "Automatic (first driver found)",
+    "driversFound_one": "Found {{count}} token driver on this computer.",
+    "driversFound_other": "Found {{count}} token drivers on this computer.",
+    "driversNone": "No token driver from a known CA was found. Install the CA's token software, then click Run again.",
+    "scanError": "Could not scan for drivers: {{message}}",
+    "error": "Could not run the diagnosis: {{message}}"
   },
   "sig": {
     "status": {

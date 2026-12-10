@@ -1,6 +1,5 @@
 //! Mô hình chẩn đoán token (TASKS_RUST R6.06, FEATURES I6, I7): port `diagModel.ts`. Logic thuần:
 //! sắp bước, đếm trạng thái, kết quả chung, cảnh báo PIN, báo cáo văn bản cho hỗ trợ.
-#![allow(dead_code)]
 
 use serde_json::Value;
 

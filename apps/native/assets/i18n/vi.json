@@ -2532,7 +2532,13 @@
     "driverLabel": "Driver",
     "noDriver": "chưa chọn (dùng driver tìm thấy đầu tiên)",
     "reportTitle": "Chef PDF: báo cáo chẩn đoán token",
-    "generatedAt": "Thời điểm"
+    "generatedAt": "Thời điểm",
+    "driverSelect": "Driver cần kiểm",
+    "driverAuto": "Tự chọn (driver tìm thấy đầu tiên)",
+    "driversFound_other": "Tìm thấy {{count}} driver token trên máy.",
+    "driversNone": "Không tìm thấy driver token của CA nào đã biết. Cài phần mềm token của CA rồi bấm Chạy lại.",
+    "scanError": "Không quét được driver: {{message}}",
+    "error": "Không chạy được chẩn đoán: {{message}}"
   },
   "sig": {
     "status": {

@@ -2,8 +2,8 @@
 //! danh sách chứng thư trong kho cá nhân của Windows (`sign.listStoreCertificates`) kèm nhắc hết hạn
 //! (còn ≤ 30 ngày: cảnh báo; đã hết hạn: màu đỏ) và đánh dấu chứng thư không có khóa riêng.
 //!
-//! Chưa có: file `.pfx`/`.p12` (R6.02), USB token và driver (R6.04, R6.05), chẩn đoán (R6.06). Logic
-//! thuần ở `cert_model.rs`.
+//! Phần file `.pfx`/`.p12` (R6.02) cũng ở đây. Chưa có: USB token (R6.04). Chẩn đoán token và quét
+//! driver (R6.05, R6.06) ở hộp thoại riêng `diagnose.rs`. Logic thuần ở `cert_model.rs`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
