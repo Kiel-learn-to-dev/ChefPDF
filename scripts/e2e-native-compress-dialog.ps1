@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   Windows E2E for schema-driven OpDialog (Revision, Output, Standalone modes) and PickerDialog
@@ -186,6 +186,20 @@ pdf.save(sys.argv[1])
     $rev0 = Get-CurrentRevisionIndex
     Open-Command 'nen pdf' 'Nén PDF' 'compress-dialog'
     Expect 'R5.11 hand-written compress dialog replaces schema dialog' ($null -eq (Ctrl (State) 'op-compress.pdf')) 'schema dialog still present'
+    $s = State
+    Expect 'R5.11 preset field is not drawn twice' ($null -eq (Ctrl $s 'schema-CompressPdfParams-preset')) 'schema preset field still drawn'
+    $sel = Ctrl $s 'compress-preset'
+    Expect 'R5.11 default preset is a built-in one (ebook), not custom' ($null -ne $sel -and [string]$sel.value -ne 'Tùy chỉnh' -and [string]$sel.value -ne '') "select: $($sel.value)"
+    $defaultPreset = [string]$sel.value
+    # Sửa tay một trường thì ô chọn về "Tùy chỉnh"; chọn lại preset thì giá trị về như cũ
+    ClickControl 'schema-CompressPdfParams-maxImageDpi'
+    Send 'key 8' | Out-Null
+    WaitFor { [string](Ctrl (State) 'compress-preset').value -eq 'Tùy chỉnh' } 'preset switched to custom after a manual edit' 10
+    ClickControl 'compress-preset'
+    ClickControl 'compress-preset-opt-2'
+    WaitFor { [string](Ctrl (State) 'compress-preset').value -eq $defaultPreset } 'ebook preset chosen again' 10
+    $run = Ctrl (State) 'compress-dialog-run'
+    Expect 'R5.11 form valid again after re-choosing the preset' ($null -ne $run -and (-not $run.disabled)) 'run disabled'
     ClickControl 'compress-estimate'
     WaitFor { $c = Ctrl (State) 'compress-estimate'; return ($null -ne $c -and (-not $c.disabled)) } 'estimate finished' 90
     $shot = Join-Path $env:TEMP 'chef-compress-dialog.bmp'
@@ -208,6 +222,17 @@ pdf.save(sys.argv[1])
     Expect 'R5.11 compress created revision' ((Get-CurrentRevisionIndex) -eq 1) "got rev $((Get-CurrentRevisionIndex))"
     Send 'action undoedit' | Out-Null
     WaitFor { return ((Get-CurrentRevisionIndex) -eq 0) } 'compress undone'
+    # Preset tự tạo còn sau khi mở lại hộp thoại (đọc lại từ settings)
+    Open-Command 'nen pdf' 'Nén PDF' 'compress-dialog'
+    ClickControl 'compress-preset'
+    WaitFor { $null -ne (Ctrl (State) 'compress-preset-opt-5') } 'user preset option listed' 10
+    Expect 'R5.11 user preset listed after reopening' ([string](Ctrl (State) 'compress-preset-opt-5').name -eq 'MauNen') "option 5: $((Ctrl (State) 'compress-preset-opt-5').name)"
+    ClickControl 'compress-preset-opt-5'
+    WaitFor { [string](Ctrl (State) 'compress-preset').value -eq 'MauNen' } 'user preset chosen' 10
+    $del = Ctrl (State) 'compress-preset-delete'
+    Expect 'R5.11 user preset can be deleted' ($null -ne $del -and (-not $del.disabled)) 'delete disabled'
+    Send 'key 27' | Out-Null
+    WaitFor { return ($null -eq (Ctrl (State) 'compress-dialog')) } 'compress dialog closed'
 }
 catch {
     Write-Output "ERROR: $($_.Exception.Message)"

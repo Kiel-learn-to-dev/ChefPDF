@@ -12,7 +12,7 @@
 //! `schemaForm.fields.<trường>`; thiếu thì dùng `title` của schema (đã đổi camelCase thành chữ
 //! thường có cách). Nhờ vậy thêm một operation mới không cần viết giao diện.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chef_theme::{dark, light, shared};
 use gpui::{
@@ -682,6 +682,8 @@ pub struct SchemaForm {
     width: Option<f32>,
     errors: BTreeMap<String, FieldErrorKind>,
     show_errors: bool,
+    /// Trường không vẽ (hộp thoại tự đặt giá trị qua ô riêng); giá trị vẫn có trong `params`.
+    hidden: BTreeSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -769,6 +771,7 @@ impl SchemaForm {
             focus,
             errors: BTreeMap::new(),
             show_errors: false,
+            hidden: BTreeSet::new(),
             file_focus: BTreeMap::new(),
             width: None,
             _subscriptions: subscriptions,
@@ -780,6 +783,12 @@ impl SchemaForm {
     }
 
     /// Đặt chiều rộng cột form khi khung chứa co theo nội dung (hộp thoại sinh từ schema).
+    /// Không vẽ các trường `names` (giá trị vẫn đi vào `params`, đặt bằng [`Self::apply_values`]).
+    pub fn hide_fields(&mut self, names: &[&str], cx: &mut Context<Self>) {
+        self.hidden.extend(names.iter().map(|n| n.to_string()));
+        cx.notify();
+    }
+
     pub fn set_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         if self.width != width {
             self.width = width;
@@ -1262,6 +1271,9 @@ impl Render for SchemaForm {
             None => column.w_full(),
         };
         for field in &fields {
+            if self.hidden.contains(&field.name) {
+                continue;
+            }
             if let Some(element) = self.render_field(field, cx) {
                 column = column.child(element);
             }

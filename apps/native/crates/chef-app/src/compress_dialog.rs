@@ -31,6 +31,15 @@ use crate::viewer::Viewer;
 const PRESET_SELECT: &str = "compress-preset";
 /// Trường mà một preset đặt lại trước khi áp giá trị của nó.
 const PRESET_FIELDS: &[&str] = &["preset", "maxImageDpi", "jpegQuality", "removeThumbnails"];
+/// Bề rộng cột phụ (ước tính), như `sideWidth={380}` của bản Electron.
+const SIDE_WIDTH: f32 = 380.0;
+/// Chỉ số của preset có sẵn trong ô chọn (0 là "Tùy chỉnh").
+fn builtin_index(preset: Preset) -> usize {
+    Preset::BUILTIN
+        .iter()
+        .position(|p| *p == preset)
+        .map_or(0, |i| i + 1)
+}
 
 fn mb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / 1_048_576.0)
@@ -51,6 +60,8 @@ pub struct CompressDialog {
     fit_result: Option<String>,
     estimate_focus: FocusHandle,
     estimate: Option<String>,
+    /// Tham số form ngay sau lần áp preset gần nhất; form khác giá trị này nghĩa là người dùng sửa tay.
+    applied: Option<Value>,
     return_to: FocusHandle,
     runner: Runner,
     _subs: Vec<Subscription>,
@@ -80,9 +91,19 @@ impl CompressDialog {
             SchemaForm::new(&root, "CompressPdfParams", dark, cx)
                 .unwrap_or_else(|_| unreachable!("CompressPdfParams có trong ops.schema.json"))
         });
-        let width = Width::Md.px() - 2.0 - 2.0 * chef_theme::shared::SPACE_8;
-        form.update(cx, |f, cx| f.set_width(Some(width), cx));
-        let mut subs = vec![cx.subscribe(&form, |_, _, _: &SchemaFormEvent, cx| cx.notify())];
+        let width = Width::Xl.px() - 2.0 - 3.0 * chef_theme::shared::SPACE_8 - SIDE_WIDTH;
+        form.update(cx, |f, cx| {
+            f.set_width(Some(width), cx);
+            // Ô chọn preset phía trên đặt trường này; không vẽ lần hai.
+            f.hide_fields(&["preset"], cx);
+            f.apply_values(PRESET_FIELDS, &compress_params(&Form::default()), cx);
+        });
+        let applied = form.read(cx).peek(cx).ok();
+        let mut subs = vec![
+            cx.subscribe(&form, |me: &mut Self, form, _: &SchemaFormEvent, cx| {
+                me.form_changed(&form, cx);
+            }),
+        ];
         let fit_input = text_entity(cx, &mut subs, "5", "");
         let name_input = text_entity(cx, &mut subs, "", t("compress.presetName"));
         let user_presets = ctx
@@ -93,7 +114,7 @@ impl CompressDialog {
         Self {
             ctx,
             form,
-            preset: 0,
+            preset: builtin_index(Form::default().preset),
             user_presets,
             name_input,
             save_focus: cx.focus_handle(),
@@ -104,15 +125,40 @@ impl CompressDialog {
             fit_result: None,
             estimate_focus: cx.focus_handle(),
             estimate: None,
+            applied,
             return_to,
             runner: Runner::default(),
             _subs: subs,
         }
     }
 
+    /// Form đổi: ước tính và kết quả "nén sao cho" cũ không còn đúng. Người dùng sửa tay (không phải do
+    /// áp preset) thì ô chọn về "Tùy chỉnh", như bản Electron.
+    fn form_changed(&mut self, form: &Entity<SchemaForm>, cx: &mut Context<Self>) {
+        let now = form.read(cx).peek(cx).ok();
+        if now != self.applied {
+            self.estimate = None;
+            self.fit_result = None;
+            if self.preset != 0 {
+                self.preset = 0;
+                self.applied = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Áp `params` vào form và ghi nhớ kết quả để phân biệt với sửa tay.
+    fn apply(&mut self, params: &Value, cx: &mut Context<Self>) {
+        self.form
+            .update(cx, |f, cx| f.apply_values(PRESET_FIELDS, params, cx));
+        self.applied = self.form.read(cx).peek(cx).ok();
+        self.estimate = None;
+    }
+
     fn choose_preset(&mut self, index: usize, cx: &mut Context<Self>) {
         self.preset = index;
         self.preset_issue = None;
+        self.fit_result = None;
         let params = match index.checked_sub(1) {
             Some(i) if i < Preset::BUILTIN.len() => Some(compress_params(
                 &Form::default().with_preset(Preset::BUILTIN[i]),
@@ -121,11 +167,17 @@ impl CompressDialog {
                 .user_presets
                 .get(i - Preset::BUILTIN.len())
                 .map(|p| p.params.clone()),
-            None => None,
+            None => Some(serde_json::json!({ "preset": Preset::Custom.as_str() })),
         };
         if let Some(params) = params {
-            self.form
-                .update(cx, |f, cx| f.apply_values(PRESET_FIELDS, &params, cx));
+            if index == 0 {
+                // "Tùy chỉnh": giữ các giá trị đang có, chỉ đổi trường preset.
+                self.form
+                    .update(cx, |f, cx| f.apply_values(&["preset"], &params, cx));
+                self.applied = self.form.read(cx).peek(cx).ok();
+            } else {
+                self.apply(&params, cx);
+            }
         }
         cx.notify();
     }
@@ -270,9 +322,8 @@ impl CompressDialog {
                     Ok(ok) => match read_fit_result(&ok.data) {
                         Some(fit) => {
                             let params = compress_params(&fit.form);
-                            me.form
-                                .update(cx, |f, cx| f.apply_values(PRESET_FIELDS, &params, cx));
                             me.preset = 0;
+                            me.apply(&params, cx);
                             let key = if fit.reachable {
                                 "compress.fit.done"
                             } else {
@@ -423,26 +474,27 @@ impl Render for CompressDialog {
                 self.fit_result
                     .clone()
                     .map(|text| div().text_size(px(small)).child(text)),
-            )
+            );
+        // Cột phụ: nút ước tính, rồi dòng kết quả (xóa khi đổi thiết lập để không hiện số cũ).
+        let estimate = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        Button::new("compress-estimate", self.estimate_focus.clone())
-                            .label(t("compress.estimateButton"))
-                            .dark(dark)
-                            .disabled(!can_work)
-                            .on_click(move |_, _, cx| {
-                                on_estimate.update(cx, |me, cx| me.estimate(cx));
-                            }),
-                    )
-                    .children(
-                        self.estimate
-                            .clone()
-                            .map(|text| div().text_size(px(small)).child(text)),
-                    ),
+                div().flex().child(
+                    Button::new("compress-estimate", self.estimate_focus.clone())
+                        .label(t("compress.estimateButton"))
+                        .dark(dark)
+                        .disabled(!can_work)
+                        .on_click(move |_, _, cx| {
+                            on_estimate.update(cx, |me, cx| me.estimate(cx));
+                        }),
+                ),
+            )
+            .children(
+                self.estimate
+                    .clone()
+                    .map(|text| div().text_size(px(small)).child(text)),
             );
 
         let main = div()
@@ -456,10 +508,12 @@ impl Render for CompressDialog {
             .child(div().w_full().flex().flex_col().child(self.form.clone()));
         let dialog = TaskDialog::new("compress-dialog", t("compress.title"), dark)
             .icon("icons/shrink.svg")
-            .size(Width::Md)
+            .size(Width::Xl)
+            .side_width(SIDE_WIDTH)
             .return_focus(self.return_to.clone())
             .description(self.ctx.file_name.clone())
             .child(main)
+            .estimate(estimate)
             .run_label(t("compress.run"))
             .can_run(!self.runner.running && self.form.read(cx).peek(cx).is_ok())
             .tab_order(vec![
