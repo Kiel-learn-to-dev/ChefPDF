@@ -194,7 +194,7 @@ impl SettingsPanel {
         self.update = UpdateUi::Checking;
         cx.notify();
         let task = cx.background_executor().spawn(async move {
-            crate::update_check::fetch(crate::update_check::RELEASES_API)
+            crate::update_check::fetch(&crate::update_check::releases_url())
                 .and_then(|json| crate::update_check::interpret(app_version(), &json))
         });
         cx.spawn(async move |this, cx| {
@@ -1211,6 +1211,17 @@ fn update_row(
         ),
     );
     if let UpdateUi::Done { message, url } = state {
+        chef_ui::a11y::register(chef_ui::a11y::Registered {
+            id: "about-update-status".into(),
+            role: "status",
+            name: t("about.checkUpdate"),
+            disabled: false,
+            focused: false,
+            hovered: false,
+            checked: None,
+            value: Some(message.clone()),
+            bounds: None,
+        });
         row = row.child(
             div()
                 .text_size(px(chef_theme::shared::TEXT_SM))

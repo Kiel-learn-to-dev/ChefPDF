@@ -99,11 +99,22 @@ pub fn interpret(current: &str, json: &str) -> Result<UpdateStatus, String> {
     }
 }
 
-/// Tải danh sách release bằng `curl.exe` (có sẵn trên Windows 10+), chờ tối đa 10 giây. Lỗi mạng trả
-/// thông điệp ngắn. Chạy trong luồng nền, không gọi từ luồng giao diện.
-pub fn fetch(url: &str) -> Result<String, String> {
-    let mut command = std::process::Command::new("curl.exe");
-    command.args([
+/// Địa chỉ danh sách release. Chỉ E2E (`CHEF_E2E=1`) được thay bằng `CHEF_E2E_RELEASES_URL` (ví dụ `file://`).
+pub fn releases_url() -> String {
+    let e2e = std::env::var("CHEF_E2E").as_deref() == Ok("1");
+    releases_url_for(e2e, std::env::var("CHEF_E2E_RELEASES_URL").ok().as_deref())
+}
+
+pub fn releases_url_for(e2e: bool, override_url: Option<&str>) -> String {
+    match override_url {
+        Some(url) if e2e && !url.is_empty() => url.to_string(),
+        _ => RELEASES_API.to_string(),
+    }
+}
+
+/// Tham số của `curl.exe`: không token, không cookie, chỉ một header `Accept` (D36).
+pub fn curl_args(url: &str) -> Vec<String> {
+    [
         "--silent",
         "--show-error",
         "--location",
@@ -114,7 +125,17 @@ pub fn fetch(url: &str) -> Result<String, String> {
         "--user-agent",
         "update-check",
         url,
-    ]);
+    ]
+    .iter()
+    .map(|a| a.to_string())
+    .collect()
+}
+
+/// Tải danh sách release bằng `curl.exe` (có sẵn trên Windows 10+), chờ tối đa 10 giây. Lỗi mạng trả
+/// thông điệp ngắn. Chạy trong luồng nền, không gọi từ luồng giao diện.
+pub fn fetch(url: &str) -> Result<String, String> {
+    let mut command = std::process::Command::new("curl.exe");
+    command.args(curl_args(url));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -134,6 +155,43 @@ pub fn fetch(url: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn releases_url_is_overridden_only_in_e2e_mode() {
+        assert_eq!(
+            releases_url_for(false, Some("file:///x.json")),
+            RELEASES_API
+        );
+        assert_eq!(releases_url_for(true, None), RELEASES_API);
+        assert_eq!(releases_url_for(true, Some("")), RELEASES_API);
+        assert_eq!(
+            releases_url_for(true, Some("file:///x.json")),
+            "file:///x.json"
+        );
+    }
+
+    #[test]
+    fn curl_arguments_carry_no_credentials_and_end_with_the_url() {
+        let args = curl_args("https://example.test/releases");
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("https://example.test/releases")
+        );
+        for arg in &args {
+            let lower = arg.to_lowercase();
+            for secret in ["authorization", "bearer", "token", "password", "cookie"] {
+                assert!(!lower.contains(secret), "{secret} in {arg}");
+            }
+        }
+        let headers: Vec<&String> = args
+            .iter()
+            .zip(args.iter().skip(1))
+            .filter(|(flag, _)| flag.as_str() == "--header")
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(headers.len(), 1, "chỉ một header Accept: {headers:?}");
+        assert!(headers[0].starts_with("Accept:"));
+    }
 
     #[test]
     fn parses_common_shapes() {
