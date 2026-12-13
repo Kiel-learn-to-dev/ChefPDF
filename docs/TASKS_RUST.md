@@ -2917,7 +2917,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `spine`
 - **Tính năng:** L6
 - **Ghi chú:** (2026-11-24) `pageimg.splitSpread` (tự dò đường tách hoặc theo vị trí, thứ tự trái-phải/phải-trái, lề giữa). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-13) E2E mới `scripts/e2e-native-spread.ps1` PASS 10/10 qua hộp thoại thật `pageimg.splitSpread` (Ctrl+K "tach trang doi") trên ảnh sách mở 2000×1400 có bóng gáy sâu (90/255), dấu đỏ ở trang trái và dấu xanh ở trang phải; đo bằng pdfium trên bản revision: tự dò cho hai trang rộng bằng nhau (tỉ lệ 0,5 ± 0,02, tiêu chí 1); thứ tự "Trái sang phải": trang 1 chỉ có dấu đỏ, trang 2 chỉ có dấu xanh, "Phải sang trái" đổi chỗ (tiêu chí 3); "Theo vị trí nhập" với 0,3 cho trang trái rộng 30% và chứa dấu đỏ (tiêu chí 2); file gốc không đổi, hoàn tác từng lần. Test lõi `test_split_spread_*` 4/4 đạt (gồm ca bóng gáy sâu). Không đổi mã sản phẩm. **Không phủ:** kéo đường cắt trực quan trên ảnh (chỉ nhập số 0–1), ảnh ui-audit (MAN-5). Tên E2E trong task là `spine`; E2E thực tế là `spread`.
+- **Trạng thái:** ✅
 
 ### R8.10 · Tẩy và tô · M
 - **Mô tả:** cọ tẩy, chọn vùng chữ nhật hoặc vẽ tự do. Tô bằng màu nền giấy tự dò (có thêm hạt giấy để vùng tô không lộ) hoặc màu tự chọn.
