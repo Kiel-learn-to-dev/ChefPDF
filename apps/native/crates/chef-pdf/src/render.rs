@@ -409,5 +409,65 @@ fn open_error(path: &std::path::Path, e: &PdfiumError, had_password: bool) -> St
         }
         .to_string();
     }
-    format!("mở {} lỗi: {e}", path.display())
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let reason = match e {
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => {
+            "tệp bị hỏng hoặc không phải PDF.".to_string()
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FileError) => {
+            "không đọc được tệp (không tìm thấy hoặc đang bị khóa).".to_string()
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::SecurityError) => {
+            "cài đặt bảo mật của tệp không cho mở.".to_string()
+        }
+        other => format!("lỗi không xác định ({other:?})."),
+    };
+    format!("Không mở được {name}: {reason}")
+}
+
+#[cfg(test)]
+mod open_error_tests {
+    use super::*;
+
+    fn message(e: PdfiumInternalError) -> String {
+        open_error(
+            std::path::Path::new(r"\\?\C:\Users\An\Hồ sơ\hop-dong.pdf"),
+            &PdfiumError::PdfiumLibraryInternalError(e),
+            false,
+        )
+    }
+
+    #[test]
+    fn format_error_says_the_file_is_damaged_in_vietnamese_with_the_file_name_only() {
+        let m = message(PdfiumInternalError::FormatError);
+        assert_eq!(
+            m,
+            "Không mở được hop-dong.pdf: tệp bị hỏng hoặc không phải PDF."
+        );
+        assert!(!m.contains("Pdfium") && !m.contains('\\'), "{m}");
+    }
+
+    #[test]
+    fn file_and_security_errors_have_their_own_vietnamese_message() {
+        assert!(message(PdfiumInternalError::FileError).contains("không đọc được tệp"));
+        assert!(message(PdfiumInternalError::SecurityError).contains("bảo mật"));
+    }
+
+    #[test]
+    fn unknown_errors_keep_the_file_name_and_the_cause() {
+        let m = message(PdfiumInternalError::Unknown);
+        assert!(m.starts_with("Không mở được hop-dong.pdf"), "{m}");
+        assert!(m.contains("Unknown"), "{m}");
+    }
+
+    #[test]
+    fn password_errors_stay_machine_codes() {
+        let e = PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError);
+        let p = std::path::Path::new("a.pdf");
+        assert_eq!(open_error(p, &e, false), PASSWORD_REQUIRED);
+        assert_eq!(open_error(p, &e, true), PASSWORD_WRONG);
+    }
 }
