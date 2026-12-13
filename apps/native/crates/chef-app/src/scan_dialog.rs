@@ -496,6 +496,17 @@ impl Render for ScanDialog {
         } else {
             self.loss_warnings.clone()
         };
+        chef_ui::a11y::register(chef_ui::a11y::Registered {
+            id: "scan-warning".into(),
+            role: "alert",
+            name: t("scan.title"),
+            disabled: false,
+            focused: false,
+            hovered: false,
+            checked: None,
+            value: Some(warnings.join(" ")),
+            bounds: None,
+        });
         let warning = div()
             .flex()
             .flex_col()

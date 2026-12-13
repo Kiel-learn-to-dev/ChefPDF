@@ -412,6 +412,8 @@ print(json.dumps(describe_presets(), ensure_ascii=True))
     # R5.27 (1): cảnh báo mất chữ hiện ngay khi mở, trước mọi lần chạy (dò chữ đỏ ngay dưới hàng ước tính)
     $warn0 = Band-Probe 'open'
     Expect 'R5.27 loss warning drawn on open, before any run' ($warn0.Red -gt 40 -and (Get-CurrentRevisionIndex) -eq $rev0) "red=$($warn0.Red) band=$($warn0.Band) rev=$(Get-CurrentRevisionIndex)"
+    $warnText = [string](Ctrl (State) 'scan-warning').value
+    Expect 'R5.27 loss warning text names the lost text, on open' ($warnText -like 'Chữ sẽ mất:*') "scan-warning=$warnText"
     # Ước tính (scan.preview): nút chạy xong, hộp thoại còn mở
     ClickControl 'scan-estimate'
     WaitFor { $c = Ctrl (State) 'scan-estimate'; return ($null -ne $c -and (-not $c.disabled)) } 'estimate finished' 90
@@ -609,6 +611,8 @@ print(json.dumps({"same": same_seed, "noiseStd": noise_std, "tintStd": tint_std,
     Expect 'R5.27 fit changed the settings away from the base (dpi or quality lowered)' ($fitDpi -ne '200' -or $fitQ -ne '75') "dpi=$fitDpi q=$fitQ"
     $okProbe = Band-Probe 'fit-5mb'
     Expect 'R5.27 fit result line drawn for the 5 MB limit' ($okProbe.Ink -gt 100) "ink=$($okProbe.Ink) band=$($okProbe.Band)"
+    $fitText = [string](Ctrl (State) 'scan-fit-result').value
+    Expect 'R5.27 reachable fit sentence states the chosen dpi and quality' ($fitText -match "^Đã chọn $fitDpi dpi, chất lượng $fitQ\. Ước tính ") "scan-fit-result=$fitText"
     $out = Run-Scan 240
     $realSize = (Get-Item -LiteralPath $out).Length
     $info = Inspect-Pdf $out
@@ -631,6 +635,8 @@ print(json.dumps({"same": same_seed, "noiseStd": noise_std, "tintStd": tint_std,
     Expect 'R5.27 impossible limit falls to the smallest settings (100 dpi, quality 30)' ($uDpi -eq '100' -and $uQ -eq '30') "dpi=$uDpi q=$uQ"
     $badProbe = Band-Probe 'fit-unreachable'
     Expect 'R5.27 unreachable message drawn and different from the reachable one' ($badProbe.Ink -gt 100 -and $badProbe.Hash -ne $okProbe.Hash) "ink=$($badProbe.Ink) hash=$($badProbe.Hash) vs $($okProbe.Hash)"
+    $badText = [string](Ctrl (State) 'scan-fit-result').value
+    Expect 'R5.27 unreachable sentence says the limit is not reached and gives the closest settings' (($badText -match '^Không đạt được ≤ 0[.,]01 MB') -and ($badText -match "Gần nhất: $uDpi dpi, chất lượng $uQ,")) "scan-fit-result=$badText"
     Cancel-Scan
 
     # R5.25: ước lượng dung lượng cả file so với file thật (ba bộ thiết lập), xem trước không ghi file, cập nhật nhanh
