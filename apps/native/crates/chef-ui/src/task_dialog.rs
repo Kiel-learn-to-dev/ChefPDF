@@ -1420,6 +1420,19 @@ fn render_result(id: &str, res: TaskResult, c: &TaskColors) -> gpui::Div {
         value: Some(res.tone.as_str().to_string()),
         bounds: None,
     });
+    if let Some(detail) = &res.detail {
+        a11y::register(Registered {
+            id: format!("{id}-result-detail"),
+            role: "status",
+            name: res.title.to_string(),
+            disabled: false,
+            focused: false,
+            hovered: false,
+            checked: None,
+            value: Some(detail.to_string()),
+            bounds: None,
+        });
+    }
 
     let (bg, icon_color, icon_path) = match res.tone {
         TaskResultTone::Success => (c.success_soft, c.success, "icons/circle-check.svg"),

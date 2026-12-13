@@ -130,8 +130,9 @@ function Run-Py([string]$Script, [string[]]$PyArgs) {
 }
 
 
-function Start-App([string]$PdfPath) {
+function Start-App([string]$PdfPath, [string]$OpenPdfs = '') {
     $env:CHEF_E2E = '1'
+    if ($OpenPdfs) { $env:CHEF_E2E_OPEN_PDFS = $OpenPdfs }
     $env:CHEF_USER_DATA_DIR = $dataDir
     $script:pipe = $null; $script:token = $null
     $appLog = Join-Path $work ("app-" + [guid]::NewGuid().ToString('N') + ".log")
@@ -141,6 +142,7 @@ function Start-App([string]$PdfPath) {
     } finally {
         Restore-Env 'CHEF_E2E' $oldE2E
         Restore-Env 'CHEF_USER_DATA_DIR' $oldUserData
+        Remove-Item Env:CHEF_E2E_OPEN_PDFS -ErrorAction SilentlyContinue
     }
     WaitFor {
         if (-not (Test-Path -LiteralPath $appLog)) { return $false }
@@ -226,6 +228,31 @@ open(sys.argv[2], "wb").write(b"%PDF-1.4\nthis is not a pdf at all\n" + os.urand
     Write-Output "INFO message: $script:msg"
     Expect 'R5.22 unreadable file is reported in Vietnamese, by file name, without a raw engine error' (($script:msg -like '*Không mở được garbage.pdf: tệp bị hỏng hoặc không phải PDF.*') -and ($script:msg -notmatch 'Pdfium|FormatError')) "message=$script:msg"
     Expect 'R5.22 the unreadable file is unchanged' ((Get-FileHash -LiteralPath $garbagePdf -Algorithm SHA256).Hash -eq $garbageHash) 'garbage changed'
+    Stop-App
+
+    # --- 3. thao tác sửa lỗi chạy trên file không khôi phục được: hộp thoại báo bằng tiếng Việt ---
+    Start-App $brokenPdf $garbagePdf
+    WaitFor { $s = State; return ($null -ne $s.view -and [int]$s.view.pageCount -eq 2) } 'broken.pdf open for the repair dialog'
+    Send 'action openpalette' | Out-Null
+    WaitFor { $s = State; return ($s.palette.open -and $s.palette.query -eq '') } 'palette open (3)'
+    Send 'char sua file hong' | Out-Null
+    WaitFor { $s = State; return ($s.palette.query -eq 'sua file hong' -and @($s.palette.results | ? id -eq 'doc.repair').Count -gt 0) } 'palette result doc.repair (3)'
+    $s = State
+    $want = [array]::IndexOf(@($s.palette.results | % { $_.id }), 'doc.repair')
+    for ($k = [int]$s.palette.selected; $k -lt $want; $k++) { Send 'key 40' | Out-Null; Start-Sleep -Milliseconds 80 }
+    WaitFor { (State).palette.selected -eq $want } 'doc.repair selected (3)'
+    Send 'action submit' | Out-Null
+    WaitFor { $null -ne (Ctrl (State) 'op-doc.repair') } 'repair dialog open (3)'
+    ClickControl 'NamedInteger("op-browse", 0)'
+    Start-Sleep -Milliseconds 400
+    ClickControl 'op-doc.repair-run'
+    Start-Sleep -Seconds 6
+    $res = Ctrl (State) 'op-doc.repair-result'
+    $detail = [string](Ctrl (State) 'op-doc.repair-result-detail').value
+    Expect 'R5.22 repairing an unrecoverable file ends in an error result' ($null -ne $res -and [string]$res.value -eq 'error') "result=$($res.value)"
+    Expect 'R5.22 the repair dialog explains it in Vietnamese, not with the core error text' (($detail -eq 'File bị hỏng hoặc không phải PDF.') -and ($detail -notmatch 'Not repairable|INVALID_PDF')) "detail=$detail"
+    Expect 'R5.22 the unrecoverable source is unchanged after the repair attempt' ((Get-FileHash -LiteralPath $garbagePdf -Algorithm SHA256).Hash -eq $garbageHash) 'garbage changed'
+    Expect 'R5.22 no repaired copy is left for the unrecoverable file' (-not (Test-Path -LiteralPath (Join-Path $work 'garbage-da-sua.pdf'))) 'garbage-da-sua.pdf exists'
     Stop-App
 }
 catch {

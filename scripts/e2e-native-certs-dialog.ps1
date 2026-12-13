@@ -246,7 +246,7 @@ print(f'{warn} {danger}')
         $y2 = [int](($rd.bounds[1] + $rd.bounds[3] + 4 + 150) * $sc)
         $parts = (Run-Py $countColors @($bmp, "$x1", "$y1", "$x2", "$y2")) -split '\s+'
         $card = Ctrl $snap 'certs-pfx-card'
-        return @{ warn = [int]$parts[0]; danger = [int]$parts[1]; card = $(if ($null -ne $card) { [string]$card.value } else { '' }) }
+        return @{ scale = $sc; warn = [int]$parts[0]; danger = [int]$parts[1]; card = $(if ($null -ne $card) { [string]$card.value } else { '' }) }
     }
 
     Open-Command 'chung thu' 'Chứng thư & token' 'certs-dialog'
@@ -276,7 +276,8 @@ print(f'{warn} {danger}')
 
     # R6.03 tiêu chí 2 và 3: ba chứng thư .pfx liên tiếp (10 ngày, hết hạn, còn hạn lâu); chứng thư còn lâu là đối chứng
     $soon = Read-Pfx 'soon'
-    Expect 'R6.03 10-day cert shows the amber reminder' ($soon.warn -ge 600) "warn=$($soon.warn) danger=$($soon.danger)"
+    # Số điểm ảnh tỉ lệ theo scale²: ngưỡng 100 điểm ở scale 1 (đo được 174 ở scale 1); cũ là 600 cố định, chỉ đúng ở scale ~1,75.
+    Expect 'R6.03 10-day cert shows the amber reminder' ($soon.warn -ge (100 * $soon.scale * $soon.scale)) "warn=$($soon.warn) danger=$($soon.danger) scale=$($soon.scale)"
     Expect 'R6.03 10-day cert card shows the subject, issuer, organization and the soon level' (($soon.card -like '*title=Chef E2E Signer|*') -and ($soon.card -like '*issuer=Chef E2E Signer|*') -and ($soon.card -like '*|expiry=soon|*') -and ($soon.card -like '*organization=Chef E2E Org*')) "card=$($soon.card)"
     Expect 'R6.03 10-day cert is not red' ($soon.danger -le 60) "warn=$($soon.warn) danger=$($soon.danger)"
     $expired = Read-Pfx 'expired'
