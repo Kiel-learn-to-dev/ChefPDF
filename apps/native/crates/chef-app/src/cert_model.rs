@@ -224,6 +224,32 @@ pub fn cert_card(info: &Value, local_offset_min: i64) -> CertCard {
     }
 }
 
+/// Giá trị thẻ cho cây gỡ lỗi (E2E đọc được chữ của thẻ): khóa cố định, không phụ thuộc ngôn ngữ giao diện.
+pub fn card_value(card: &CertCard) -> String {
+    let expiry = match card.expiry {
+        Expiry::None => "none",
+        Expiry::Soon => "soon",
+        Expiry::Expired => "expired",
+    };
+    let mut parts = vec![
+        format!("title={}", card.title),
+        format!("issuer={}", card.issuer),
+        format!("validTo={}", card.valid_to),
+        format!("expiry={expiry}"),
+    ];
+    for line in &card.identity {
+        let key = match line.key {
+            IdentityKey::PersonName => "personName",
+            IdentityKey::Organization => "organization",
+            IdentityKey::TaxCode => "taxCode",
+            IdentityKey::CitizenId => "citizenId",
+            IdentityKey::BudgetCode => "budgetCode",
+        };
+        parts.push(format!("{key}={}", line.value));
+    }
+    parts.join("|")
+}
+
 /// Số ngày còn lại tới hạn thì nhắc "sắp hết hạn" (R6.03).
 pub const EXPIRY_WARN_DAYS: i64 = 30;
 
@@ -354,6 +380,24 @@ mod tests {
         assert_eq!(c.valid_to, "01/01/2028 00:00");
         assert_eq!(c.identity.len(), 1);
         assert_eq!(c.key_usage, ["digitalSignature"]);
+    }
+    #[test]
+    fn card_value_lists_stable_keys_for_the_debug_tree() {
+        let info = json!({"subjectCommonName":"Chef Signer","issuerCommonName":"Test CA",
+            "serial":"01AB","notBefore":"2026-01-01T00:00:00+00:00",
+            "notAfter":"2028-01-02T00:00:00+00:00","daysUntilExpiry":400,"expired":false,
+            "expiringSoon":false,"fingerprintSha256":"abcdef",
+            "identity":{"organization":"Chef Org","taxCode":"0101234567"}});
+        let value = card_value(&cert_card(&info, 0));
+        assert_eq!(
+            value,
+            "title=Chef Signer|issuer=Test CA|validTo=02/01/2028 00:00|expiry=none|organization=Chef Org|taxCode=0101234567"
+        );
+        let soon = json!({"subjectCommonName":"A","issuerCommonName":"B","notAfter":"2028-01-02T00:00:00+00:00",
+            "expiringSoon":true,"daysUntilExpiry":10});
+        assert!(card_value(&cert_card(&soon, 0)).ends_with("|expiry=soon"));
+        let gone = json!({"subjectCommonName":"A","issuerCommonName":"B","expired":true,"daysUntilExpiry":-3});
+        assert!(card_value(&cert_card(&gone, 0)).contains("|expiry=expired"));
     }
     #[test]
     fn store_rows_flag_expired_and_soon_and_put_signable_first() {

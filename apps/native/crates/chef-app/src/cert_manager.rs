@@ -21,7 +21,9 @@ use chef_ui::form::TextField;
 use chef_ui::text_input::TextInput;
 use gpui::{Entity, Focusable};
 
-use crate::cert_model::{CertCard, Expiry, IdentityKey, StoreRow, cert_card, store_rows};
+use crate::cert_model::{
+    CertCard, Expiry, IdentityKey, StoreRow, card_value, cert_card, store_rows,
+};
 use crate::custom_dialogs::{self, Custom};
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_job, wire,
@@ -343,6 +345,17 @@ impl Render for CertsDialog {
                         card.fingerprint_short
                     )),
             );
+            chef_ui::a11y::register(chef_ui::a11y::Registered {
+                id: "certs-pfx-card".into(),
+                role: "status",
+                name: card.title.clone(),
+                disabled: false,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: Some(card_value(&card)),
+                bounds: None,
+            });
             main = main.child(box_);
         }
         if let Some(message) = self.card_error.clone() {

@@ -245,7 +245,8 @@ print(f'{warn} {danger}')
         $x2 = [int](($rd.bounds[0] + 640) * $sc)
         $y2 = [int](($rd.bounds[1] + $rd.bounds[3] + 4 + 150) * $sc)
         $parts = (Run-Py $countColors @($bmp, "$x1", "$y1", "$x2", "$y2")) -split '\s+'
-        return @{ warn = [int]$parts[0]; danger = [int]$parts[1] }
+        $card = Ctrl $snap 'certs-pfx-card'
+        return @{ warn = [int]$parts[0]; danger = [int]$parts[1]; card = $(if ($null -ne $card) { [string]$card.value } else { '' }) }
     }
 
     Open-Command 'chung thu' 'Chứng thư & token' 'certs-dialog'
@@ -276,12 +277,15 @@ print(f'{warn} {danger}')
     # R6.03 tiêu chí 2 và 3: ba chứng thư .pfx liên tiếp (10 ngày, hết hạn, còn hạn lâu); chứng thư còn lâu là đối chứng
     $soon = Read-Pfx 'soon'
     Expect 'R6.03 10-day cert shows the amber reminder' ($soon.warn -ge 600) "warn=$($soon.warn) danger=$($soon.danger)"
+    Expect 'R6.03 10-day cert card shows the subject, issuer, organization and the soon level' (($soon.card -like '*title=Chef E2E Signer|*') -and ($soon.card -like '*issuer=Chef E2E Signer|*') -and ($soon.card -like '*|expiry=soon|*') -and ($soon.card -like '*organization=Chef E2E Org*')) "card=$($soon.card)"
     Expect 'R6.03 10-day cert is not red' ($soon.danger -le 60) "warn=$($soon.warn) danger=$($soon.danger)"
     $expired = Read-Pfx 'expired'
     Expect 'R6.03 expired cert shows the red expired state' ($expired.danger -ge 1500) "warn=$($expired.warn) danger=$($expired.danger)"
+    Expect 'R6.03 expired cert card carries the expired level' (($expired.card -like '*title=Chef E2E Expired|*') -and ($expired.card -like '*|expiry=expired|*')) "card=$($expired.card)"
     Expect 'R6.03 expired cert is not shown as a mere reminder' ($expired.warn -le 60) "warn=$($expired.warn) danger=$($expired.danger)"
     $long = Read-Pfx 'long'
     Expect 'R6.03 long-lived cert shows neither reminder nor red state' (($long.warn -le 60) -and ($long.danger -le 60)) "warn=$($long.warn) danger=$($long.danger)"
+    Expect 'R6.03 long-lived cert card shows its tax code and no reminder level' (($long.card -like '*title=Chef E2E Long|*') -and ($long.card -like '*|expiry=none|*') -and ($long.card -like '*taxCode=0101234567*')) "card=$($long.card)"
     Send 'key 27' | Out-Null
     WaitFor { return ($null -eq (Ctrl (State) 'certs-dialog')) } 'certs dialog closed with Esc'
     Expect 'R6.01 sample file bytes untouched' ((Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash -eq $sampleHash) 'sample changed'
