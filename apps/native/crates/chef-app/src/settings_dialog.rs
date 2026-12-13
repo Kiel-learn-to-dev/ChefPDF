@@ -1100,6 +1100,17 @@ fn about_section(
             t("about.licencesValue").to_string(),
         ))
         .when_some(migration_note, |d, note| {
+            chef_ui::a11y::register(chef_ui::a11y::Registered {
+                id: "about-migration-note".into(),
+                role: "status",
+                name: t("about.tab"),
+                disabled: false,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: Some(note.to_string()),
+                bounds: None,
+            });
             d.child(
                 div()
                     .id("about-migration-note")
