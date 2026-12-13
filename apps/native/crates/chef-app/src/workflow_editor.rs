@@ -738,22 +738,27 @@ impl Render for WorkflowEditor {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| path.clone());
+            let row_text = format!("{name}{mark}");
+            register_text(format!("wf-file-{index}"), &row_text);
             files = files.child(
                 div()
                     .id(format!("wf-file-{index}"))
                     .flex()
                     .items_center()
                     .gap(px(6.))
+                    .min_w_0()
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(small))
                             .text_color(if bad {
                                 rgba(colors.danger)
                             } else {
                                 rgba(colors.muted)
                             })
-                            .child(format!("{name}{mark}")),
+                            .child(row_text),
                     )
                     .child(
                         Button::new(
@@ -772,16 +777,15 @@ impl Render for WorkflowEditor {
         }
         main = main.child(files);
         if let Some(r) = &self.report {
-            main = main.child(
-                div().id("wf-summary").text_size(px(small)).child(
-                    t("workflow.doneCount")
-                        .replace("{{done}}", &r.done.to_string())
-                        .replace("{{failed}}", &r.failed.to_string())
-                        .replace("{{skipped}}", &r.skipped.to_string()),
-                ),
-            );
+            let summary = t("workflow.doneCount")
+                .replace("{{done}}", &r.done.to_string())
+                .replace("{{failed}}", &r.failed.to_string())
+                .replace("{{skipped}}", &r.skipped.to_string());
+            register_text("wf-summary".into(), &summary);
+            main = main.child(div().id("wf-summary").text_size(px(small)).child(summary));
         }
         if let Some((message, bad)) = self.status.clone() {
+            register_text("wf-status".into(), &message);
             main = main.child(
                 div()
                     .id("wf-status")
@@ -823,6 +827,21 @@ impl Render for WorkflowEditor {
             .tab_order(order);
         wire(dialog, self, cx, Self::run)
     }
+}
+
+/// Đăng ký dòng chữ vào cây gỡ lỗi để E2E đọc được nội dung.
+fn register_text(id: String, text: &str) {
+    chef_ui::a11y::register(chef_ui::a11y::Registered {
+        id,
+        role: "status",
+        name: text.to_string(),
+        disabled: false,
+        focused: false,
+        hovered: false,
+        checked: None,
+        value: Some(text.to_string()),
+        bounds: None,
+    });
 }
 
 /// Mở hộp thoại. `None`: kind chưa có hộp viết tay, viewer rơi về hộp thoại sinh từ schema.

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   Windows E2E for schema-driven OpDialog (Revision, Output, Standalone modes) and PickerDialog
@@ -282,6 +282,12 @@ print(json.dumps({"id": flow.id, "version": flow.version, "ops": [s.op for s in 
     $dlgBox = (Ctrl $snap 'workflow-dialog').bounds
     $badDel = Ctrl $snap 'wf-file-del-1'
     Expect 'R5.62 remove button of the failed row stays inside the dialog' ($null -ne $badDel -and $null -ne $dlgBox -and ($badDel.bounds[0] + $badDel.bounds[2]) -le ($dlgBox[0] + $dlgBox[2])) "del-1 bounds=$($badDel.bounds -join ',') dialog=$($dlgBox -join ',')"
+    $rows = @(0, 1 | ForEach-Object { [string](Ctrl $snap "wf-file-$_").value })
+    $goodRow = @($rows | Where-Object { $_ -like 'sample*' })
+    $badRow = @($rows | Where-Object { $_ -like 'bad*' })
+    Expect 'R5.62 the good file is reported as done, by name' ($goodRow.Count -eq 1 -and $goodRow[0] -like 'sample.pdf — Hoàn tất*') "rows=$($rows -join ' | ')"
+    Expect 'R5.62 the corrupt file is reported as failed, by name' ($badRow.Count -eq 1 -and $badRow[0] -like 'bad.pdf — Lỗi:*') "rows=$($rows -join ' | ')"
+    Expect 'R5.62 the summary counts one done and one failed' ([string](Ctrl $snap 'wf-summary').value -eq '1 hoàn tất · 1 lỗi · 0 bỏ qua') "summary=$((Ctrl $snap 'wf-summary').value)"
     Expect 'R5.62 run job finished without error and all work counted' ($runJob.Count -gt 0 -and $runJob[0].status -eq 'finished' -and -not $runJob[0].error -and [int]$runJob[0].done -eq [int]$runJob[0].total) ($runJob | ConvertTo-Json -Compress)
 
     # R5.62 criterion 3: cancel in the middle of a batch. Heavy files + compress.pdf; stop after the first output.
