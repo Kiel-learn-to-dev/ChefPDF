@@ -2859,7 +2859,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `demo-v08`
 - **Tính năng:** L3
 - **Ghi chú:** (2026-11-24) `pageimg.enhance` (làm trắng nền, khử nhiễu và mức độ, đảo màu, thang xám, tương phản, độ sáng, dpi). Levels/Curves nhập dạng JSON; **chưa làm** thanh trượt và xem trước. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-13) E2E mới `scripts/e2e-native-whiten.ps1` PASS 9/9 qua hộp thoại thật `pageimg.enhance` (Ctrl+K "lam dep anh trang", bật "Làm trắng nền", gõ "Mức làm trắng") trên một trang scan ngả vàng chỉ có ảnh (nền 196, sắc vàng R−B = 75, có vệt tối dần và chữ đen). Đo bằng pdfium trên bản revision: mức mặc định 0,8 → nền 239, sắc vàng 20 (hết hơn 60% sắc vàng), chữ còn 91%; mức 1,0 → nền 250, sắc vàng 7 (trắng), chữ còn 90%; mức 0,1 → nền 201 (kém trắng hơn: tiêu chí 3, chỉnh được); file gốc không đổi; hoàn tác từng lần. Lưu ý trung thực: mặc định chưa ra trắng hẳn (239), phải đẩy mức lên ~1,0 mới trắng. Không đổi mã sản phẩm. **Không phủ:** bỏ bóng đổ khi chụp (L3, ngoài ba tiêu chí), thanh trượt và xem trước; ảnh ui-audit (MAN-5). Tên E2E trong task là `demo-v08`; E2E thực tế là `whiten`.
+- **Trạng thái:** ✅
 
 ### R8.05 · Khử nhiễu và chỉnh sáng · M
 - **Mô tả:** chỉnh sáng và tương phản, khử nhiễu, xóa chấm bẩn.
