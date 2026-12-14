@@ -4006,7 +4006,10 @@
       "noSheet": "Trang này không phải ảnh quét nên không dò được góc.",
       "review": "Dò được bốn góc nhưng độ tin cậy chỉ {{value}}%: kiểm tra và kéo lại các góc.",
       "found": "Đã dò bốn góc, độ tin cậy {{value}}%.",
-      "foundPaper": "Đã dò bốn góc, độ tin cậy {{value}}%, khổ {{paper}}."
+      "foundPaper": "Đã dò bốn góc, độ tin cậy {{value}}%, khổ {{paper}}.",
+      "angle": "Xoay tinh (độ)",
+      "angleHint": "Xoay thêm sau khi nắn, ngược chiều kim đồng hồ, tối đa ±15°; 0 là không xoay.",
+      "invalidAngle": "Góc xoay tinh phải là số từ -15 đến 15."
     },
     "spine": {
       "cmd": "Chỉnh khe gáy (tách trang đôi)…",

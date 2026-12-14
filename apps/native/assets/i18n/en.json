@@ -4027,7 +4027,10 @@
       "noSheet": "This page is not a scanned image, so no corners can be detected.",
       "review": "Four corners found but confidence is only {{value}}%: check them and drag them into place.",
       "found": "Four corners found, confidence {{value}}%.",
-      "foundPaper": "Four corners found, confidence {{value}}%, {{paper}} paper."
+      "foundPaper": "Four corners found, confidence {{value}}%, {{paper}} paper.",
+      "angle": "Fine rotation (degrees)",
+      "angleHint": "Rotate after straightening, counter-clockwise, up to ±15°; 0 means none.",
+      "invalidAngle": "The fine rotation must be a number from -15 to 15."
     },
     "spine": {
       "cmd": "Adjust spine (split spreads)…",

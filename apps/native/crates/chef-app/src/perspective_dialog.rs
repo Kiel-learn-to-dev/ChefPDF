@@ -96,17 +96,32 @@ fn corners_json(corners: &[Point; 4]) -> Value {
     )
 }
 
-/// Tham số `pageimg.crop` cho một trang.
-pub fn crop_params(page: usize, corners: &[Point; 4], keep_page_size: bool) -> Value {
+/// Góc xoay tinh trong ô (độ, ngược chiều kim đồng hồ): trống là 0; ngoài ±15 hay không phải số là None.
+pub fn parse_fine_angle(text: &str) -> Option<f64> {
+    crate::deskew_dialog::parse_angle(text)
+        .ok()
+        .map(|a| (a.unwrap_or(0.0) * 100.0).round() / 100.0)
+}
+
+fn page_json(page: usize, corners: &[Point; 4], angle: f64) -> Value {
+    let mut v = json!({ "pageIndex": page, "corners": corners_json(corners) });
+    if angle != 0.0 {
+        v["angle"] = json!(angle);
+    }
+    v
+}
+
+/// Tham số `pageimg.crop` cho một trang; `angle` xoay tinh sau khi nắn (như R8.02).
+pub fn crop_params(page: usize, corners: &[Point; 4], keep_page_size: bool, angle: f64) -> Value {
     json!({
-        "pages": [{ "pageIndex": page, "corners": corners_json(corners) }],
+        "pages": [page_json(page, corners, angle)],
         "keepPageSize": keep_page_size,
     })
 }
 
 /// Tham số `pageimg.cropPreview` cho một trang.
-pub fn preview_params(page: usize, corners: &[Point; 4]) -> Value {
-    json!({ "pageIndex": page, "corners": corners_json(corners) })
+pub fn preview_params(page: usize, corners: &[Point; 4], angle: f64) -> Value {
+    page_json(page, corners, angle)
 }
 
 /// Bốn góc dạng "x,y x,y x,y x,y" (tỉ lệ, 4 chữ số) cho a11y và E2E.
@@ -142,6 +157,7 @@ pub fn detect_text(row: &Value) -> (String, bool) {
 pub struct PerspectiveDialog {
     ctx: ProcessContext,
     page: Entity<TextInput>,
+    angle: Entity<TextInput>,
     /// Trang đang hiện và ảnh của nó.
     picture: Option<(usize, Picture)>,
     corners: [Point; 4],
@@ -180,7 +196,15 @@ impl PerspectiveDialog {
         if let Some(current) = ctx.target_pages.first().map(|p| (p + 1).to_string()) {
             page.update(cx, |input, cx| input.set_text(&current, cx));
         }
+        let angle = cx.new(|cx| TextInput::new(cx, "0"));
         let subs = vec![
+            cx.subscribe(&angle, |me: &mut Self, _, event: &TextInputEvent, cx| {
+                if *event == TextInputEvent::Changed {
+                    me.error = None;
+                    me.preview = None;
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&page, |me: &mut Self, _, event: &TextInputEvent, cx| {
                 if *event == TextInputEvent::Changed {
                     // Ảnh, góc và xem trước thuộc trang cũ.
@@ -196,6 +220,7 @@ impl PerspectiveDialog {
         Self {
             ctx,
             page,
+            angle,
             picture: None,
             corners: full_page(),
             note: None,
@@ -210,6 +235,10 @@ impl PerspectiveDialog {
             runner: Runner::default(),
             _subs: subs,
         }
+    }
+
+    fn fine_angle(&self, cx: &Context<Self>) -> Option<f64> {
+        parse_fine_angle(self.angle.read(cx).text())
     }
 
     fn page_index(&self, cx: &Context<Self>) -> Option<usize> {
@@ -290,9 +319,14 @@ impl PerspectiveDialog {
             return;
         }
         let page = *page;
+        let Some(angle) = self.fine_angle(cx) else {
+            self.error = Some(t("pageimg.perspective.invalidAngle"));
+            cx.notify();
+            return;
+        };
         self.error = None;
         self.preview = None;
-        let params = preview_params(page, &self.corners);
+        let params = preview_params(page, &self.corners, angle);
         let ctx = self.ctx.clone();
         spawn_chain(
             self,
@@ -316,27 +350,30 @@ impl PerspectiveDialog {
         cx.notify();
     }
 
-    fn can_run(&self) -> bool {
+    fn can_run(&self, cx: &Context<Self>) -> bool {
         !self.runner.running
             && !self.ctx.signed
             && self.picture.is_some()
             && valid_quad(&self.corners)
+            && self.fine_angle(cx).is_some()
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
-        if !self.can_run() {
+        if !self.can_run(cx) {
             if self.picture.is_some() && !valid_quad(&self.corners) {
                 self.error = Some(t("pageimg.perspective.invalidQuad"));
-                cx.notify();
+            } else if self.fine_angle(cx).is_none() {
+                self.error = Some(t("pageimg.perspective.invalidAngle"));
             }
+            cx.notify();
             return;
         }
-        let Some((page, _)) = self.picture.as_ref() else {
+        let (Some((page, _)), Some(angle)) = (self.picture.as_ref(), self.fine_angle(cx)) else {
             return;
         };
         cx.emit(ProcessEvent::ApplyRevision {
             op_id: "pageimg.crop",
-            params: crop_params(*page, &self.corners, self.keep_size),
+            params: crop_params(*page, &self.corners, self.keep_size, angle),
         });
     }
 
@@ -615,6 +652,22 @@ impl Render for PerspectiveDialog {
                     )),
             )
             .child(
+                div().w(px(140.)).child(
+                    TextField::new(
+                        "perspective-angle",
+                        t("pageimg.perspective.angle"),
+                        self.angle.clone(),
+                    )
+                    .dark(dark),
+                ),
+            )
+            .child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgba(colors.muted))
+                    .child(t("pageimg.perspective.angleHint")),
+            )
+            .child(
                 Checkbox::new(
                     "perspective-keep-size",
                     self.focus[3].clone(),
@@ -661,6 +714,7 @@ impl Render for PerspectiveDialog {
             self.focus[0].clone(),
             self.focus[1].clone(),
             self.focus[2].clone(),
+            self.angle.read(cx).focus_handle(cx),
             self.focus[3].clone(),
         ];
         let dialog = TaskDialog::new("perspective-dialog", t("pageimg.perspective.title"), dark)
@@ -672,7 +726,7 @@ impl Render for PerspectiveDialog {
             .side_width(280.)
             .preview(side)
             .run_label(t("pageimg.perspective.apply"))
-            .can_run(self.can_run())
+            .can_run(self.can_run(cx))
             .tab_order(order);
         wire(dialog, self, cx, Self::run)
     }
@@ -731,8 +785,8 @@ mod tests {
                 y: 0.8,
             },
         ];
-        let apply = crop_params(2, &c, true);
-        let preview = preview_params(2, &c);
+        let apply = crop_params(2, &c, true, 0.0);
+        let preview = preview_params(2, &c, 0.0);
         assert_eq!(apply["pages"][0]["corners"], preview["corners"]);
         assert_eq!(apply["pages"][0]["pageIndex"], 2);
         assert_eq!(apply["keepPageSize"], true);
@@ -740,6 +794,23 @@ mod tests {
         assert_eq!(
             corners_text(&full_page()),
             "0.0000,0.0000 1.0000,0.0000 1.0000,1.0000 0.0000,1.0000"
+        );
+    }
+
+    #[test]
+    fn the_fine_angle_goes_to_crop_and_preview_alike() {
+        let c = full_page();
+        assert_eq!(parse_fine_angle(""), Some(0.0));
+        assert_eq!(parse_fine_angle("-1,25"), Some(-1.25));
+        assert_eq!(parse_fine_angle("16"), None);
+        assert_eq!(parse_fine_angle("x"), None);
+        let apply = crop_params(0, &c, false, 1.5);
+        assert_eq!(apply["pages"][0]["angle"], 1.5);
+        assert_eq!(preview_params(0, &c, 1.5)["angle"], 1.5);
+        assert!(
+            crop_params(0, &c, false, 0.0)["pages"][0]
+                .get("angle")
+                .is_none()
         );
     }
 

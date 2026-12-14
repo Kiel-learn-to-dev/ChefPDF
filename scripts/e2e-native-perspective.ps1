@@ -8,7 +8,8 @@
   khoảng cách khung tới mép ảnh, số ô vuông đen còn nguyên. (1) Dò góc gần bốn góc thật; kéo một góc ra chỗ
   sai thì tứ giác không hợp lệ và không áp dụng được; kéo về đúng góc thật. Áp dụng: bốn cạnh thẳng (độ dốc
   dưới 0,01), tỉ lệ đúng trong 2 % (hình chữ nhật). (2) Khung kẻ còn đủ bốn cạnh cách mép, bốn ô vuông còn
-  nguyên (không cắt chữ). (3) Xem trước có độ sáng như kết quả. Hoàn tác về đúng SHA-256 gốc.
+  nguyên (không cắt chữ). (3) Xem trước có độ sáng như kết quả. Hoàn tác về đúng SHA-256 gốc. Xoay tinh
+  2° sau khi nắn (kết hợp R8.02): khung kẻ nghiêng 2° ± 0,3.
 #>
 [CmdletBinding()]
 param([string]$Exe)
@@ -150,6 +151,7 @@ def measure(g):
     side = 30 * w / SHEET[0]
     markers = int(sum(1 for s in stats[1:] if abs(s[2] - side) < side * 0.25 and abs(s[3] - side) < side * 0.25 and s[4] > side * side * 0.7))
     return {
+        "tilt": round(-float(np.degrees(np.arctan(out["top"][0]))), 3),
         "slope": round(max(abs(v[0]) for v in out.values()), 5),
         "aspect": round(aspect, 4),
         "margin": round(min(top / h, (h - 1 - bottom) / h, left / w, (w - 1 - right) / w), 4),
@@ -314,6 +316,23 @@ try {
     $hz = Probe 'hashes'
     if ($hz[0] -ne $h0[0] -or $hz[1] -ne $h0[1]) { throw 'undo did not give back the original images' }
     Ok 'undo gives back the original photo of page 1 (SHA-256)'
+
+    # ---- xoay tinh sau khi nắn ----
+    Open-Perspective
+    Type-Into 'perspective-page' '1'
+    Click-Control 'perspective-detect'
+    WaitFor { $null -ne (Control 'perspective-note') } 'corners detected again' 90
+    Type-Into 'perspective-angle' '2'
+    Click-Control 'perspective-dialog-run'
+    WaitFor { $null -eq (Control 'perspective-page') -and (Dirty) } 'straightened and rotated' 120
+    Save-Now 'straightened and rotated'
+    $rr = Probe 'result'
+    if ([Math]::Abs($rr.tilt - 2.0) -gt 0.3) { throw "a fine rotation of 2 degrees gave a frame tilted $($rr.tilt)" }
+    Ok "a fine rotation of 2 degrees after straightening tilts the frame $($rr.tilt) degrees"
+    Send 'keystroke ctrl-z' | Out-Null
+    WaitFor { Dirty } 'undo the rotation'
+    Save-Now 'undo the rotation'
+    if ((Probe 'hashes')[0] -ne $h0[0]) { throw 'undo did not give back the original photo after the rotation' }
 
     try { Send 'quit' | Out-Null } catch { }
     Write-Output "PASS R8.03 perspective E2E ($checks checks)"
