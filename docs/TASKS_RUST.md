@@ -2071,7 +2071,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 
 ### R5.52 · Bảng đơn giản · M
 - **Mô tả:** bảng có đường kẻ trong PDF có chữ thành bảng (Markdown, HTML, Excel). Bảng không kẻ, ô gộp, bảng trong bản scan để sau (N2 nâng cao).
-- **Tiêu chí:** (1) bảng kẻ đủ dòng và cột; (2) xuất Excel mở được; (3) bảng không kẻ được đánh dấu chưa hỗ trợ.
+- **Tiêu chí:** (1) bảng kẻ đủ dòng và cột; (2) xuất Excel mở được; (3) bảng không kẻ không bị dò thành bảng: xuất ra chữ thường, chữ không mất (chủ dự án chốt 2026-12-14, D102: hiểu "chưa hỗ trợ" là "không dò thành bảng", không thêm nhãn hay cảnh báo).
 - **Kiểm chứng:** E2E `tools5-docs`; mở Excel-định dạng bằng XLSX reader.
 - **Phụ thuộc:** R5.51
 - **File:** `apps/native/crates/chef-app/src/tables.rs`
@@ -2079,7 +2079,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** N2
 - **Ghi chú:** (2026-12-05) Không có giao diện riêng: bảng có đường kẻ do lõi dò (`chef_core/layout`) và ra qua hộp thoại 'Xuất tài liệu' (R5.55). E2E `scripts/e2e-native-tools5-docs.ps1`: PDF có bảng kẻ 3×3 xuất Excel qua hộp thoại, mở lại bằng openpyxl thấy đủ ô (kể cả chữ tiếng Việt, số). **Chưa làm:** E2E tiêu chí 3 (bảng không kẻ được đánh dấu chưa hỗ trợ), tạo `tables.rs` nếu cần xem trước bảng trong màn hình kiểm tra (R5.53), xuất Markdown/HTML có bảng qua E2E.
 - **Ghi chú:** (2026-12-10) `scripts/e2e-native-tools5-docs.ps1`: mẫu thêm bảng không kẻ (trang 2). Xuất Markdown, HTML, Excel qua hộp thoại: bảng kẻ ra bảng Markdown (tiêu đề, dòng phân cách, các dòng), bảng HTML đủ dòng, Excel đúng một trang tính bảng; bảng không kẻ không thành bảng ở cả ba, chữ vẫn còn. Chưa có dấu 'chưa hỗ trợ' nào trong sản phẩm. **Còn lại:** Tiêu chí 3 ('bảng không kẻ được đánh dấu chưa hỗ trợ'): lõi chỉ coi bảng không kẻ là chữ thường (đọc theo cột, ví dụ 'Sản phẩm Cam sành Quýt đường Bưởi da xanh'), không có cảnh báo hay nhãn trong kết quả xuất. Cần thêm mã cảnh báo (ví dụ UNRULED_TABLE_TEXT) hoặc ghi rõ tiêu chí chỉ nghĩa là 'không dò thành bảng'. Chưa viết Expect cho dấu này vì chưa có đặc tả.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Chủ dự án chốt **hiểu tiêu chí 3 là "không dò thành bảng"** (D102), không thêm mã cảnh báo; không đụng lõi. E2E `tools5-docs` đã assert đúng điều đó ở cả ba định dạng (2026-12-10): Markdown không ra dòng bảng, HTML không có `<table>` cho bảng không kẻ, Excel chỉ một trang tính bảng (bảng kẻ 3×3), chữ của bảng không kẻ vẫn còn ở dạng chữ thường. Chạy lại 2026-12-14: FAILS 0. Chưa làm (ngoài tiêu chí): `tables.rs`/xem trước bảng ở màn hình kiểm tra thuộc R5.53, ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.53 · Màn hình kiểm tra và sửa: bố cục đối chiếu · M
 - **Mô tả:** bản gốc một bên, kết quả một bên, bấm chỗ nào nhảy tới chỗ đó. Tô vàng chữ đáng ngờ (phần OCR để gói Q).
