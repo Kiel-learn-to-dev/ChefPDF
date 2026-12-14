@@ -5,9 +5,6 @@
 //! `_cut` của lõi, nên kết quả là ảnh đã xem). Tứ giác lõm, chéo nhau hay quá nhỏ thì không áp dụng được.
 //! Áp dụng là một bản sửa của phiên (D117). Khung chữ nhật tám nắm và kính lúp là R8.18.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use chef_ui::a11y::{self, Registered};
 use chef_ui::button::{Button, Size, Variant};
 use chef_ui::dialog::Width;
@@ -17,8 +14,8 @@ use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::{TextInput, TextInputEvent};
 use gpui::{
     AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Render, Subscription, Window,
-    canvas, div, img, point, prelude::*, px, rgba,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, Subscription, Window, div, img,
+    prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
@@ -29,72 +26,15 @@ use crate::page_preview::{self, Picture};
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_chain, wire,
 };
+use crate::quad_edit::{
+    BAD, GOOD, SurfaceMap, corners_from_json, corners_json, corners_text, full_page, quad_layer,
+};
 use crate::viewer::Viewer;
 
 const SURFACE_MAX_W: f32 = 520.0;
 const SURFACE_MAX_H: f32 = 540.0;
 /// Bề rộng mỗi ảnh khi có ảnh xem trước đặt cạnh.
 const PAIR_W: f32 = 255.0;
-/// Bấm trong bán kính này (điểm ảnh màn hình) quanh một góc là kéo góc đó.
-const GRAB_RADIUS: f32 = 24.0;
-const HANDLE: f32 = 12.0;
-
-/// Bốn góc của cả ảnh: TL, TR, BR, BL.
-pub fn full_page() -> [Point; 4] {
-    [
-        Point { x: 0.0, y: 0.0 },
-        Point { x: 1.0, y: 0.0 },
-        Point { x: 1.0, y: 1.0 },
-        Point { x: 0.0, y: 1.0 },
-    ]
-}
-
-/// `cornersFraction` của `pageimg.detectQuad` ([[x, y], …] theo TL, TR, BR, BL).
-pub fn corners_from_json(v: &Value) -> Option<[Point; 4]> {
-    let list = v.as_array()?;
-    if list.len() != 4 {
-        return None;
-    }
-    let mut out = full_page();
-    for (slot, p) in out.iter_mut().zip(list) {
-        *slot = Point {
-            x: p[0].as_f64()?.clamp(0.0, 1.0),
-            y: p[1].as_f64()?.clamp(0.0, 1.0),
-        };
-    }
-    Some(out)
-}
-
-/// Góc gần điểm bấm nhất, nếu trong `radius` điểm ảnh màn hình (ảnh hiện cỡ `w` x `h`).
-pub fn nearest_corner(
-    corners: &[Point; 4],
-    at: (f64, f64),
-    w: f32,
-    h: f32,
-    radius: f32,
-) -> Option<usize> {
-    corners
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            let dx = (c.x - at.0) as f32 * w;
-            let dy = (c.y - at.1) as f32 * h;
-            (i, (dx * dx + dy * dy).sqrt())
-        })
-        .filter(|(_, d)| *d <= radius)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
-}
-
-fn corners_json(corners: &[Point; 4]) -> Value {
-    let r = |v: f64| (v * 100_000.0).round() / 100_000.0;
-    Value::Array(
-        corners
-            .iter()
-            .map(|c| json!({ "x": r(c.x), "y": r(c.y) }))
-            .collect(),
-    )
-}
 
 /// Góc xoay tinh trong ô (độ, ngược chiều kim đồng hồ): trống là 0; ngoài ±15 hay không phải số là None.
 pub fn parse_fine_angle(text: &str) -> Option<f64> {
@@ -122,15 +62,6 @@ pub fn crop_params(page: usize, corners: &[Point; 4], keep_page_size: bool, angl
 /// Tham số `pageimg.cropPreview` cho một trang.
 pub fn preview_params(page: usize, corners: &[Point; 4], angle: f64) -> Value {
     page_json(page, corners, angle)
-}
-
-/// Bốn góc dạng "x,y x,y x,y x,y" (tỉ lệ, 4 chữ số) cho a11y và E2E.
-pub fn corners_text(corners: &[Point; 4]) -> String {
-    corners
-        .iter()
-        .map(|c| format!("{:.4},{:.4}", c.x, c.y))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Lời báo của kết quả dò góc và có cần xem lại không.
@@ -166,8 +97,7 @@ pub struct PerspectiveDialog {
     keep_size: bool,
     dragging: Option<usize>,
     error: Option<String>,
-    origin: Rc<Cell<(f32, f32)>>,
-    shown: Rc<Cell<(f32, f32)>>,
+    map: SurfaceMap,
     focus: [FocusHandle; 4],
     return_to: FocusHandle,
     runner: Runner,
@@ -228,8 +158,7 @@ impl PerspectiveDialog {
             keep_size: false,
             dragging: None,
             error: None,
-            origin: Rc::new(Cell::new((0.0, 0.0))),
-            shown: Rc::new(Cell::new((0.0, 0.0))),
+            map: SurfaceMap::default(),
             focus: std::array::from_fn(|_| cx.focus_handle()),
             return_to,
             runner: Runner::default(),
@@ -377,28 +306,17 @@ impl PerspectiveDialog {
         });
     }
 
-    /// Điểm chuột (tọa độ cửa sổ) thành tỉ lệ ảnh, kẹp trong 0..1.
-    fn fraction(&self, x: f32, y: f32) -> Option<(f64, f64)> {
-        let (ox, oy) = self.origin.get();
-        let (w, h) = self.shown.get();
-        if w <= 0.0 || h <= 0.0 {
-            return None;
-        }
-        Some((
-            f64::from(((x - ox) / w).clamp(0.0, 1.0)),
-            f64::from(((y - oy) / h).clamp(0.0, 1.0)),
-        ))
-    }
-
     fn down(&mut self, ev: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.runner.running || self.picture.is_none() {
             return;
         }
-        let Some(at) = self.fraction(ev.position.x.as_f32(), ev.position.y.as_f32()) else {
+        let Some(at) = self
+            .map
+            .fraction(ev.position.x.as_f32(), ev.position.y.as_f32())
+        else {
             return;
         };
-        let (w, h) = self.shown.get();
-        self.dragging = nearest_corner(&self.corners, at, w, h, GRAB_RADIUS);
+        self.dragging = self.map.grab(&self.corners, at);
         cx.notify();
     }
 
@@ -406,7 +324,10 @@ impl PerspectiveDialog {
         let Some(i) = self.dragging else {
             return;
         };
-        if let Some(at) = self.fraction(ev.position.x.as_f32(), ev.position.y.as_f32()) {
+        if let Some(at) = self
+            .map
+            .fraction(ev.position.x.as_f32(), ev.position.y.as_f32())
+        {
             self.corners[i] = Point { x: at.0, y: at.1 };
             self.preview = None;
             self.error = None;
@@ -416,7 +337,10 @@ impl PerspectiveDialog {
 
     fn up(&mut self, ev: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(i) = self.dragging.take() {
-            if let Some(at) = self.fraction(ev.position.x.as_f32(), ev.position.y.as_f32()) {
+            if let Some(at) = self
+                .map
+                .fraction(ev.position.x.as_f32(), ev.position.y.as_f32())
+            {
                 self.corners[i] = Point { x: at.0, y: at.1 };
             }
             if !valid_quad(&self.corners) {
@@ -462,63 +386,20 @@ impl PerspectiveDialog {
         };
         let scale = (max_w / pw).min(SURFACE_MAX_H / ph);
         let (w, h) = (pw * scale, ph * scale);
-        self.shown.set((w, h));
+        self.map.set_shown(w, h);
         let valid = valid_quad(&self.corners);
-        let quad: Vec<(f32, f32)> = self
-            .corners
-            .iter()
-            .map(|c| (c.x as f32 * w, c.y as f32 * h))
-            .collect();
-        let edge = if valid { 0x2E9E5BFF } else { 0xE5484DFF };
-        let mut stack = div()
-            .relative()
-            .w(px(w))
-            .h(px(h))
-            .cursor_crosshair()
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::down))
-            .on_mouse_move(cx.listener(Self::moved))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::up))
-            .child(
-                img(picture.image.clone())
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(px(w))
-                    .h(px(h)),
-            )
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, _| {
-                        let (ox, oy) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-                        let mut b = PathBuilder::stroke(px(2.0));
-                        b.move_to(point(px(ox + quad[0].0), px(oy + quad[0].1)));
-                        for p in quad.iter().skip(1).chain(quad.first()) {
-                            b.line_to(point(px(ox + p.0), px(oy + p.1)));
-                        }
-                        if let Ok(path) = b.build() {
-                            window.paint_path(path, rgba(edge));
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            );
-        for c in &self.corners {
-            stack = stack.child(
-                div()
-                    .absolute()
-                    .left(px(c.x as f32 * w - HANDLE / 2.0))
-                    .top(px(c.y as f32 * h - HANDLE / 2.0))
-                    .w(px(HANDLE))
-                    .h(px(HANDLE))
-                    .rounded_full()
-                    .bg(rgba(0xFFFFFFFF))
-                    .border_2()
-                    .border_color(rgba(edge)),
-            );
-        }
+        let stack = quad_layer(
+            picture,
+            &self.corners,
+            (w, h),
+            if valid { GOOD } else { BAD },
+            true,
+        )
+        .cursor_crosshair()
+        .on_mouse_down(MouseButton::Left, cx.listener(Self::down))
+        .on_mouse_move(cx.listener(Self::moved))
+        .on_mouse_up(MouseButton::Left, cx.listener(Self::up))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(Self::up));
         a11y::register(Registered {
             id: "perspective-surface".into(),
             role: "img",
@@ -536,13 +417,13 @@ impl PerspectiveDialog {
             )),
             bounds: None,
         });
-        let origin = self.origin.clone();
+        let map = self.map.clone();
         div()
             .flex_none()
             .child(stack)
             .on_children_prepainted(move |bounds, _, _| {
                 if let Some(b) = bounds.first() {
-                    origin.set((b.origin.x.as_f32(), b.origin.y.as_f32()));
+                    map.set_origin(b.origin.x.as_f32(), b.origin.y.as_f32());
                     a11y::set_bounds("perspective-surface", *b);
                 }
             })
@@ -751,30 +632,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detected_corners_are_read_in_order_and_clamped() {
-        let c =
-            corners_from_json(&json!([[0.1, 0.2], [0.9, 0.15], [1.2, 0.95], [0.05, 0.9]])).unwrap();
-        assert_eq!(c[0], Point { x: 0.1, y: 0.2 });
-        assert_eq!(c[2].x, 1.0);
-        assert_eq!(corners_from_json(&json!([[0.1, 0.2]])), None);
-        assert_eq!(corners_from_json(&Value::Null), None);
-    }
-
-    #[test]
-    fn a_press_near_a_corner_grabs_that_corner_only() {
-        let c = full_page();
-        assert_eq!(
-            nearest_corner(&c, (0.02, 0.01), 500.0, 500.0, 24.0),
-            Some(0)
-        );
-        assert_eq!(
-            nearest_corner(&c, (0.98, 0.99), 500.0, 500.0, 24.0),
-            Some(2)
-        );
-        assert_eq!(nearest_corner(&c, (0.5, 0.5), 500.0, 500.0, 24.0), None);
-    }
-
-    #[test]
     fn crop_and_preview_send_the_same_corners() {
         let c = [
             Point { x: 0.1, y: 0.2 },
@@ -791,10 +648,6 @@ mod tests {
         assert_eq!(apply["pages"][0]["pageIndex"], 2);
         assert_eq!(apply["keepPageSize"], true);
         assert_eq!(preview["corners"][3]["x"], 0.12346);
-        assert_eq!(
-            corners_text(&full_page()),
-            "0.0000,0.0000 1.0000,0.0000 1.0000,1.0000 0.0000,1.0000"
-        );
     }
 
     #[test]

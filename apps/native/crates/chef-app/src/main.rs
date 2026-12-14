@@ -129,6 +129,7 @@ mod probe;
 mod process;
 mod properties;
 mod props_panel;
+mod quad_edit;
 mod recovery;
 mod recovery_model;
 mod redact_dialogs;
