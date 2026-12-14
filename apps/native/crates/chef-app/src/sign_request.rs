@@ -138,6 +138,8 @@ pub struct ResolvedPlacement {
     pub rect: [f64; 4],
     /// Trường chữ ký rỗng có sẵn (rect phải trùng).
     pub field_name: Option<String>,
+    /// `rect` nằm trong khung đang hiển thị (sau /Rotate và crop box, gốc dưới trái); lõi tự đổi sang không gian người dùng.
+    pub displayed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +198,9 @@ fn common_params(
     if let Some(p) = placement {
         out.insert("page".into(), json!(p.page));
         out.insert("rect".into(), json!(p.rect));
+        if p.displayed {
+            out.insert("rectDisplayed".into(), json!(true));
+        }
         if let Some(f) = p.field_name.as_ref().filter(|f| !f.is_empty()) {
             out.insert("fieldName".into(), json!(f));
         }
@@ -711,6 +716,21 @@ pub fn build_batch_params(files: &[BatchRow], f: &BatchForm) -> Result<Value, &'
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn displayed_placement_is_flagged_for_the_core() {
+        let options = options();
+        let placed = |displayed| ResolvedPlacement {
+            page: 1,
+            rect: [10.0, 20.0, 110.0, 80.0],
+            field_name: None,
+            displayed,
+        };
+        let on = common_params(&options, Some(&placed(true))).unwrap();
+        assert_eq!(on["rectDisplayed"], json!(true));
+        let off = common_params(&options, Some(&placed(false))).unwrap();
+        assert!(off.get("rectDisplayed").is_none());
+    }
+
     use super::*;
 
     fn options() -> SignOptionsDraft {
@@ -765,6 +785,7 @@ mod tests {
             page: 3,
             rect: [10.0, 20.0, 110.0, 70.0],
             field_name: Some("Sig1".into()),
+            displayed: false,
         };
         let r = build_sign_request(&pfx(), &options(), Some(&p)).unwrap();
         assert_eq!(r.params["page"], 3);

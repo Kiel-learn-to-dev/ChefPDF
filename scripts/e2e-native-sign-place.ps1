@@ -159,6 +159,19 @@ sub=white[:, cx[0]:cx[1]+1]; rows=np.where(sub.mean(axis=1)>0.5)[0]; ry=longest(
 print(x0+cx[0], y0+ry[0], x0+cx[1], y0+ry[1])' @($shot, [string]$scale, [string]$SkipBelowRow)
     return ($r -split ' ' | ForEach-Object { [double]$_ })
 }
+function Page-Computed([double[]]$Page1, [double]$Scroll1, [double[]]$Sizes, [int]$Index) {
+    # Rect (physical px) of page $Index from the detected page 1, the zoom and the scroll offset: pages are stacked
+    # with a 12 px gap and centred. $Sizes = displayed page sizes in pt, flat (w0,h0,w1,h1,...).
+    $scale = [double](State).controls.scale
+    $v = (State).view
+    $k = ($Page1[2] - $Page1[0] + 1) / $Sizes[0]
+    $top = $Page1[1] + $Scroll1 * $scale
+    for ($i = 0; $i -lt $Index; $i++) { $top += $Sizes[2 * $i + 1] * $k + 12 * $scale }
+    $top -= [double]$v.scrollY * $scale
+    $cx = ($Page1[0] + $Page1[2]) / 2
+    $w = $Sizes[2 * $Index] * $k; $h = $Sizes[2 * $Index + 1] * $k
+    return @(($cx - $w / 2), $top, ($cx + $w / 2 - 1), ($top + $h - 1))
+}
 function Drag-On-Page([double[]]$Page, [double]$Fx1, [double]$Fy1, [double]$Fx2, [double]$Fy2) {
     $w = $Page[2] - $Page[0] + 1; $h = $Page[3] - $Page[1] + 1
     $x1 = [int]($Page[0] + $Fx1 * $w); $y1 = [int]($Page[1] + $Fy1 * $h)
@@ -203,7 +216,15 @@ cv.setPageSize((400, 600))
 cv.setFont("Helvetica", 12)
 cv.drawString(40, 540, "Page two 400 x 600")
 cv.showPage()
+cv.setPageSize((400, 600))
+cv.setFont("Helvetica", 12)
+cv.drawString(40, 540, "Page three rotated 90")
+cv.showPage()
 cv.save()
+import pikepdf
+d = pikepdf.open(sys.argv[1], allow_overwriting_input=True)
+d.pages[2].Rotate = 90
+d.save(sys.argv[1])
 '@
     [void](Run-Py $mkSample @($samplePdf))
     $mkPfx = @'
@@ -241,7 +262,7 @@ open(sys.argv[1], 'wb').write(data)
         $script:token = [regex]::Match($text, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
         return ($script:pipe -and $script:token)
     } 'debug pipe/token'
-    WaitFor { $s = State; return ($null -ne $s.view -and [int]$s.view.pageCount -eq 2) } 'sample loaded'
+    WaitFor { $s = State; return ($null -ne $s.view -and [int]$s.view.pageCount -eq 3) } 'sample loaded'
 
     # ---- 1. A box dragged on page 1 ----
     Send 'action zoomfitpage' | Out-Null
@@ -262,12 +283,7 @@ open(sys.argv[1], 'wb').write(data)
     Send 'action nextpage' | Out-Null
     Start-Sleep -Milliseconds 900
     Write-Host "INFO view after next page: $((State).view | ConvertTo-Json -Compress)"
-    # Page 1 still shows at the top (its lower part); look for page 2 below it (page 1 is 792 pt tall at this zoom).
-    $v = (State).view
-    $skip = [int](84 + 792 * [double]$v.zoom - [double]$v.scrollY + 10)
-    $pg2 = Page-Rect $skip
-    # Page 2 runs past the bottom of the window: take its height from its known 400 x 600 shape.
-    $pg2[3] = $pg2[1] + ($pg2[2] - $pg2[0] + 1) * 1.5 - 1
+    $pg2 = Page-Computed $pg1 0 @(612, 792, 400, 600, 600, 400) 1
     Write-Host "INFO page 2 on screen (px): $($pg2 -join ',')"
     Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
     Choose-Placement 4
@@ -289,6 +305,26 @@ open(sys.argv[1], 'wb').write(data)
     Choose-Placement 1
     Fill-And-Sign 4
 
+    # ---- 4. A box dragged on a page with /Rotate 90 (displayed 600 x 400) ----
+    ClickControl 'thumbnail-3'
+    Start-Sleep -Milliseconds 900
+    $v = (State).view
+    Write-Host "INFO view on page 3: $($v | ConvertTo-Json -Compress)"
+    $pg3 = Page-Computed $pg1 0 @(612, 792, 400, 600, 600, 400) 2
+    Write-Host "INFO page 3 on screen (px): $($pg3 -join ',')"
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    Choose-Placement 4
+    ClickControl 'sign-drag-box'
+    WaitFor { $null -eq (Ctrl (State) 'sign-dialog') } 'sign dialog closes for placing on the rotated page' 20
+    Drag-On-Page $pg3 0.20 0.30 0.60 0.40
+    WaitFor { $null -ne (Ctrl (State) 'sign-dialog') } 'sign dialog reopens after the rotated-page drag' 20
+    Fill-And-Sign 5
+
+    # Fixed bottom-right on the rotated page (the dialog sends the displayed frame, the core converts it).
+    Open-Command 'ky tai lieu' 'Ký tài liệu' 'sign-dialog'
+    Choose-Placement 1
+    Fill-And-Sign 6
+
     Send 'action saveedit' | Out-Null
     $probe = 'import pikepdf,sys,json; d=pikepdf.open(sys.argv[1]); out=[]
 for f in d.Root.AcroForm.Fields:
@@ -296,7 +332,7 @@ for f in d.Root.AcroForm.Fields:
         pg=[i for i,p in enumerate(d.pages) if p.objgen==f.P.objgen][0] if "/P" in f else -1
         out.append({"page":pg,"rect":[round(float(v),1) for v in f.Rect]})
 print(json.dumps(out))'
-    WaitFor { try { $o = Run-Py $probe @($samplePdf); return (@($o | ConvertFrom-Json).Count -ge 4) } catch { return $false } } 'saved file carries four signatures' 90
+    WaitFor { try { $o = Run-Py $probe @($samplePdf); return (@($o | ConvertFrom-Json).Count -ge 6) } catch { return $false } } 'saved file carries six signatures' 90
     $sigs = @((Run-Py $probe @($samplePdf)) | ConvertFrom-Json)
     Write-Host "INFO signatures: $($sigs | ConvertTo-Json -Compress -Depth 4)"
     function Near([double]$a, [double]$b, [double]$tol) { return ([math]::Abs($a - $b) -le $tol) }
@@ -306,6 +342,14 @@ print(json.dumps(out))'
     $e2 = @((0.10 * 400), ((1 - 0.20) * 600), (0.50 * 400), ((1 - 0.10) * 600))
     Expect 'R6.17 (1) the first box is on page 1 at the dragged position (within 6 pt)' (($s1.page -eq 0) -and (Near $s1.rect[0] $e1[0] 6) -and (Near $s1.rect[1] $e1[1] 6) -and (Near $s1.rect[2] $e1[2] 6) -and (Near $s1.rect[3] $e1[3] 6)) "got page $($s1.page) rect $($s1.rect -join ',') expected $($e1 -join ',')"
     Expect 'R6.17 (1) the second box is on page 2 at the dragged position (within 6 pt)' (($s2.page -eq 1) -and (Near $s2.rect[0] $e2[0] 6) -and (Near $s2.rect[1] $e2[1] 6) -and (Near $s2.rect[2] $e2[2] 6) -and (Near $s2.rect[3] $e2[3] 6)) "got page $($s2.page) rect $($s2.rect -join ',') expected $($e2 -join ',')"
+    $r = $sigs[4]
+    # Displayed 600 x 400, rotated 90 clockwise: display x runs along user y, display y (from the top) along user x.
+    $e3 = @((0.30 * 400), (0.20 * 600), (0.40 * 400), (0.60 * 600))  # user x = displayed y from top; user y = displayed x
+    Expect 'R6.17 (1) the box dragged on a /Rotate 90 page lands at the dragged position in page space (within 6 pt)' (($r.page -eq 2) -and (Near $r.rect[0] $e3[0] 6) -and (Near $r.rect[1] $e3[1] 6) -and (Near $r.rect[2] $e3[2] 6) -and (Near $r.rect[3] $e3[3] 6)) "got page $($r.page) rect $($r.rect -join ',') expected $($e3 -join ',')"
+    $f = $sigs[5]
+    # /Rotate 90 (clockwise), displayed 600 x 400: displayed y from the top is user x, displayed x is user y.
+    # Displayed bottom margin 36 -> user x2 = 400 - 36; displayed right margin 36 -> user y2 = 600 - 36.
+    Expect 'R6.17 (3) fixed bottom-right on a /Rotate 90 page sits at the displayed bottom-right corner (36 pt margins)' (($f.page -eq 2) -and (Near $f.rect[2] 364 1) -and (Near $f.rect[3] 564 1)) "got page $($f.page) rect $($f.rect -join ',')"
     $c = $sigs[2]; $d = $sigs[3]
     Expect 'R6.17 (3) fixed bottom-right: the third signature went to page 2 (the current page), the fourth to page 1' (($c.page -eq 1) -and ($d.page -eq 0)) "pages $($c.page),$($d.page)"
     $cRight = 400 - $c.rect[2]; $dRight = 612 - $d.rect[2]

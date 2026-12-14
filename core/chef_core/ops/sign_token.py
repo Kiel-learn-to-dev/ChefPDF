@@ -279,7 +279,7 @@ def sign_pades_token(ctx: OpContext, p: SignPadesTokenParams) -> OpOutput:
         backend, module, slot_id=p.slot_id, serial=p.token_serial, cert_id=p.cert_id
     )
     info = check_signer(ctx, chosen.cert.certificate)
-    spot = visible_spot(ctx.input_path, p.page, p.rect)
+    spot = visible_spot(ctx.input_path, p.page, p.rect, p.rect_displayed)
     # Refuse what the document cannot take before the PIN is used.
     preflight_pades(
         ctx.input_path,

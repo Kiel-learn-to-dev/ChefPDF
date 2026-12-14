@@ -1001,6 +1001,7 @@ impl SignDocDialog {
                     page: page as u64,
                     rect: bottom_right_rect(w as f64, h as f64),
                     field_name: None,
+                    displayed: true,
                 };
                 self.finish(&signer, &options, Some(&placement), cx);
             }
@@ -1010,6 +1011,7 @@ impl SignDocDialog {
                         page: page as u64,
                         rect,
                         field_name: None,
+                        displayed: true,
                     };
                     self.finish(&signer, &options, Some(&placement), cx);
                 }
@@ -1303,6 +1305,7 @@ pub fn first_placement(data: &Value) -> Option<ResolvedPlacement> {
         page: p.get("pageIndex")?.as_u64()?,
         rect: rect_of(p.get("rect")?)?,
         field_name: None,
+        displayed: false,
     })
 }
 
@@ -2472,6 +2475,7 @@ mod tests {
             page: 1,
             rect: bottom_right_rect(595.0, 842.0),
             field_name: None,
+            displayed: false,
         };
         let signer = SignerChoice::Pfx {
             pfx_path: "C:/a.pfx".into(),

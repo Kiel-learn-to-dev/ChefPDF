@@ -22,6 +22,7 @@ from chef_core.errors import ChefError, ErrorKind, invalid_params
 from chef_core.models import WireModel
 from chef_core.ops.base import OpContext
 from chef_core.pdf.io import opened_pdf
+from chef_core.signing import anchors
 from chef_core.signing.appearance import SignatureTemplate, TemplateAppearance
 from chef_core.signing.certinfo import CertInfo, cert_info
 from chef_core.signing.pades import (
@@ -103,7 +104,12 @@ class SignCommonParams(SignOptions):
     rect: Rect4 | None = Field(
         default=None,
         description="[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing "
-        "empty field of that name.",
+        "empty field of that name. User space of the page, unless rectDisplayed is true.",
+    )
+    rect_displayed: bool = Field(
+        default=False,
+        description="True: rect is in the displayed frame (after the page's /Rotate and crop box; "
+        "origin bottom left, y up), as the user sees the page. The core converts it to user space.",
     )
 
     @model_validator(mode="after")
@@ -121,14 +127,22 @@ def certify_permission(certify: CertifyLevel | None) -> MDPPerm | None:
     return CERTIFY_LEVELS[certify] if certify is not None else None
 
 
-def visible_spot(source: Path, page: int | None, rect: list[float] | None) -> VisibleSpot | None:
-    """The page and box of a visible signature, or None. Refuses a page outside the document."""
+def visible_spot(
+    source: Path, page: int | None, rect: list[float] | None, displayed: bool = False
+) -> VisibleSpot | None:
+    """The page and box of a visible signature, or None. Refuses a page outside the document.
+
+    ``displayed``: the rect is in the displayed frame and is converted to user space here."""
     if page is None or rect is None:
         return None
     with opened_pdf(source) as doc:
         count = len(doc.pages)
     if page >= count:
         raise invalid_params("Page is out of range", {"field": "page"})
+    if displayed:
+        frame = anchors.page_frames(source)[page]
+        x1, y1, x2, y2 = frame.rect_from_display(rect)
+        return VisibleSpot(page=page, rect=(x1, y1, x2, y2))
     return VisibleSpot(page=page, rect=(rect[0], rect[1], rect[2], rect[3]))
 
 

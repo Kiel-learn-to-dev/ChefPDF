@@ -73,7 +73,7 @@ def sign_pades_op(ctx: OpContext, p: SignPadesParams) -> OpOutput:
     ctx.check_cancelled()
     loaded = load_pfx(p.pfx_path, p.password)
     info = check_signer(ctx, loaded.certificate)
-    spot = visible_spot(ctx.input_path, p.page, p.rect)
+    spot = visible_spot(ctx.input_path, p.page, p.rect, p.rect_displayed)
     result = sign_pades(
         build_request(
             p,
@@ -155,7 +155,7 @@ def sign_pades_store_op(ctx: OpContext, p: SignPadesStoreParams) -> OpOutput:
     ctx.check_cancelled()
     loaded = load_cng(p.thumbprint)
     info = check_signer(ctx, loaded.certificate)
-    spot = visible_spot(ctx.input_path, p.page, p.rect)
+    spot = visible_spot(ctx.input_path, p.page, p.rect, p.rect_displayed)
     result = sign_pades(
         build_request(
             p,
