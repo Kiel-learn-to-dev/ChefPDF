@@ -120,6 +120,7 @@ mod print;
 mod probe;
 mod process;
 mod properties;
+mod props_panel;
 mod recovery;
 mod recovery_model;
 mod redact_dialogs;

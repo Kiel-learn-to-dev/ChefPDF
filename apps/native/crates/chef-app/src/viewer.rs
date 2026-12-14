@@ -351,6 +351,8 @@ pub struct Viewer {
     text_preview_seq: Option<u64>,
     /// Ô nhập của hàng định dạng: cỡ chữ, thụt lề, khoảng dòng, mã màu.
     format_inputs: [Entity<TextInput>; 4],
+    /// Ô của bảng thuộc tính đối tượng (R7.11): 0 màu tô, 1 màu viền, 2 độ mờ (%).
+    props_inputs: [Entity<TextInput>; 3],
     object_sel: Option<crate::objects::ObjectSel>,
     object_rehit: Option<(usize, [f32; 2])>,
     object_drag: Option<ObjectDrag>,
@@ -708,6 +710,30 @@ enum OperationResult {
         can_redo: bool,
         dirty: bool,
     },
+}
+
+/// Cột thuộc tính trong một khung đo bounds cho kênh debug (`object-panel`).
+fn panel_bounds(col: gpui::Stateful<gpui::Div>) -> gpui::AnyElement {
+    div()
+        .h_full()
+        .flex_none()
+        .child(col)
+        .on_children_prepainted(|bounds, _, _| {
+            if let Some(b) = bounds.first() {
+                a11y::set_bounds("object-panel", *b);
+            }
+        })
+        .into_any_element()
+}
+
+/// Một thay đổi từ bảng thuộc tính đối tượng (R7.11).
+#[derive(Clone, Debug)]
+enum PropsChange {
+    Colour(crate::props_panel::Channel, String),
+    Opacity(f64),
+    Duplicate,
+    Order(crate::objects::Order),
+    Delete,
 }
 
 enum EditOperation {
@@ -5072,6 +5098,19 @@ impl Viewer {
                 )
             })
             .collect();
+        let props_inputs = [0, 1, 2].map(|_| cx.new(|cx| TextInput::new(cx, "")));
+        let props_subscriptions: Vec<Subscription> = props_inputs
+            .iter()
+            .enumerate()
+            .map(|(slot, input)| {
+                cx.subscribe(
+                    input,
+                    move |this: &mut Viewer, _, event: &TextInputEvent, cx| {
+                        this.on_props_input(slot, *event, cx);
+                    },
+                )
+            })
+            .collect();
         let bookmark_subscription = cx.subscribe(
             &bookmark_title,
             |this: &mut Viewer, _, event: &TextInputEvent, cx| match event {
@@ -5202,6 +5241,7 @@ impl Viewer {
             ]
             .into_iter()
             .chain(format_subscriptions)
+            .chain(props_subscriptions)
             .collect(),
             appearance_observer_installed: false,
             settings,
@@ -5261,6 +5301,7 @@ impl Viewer {
             text_preview: None,
             text_preview_seq: None,
             format_inputs,
+            props_inputs,
             object_sel: None,
             object_rehit: None,
             object_drag: None,
@@ -7090,6 +7131,426 @@ impl Viewer {
             session.committing = false;
         }
         cx.notify();
+    }
+
+    /// Một thay đổi từ bảng thuộc tính (R7.11): một lệnh của lõi trên đối tượng đang chọn; đối tượng được
+    /// chọn lại sau bản sửa (bấm lại vào tâm của nó, như khi nhích) nên bảng vẫn hiện nó.
+    fn props_apply(&mut self, change: PropsChange, cx: &mut Context<Self>) {
+        use crate::props_panel::{colour_params, duplicate_change, opacity_change};
+        if self.operation_pending
+            || self.switch_rx.is_some()
+            || self.edit_blocked
+            || self.document_signed
+        {
+            return;
+        }
+        let Some(sel) = self.object_sel.clone() else {
+            return;
+        };
+        let Some(object) = sel.props.clone() else {
+            return;
+        };
+        self.viewer_focus_pending = true;
+        let (op_id, params, rehit): (&'static str, serde_json::Value, Option<[f32; 2]>) =
+            match change {
+                PropsChange::Colour(channel, hex) => {
+                    let Some(params) = colour_params(&object, channel, &hex) else {
+                        return;
+                    };
+                    ("content.setColor", params, Some(sel.center()))
+                }
+                PropsChange::Opacity(opacity) => (
+                    "content.setOpacity",
+                    opacity_change(&object, opacity),
+                    Some(sel.center()),
+                ),
+                PropsChange::Duplicate => {
+                    let d = crate::props_panel::DUPLICATE_OFFSET as f32;
+                    let c = sel.center();
+                    (
+                        "content.duplicate",
+                        duplicate_change(&object),
+                        Some([c[0] + d, c[1] + d]),
+                    )
+                }
+                PropsChange::Order(order) => (
+                    "content.reorder",
+                    crate::objects::reorder_params(&sel.id, order),
+                    Some(sel.center()),
+                ),
+                PropsChange::Delete => {
+                    self.object_delete(cx);
+                    return;
+                }
+            };
+        self.object_rehit = rehit.map(|point| (sel.page_index, point));
+        self.begin_edit(EditOperation::DrawShape { op_id, params }, cx);
+        if !self.operation_pending {
+            self.object_rehit = None;
+        }
+        cx.notify();
+    }
+
+    /// Cột thuộc tính đối tượng bên phải (R7.11). Có mặt suốt khi chế độ Chọn đối tượng hay Sửa chữ bật (trang
+    /// không co giãn khi chọn); chưa chọn gì thì hiện lời nhắc.
+    fn props_column(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        dark: bool,
+    ) -> gpui::AnyElement {
+        use crate::object_model::PageObject;
+        use crate::props_panel::{
+            Channel, PANEL_W, actions, current_colour, opacity_percent, rows,
+        };
+        let palette = theme::palette(dark);
+        let entity = cx.entity();
+        let busy = self.operation_pending || self.switch_rx.is_some() || self.edit_blocked;
+        let off = busy || self.document_signed;
+        let object: Option<PageObject> = self.object_sel.as_ref().and_then(|s| s.props.clone());
+        let small = chef_theme::shared::TEXT_SM;
+        let heading = div()
+            .text_size(px(small))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(palette.text))
+            .child(i18n::t("objects.panel.title"));
+        let mut col = div()
+            .id("object-panel")
+            .w(px(PANEL_W))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(12.0))
+            .overflow_y_scroll()
+            .bg(rgb(palette.surface))
+            .border_l_1()
+            .border_color(rgb(palette.border))
+            .child(heading);
+        a11y::register(Registered {
+            id: "object-panel".into(),
+            role: "region",
+            name: i18n::t("objects.panel.title"),
+            disabled: false,
+            focused: false,
+            hovered: false,
+            checked: None,
+            value: None,
+            bounds: None,
+        });
+        let Some(object) = object else {
+            crate::debug::set_object_panel(serde_json::json!({ "visible": true, "object": null }));
+            return panel_bounds(
+                col.child(
+                    div()
+                        .id("object-panel-none")
+                        .text_size(px(small))
+                        .text_color(rgb(palette.text_2))
+                        .child(i18n::t("objects.panel.none")),
+                ),
+            );
+        };
+        let lines = rows(&object, &|k| i18n::t(k));
+        let can = actions(&object);
+        // Ô không có tiêu điểm hiện giá trị của đối tượng (màu chữ thường, độ mờ phần trăm).
+        let shown = [
+            current_colour(&object, Channel::Fill).unwrap_or_default(),
+            current_colour(&object, Channel::Stroke).unwrap_or_default(),
+            format!("{}", opacity_percent(&object)),
+        ];
+        for (slot, value) in shown.iter().enumerate() {
+            let input = &self.props_inputs[slot];
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
+            if !focused && input.read(cx).text() != value.as_str() {
+                input.update(cx, |input, cx| input.set_text(value, cx));
+            }
+        }
+        crate::debug::set_object_panel(serde_json::json!({
+            "visible": true,
+            "object": {
+                "id": object.id,
+                "kind": format!("{:?}", object.kind).to_lowercase(),
+                "pageIndex": object.page_index,
+                "fill": current_colour(&object, Channel::Fill),
+                "stroke": current_colour(&object, Channel::Stroke),
+                "opacity": opacity_percent(&object),
+            },
+            "rows": lines.iter().map(|(k, v)| serde_json::json!([k, v])).collect::<Vec<_>>(),
+            "actions": { "fill": can.fill, "stroke": can.stroke, "image": can.image },
+            "locked": off,
+        }));
+        let act = |change: PropsChange| {
+            let entity = entity.clone();
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                let change = change.clone();
+                entity.update(cx, |this, cx| this.props_apply(change, cx));
+            }
+        };
+        let field = |id: &'static str, name: String, input: Entity<TextInput>, width: f32| {
+            a11y::register(Registered {
+                id: id.to_string(),
+                role: "textbox",
+                name: name.clone(),
+                disabled: off,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: Some(input.read(cx).text().to_string()),
+                bounds: None,
+            });
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w(px(72.0))
+                        .text_size(px(small))
+                        .text_color(rgb(palette.text_2))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .w(px(width))
+                        .h(px(chef_theme::shared::CONTROL_H_SM))
+                        .flex()
+                        .items_center()
+                        .rounded(px(chef_theme::shared::RADIUS_MD))
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .bg(rgb(palette.surface))
+                        .when(off, |d| d.opacity(0.5))
+                        .child(input)
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(b) = bounds.first() {
+                                a11y::set_bounds(id, *b);
+                            }
+                        }),
+                )
+        };
+        let swatches =
+            |channel: Channel, prefix: &'static str| {
+                let current = current_colour(&object, channel);
+                div().flex().gap(px(4.0)).children(
+                    crate::format_bar::SWATCHES
+                        .iter()
+                        .enumerate()
+                        .map(|(i, colour)| {
+                            let id = format!("{prefix}-{i}");
+                            let on = current.as_deref() == Some(*colour);
+                            a11y::register(Registered {
+                                id: id.clone(),
+                                role: "button",
+                                name: (*colour).to_string(),
+                                disabled: off,
+                                focused: false,
+                                hovered: false,
+                                checked: Some(if on { "true" } else { "false" }),
+                                value: None,
+                                bounds: None,
+                            });
+                            let rgb_value = u32::from_str_radix(&colour[1..], 16).unwrap_or(0);
+                            let on_click = act(PropsChange::Colour(channel, (*colour).to_string()));
+                            let key = id.clone();
+                            div()
+                                .child(
+                                    div()
+                                        .id(gpui::SharedString::from(id))
+                                        .size(px(18.0))
+                                        .rounded(px(3.0))
+                                        .bg(rgb(rgb_value))
+                                        .border_2()
+                                        .border_color(rgb(if on {
+                                            palette.accent
+                                        } else {
+                                            palette.border
+                                        }))
+                                        .when(off, |d| d.opacity(0.4))
+                                        .when(!off, |d| {
+                                            d.cursor_pointer().on_click(move |ev, window, cx| {
+                                                on_click(ev, window, cx)
+                                            })
+                                        }),
+                                )
+                                .on_children_prepainted(move |bounds, _, _| {
+                                    if let Some(b) = bounds.first() {
+                                        a11y::set_bounds(&key, *b);
+                                    }
+                                })
+                        }),
+                )
+            };
+        let button = |id: &'static str, icon: &'static str, label: String| {
+            Button::new(id, cx.focus_handle())
+                .icon(icon)
+                .label(label)
+                .size(ButtonSize::Sm)
+                .variant(Variant::Ghost)
+                .dark(dark)
+                .disabled(off)
+        };
+        for (i, (k, v)) in lines.iter().enumerate() {
+            col = col.child(
+                div()
+                    .id(gpui::SharedString::from(format!("object-prop-{i}")))
+                    .flex()
+                    .gap(px(8.0))
+                    .text_size(px(small))
+                    .child(
+                        div()
+                            .w(px(72.0))
+                            .flex_none()
+                            .text_color(rgb(palette.text_2))
+                            .child(k.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(rgb(palette.text))
+                            .child(v.clone()),
+                    ),
+            );
+        }
+        if can.fill {
+            col = col
+                .child(field(
+                    "object-fill",
+                    i18n::t("objects.prop.fill"),
+                    self.props_inputs[0].clone(),
+                    96.0,
+                ))
+                .child(swatches(Channel::Fill, "object-fill-swatch"));
+        }
+        if can.stroke {
+            col = col
+                .child(field(
+                    "object-stroke",
+                    i18n::t("objects.prop.stroke"),
+                    self.props_inputs[1].clone(),
+                    96.0,
+                ))
+                .child(swatches(Channel::Stroke, "object-stroke-swatch"));
+        }
+        col = col.child(field(
+            "object-opacity",
+            i18n::t("objects.prop.opacityValue"),
+            self.props_inputs[2].clone(),
+            56.0,
+        ));
+        if can.image {
+            let entity = entity.clone();
+            col = col.child(
+                Button::new("object-image-adjust", cx.focus_handle())
+                    .icon("icons/image.svg")
+                    .label(i18n::t("objects.image.adjust"))
+                    .size(ButtonSize::Sm)
+                    .variant(Variant::Ghost)
+                    .dark(dark)
+                    .disabled(off)
+                    .on_click(move |_, _, cx| {
+                        entity.update(cx, |this, cx| this.open_image_adjust(cx))
+                    }),
+            );
+        }
+        panel_bounds(
+            col.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(4.0))
+                    .child(
+                        button(
+                            "object-delete",
+                            "icons/trash-2.svg",
+                            i18n::t("objects.act.delete"),
+                        )
+                        .on_click(act(PropsChange::Delete)),
+                    )
+                    .child(
+                        button(
+                            "object-duplicate",
+                            "icons/copy.svg",
+                            i18n::t("objects.act.duplicate"),
+                        )
+                        .on_click(act(PropsChange::Duplicate)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(small))
+                    .text_color(rgb(palette.text_2))
+                    .child(i18n::t("objects.act.order")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(4.0))
+                    .child(
+                        button(
+                            "object-front",
+                            "icons/arrow-up-to-line.svg",
+                            i18n::t("objects.act.front"),
+                        )
+                        .on_click(act(PropsChange::Order(crate::objects::Order::Front))),
+                    )
+                    .child(
+                        button(
+                            "object-back",
+                            "icons/arrow-down-to-line.svg",
+                            i18n::t("objects.act.back"),
+                        )
+                        .on_click(act(PropsChange::Order(crate::objects::Order::Back))),
+                    )
+                    .child(
+                        button(
+                            "object-forward",
+                            "icons/arrow-up.svg",
+                            i18n::t("objects.act.forward"),
+                        )
+                        .on_click(act(PropsChange::Order(crate::objects::Order::Forward))),
+                    )
+                    .child(
+                        button(
+                            "object-backward",
+                            "icons/arrow-down.svg",
+                            i18n::t("objects.act.backward"),
+                        )
+                        .on_click(act(PropsChange::Order(crate::objects::Order::Backward))),
+                    ),
+            ),
+        )
+    }
+
+    /// Enter trong ô màu hay độ mờ của bảng thuộc tính áp giá trị; Esc trả về giá trị đang có.
+    fn on_props_input(&mut self, slot: usize, event: TextInputEvent, cx: &mut Context<Self>) {
+        use crate::props_panel::Channel;
+        match event {
+            TextInputEvent::Submit | TextInputEvent::Commit => {
+                let text = self.props_inputs[slot].read(cx).text().to_string();
+                let change = match slot {
+                    0 => crate::format_bar::parse_hex(&text)
+                        .map(|hex| PropsChange::Colour(Channel::Fill, hex)),
+                    1 => crate::format_bar::parse_hex(&text)
+                        .map(|hex| PropsChange::Colour(Channel::Stroke, hex)),
+                    _ => crate::props_panel::parse_opacity(&text).map(PropsChange::Opacity),
+                };
+                match change {
+                    Some(change) => self.props_apply(change, cx),
+                    None => {
+                        self.viewer_focus_pending = true;
+                        cx.notify();
+                    }
+                }
+            }
+            TextInputEvent::Cancel => {
+                self.viewer_focus_pending = true;
+                cx.notify();
+            }
+            _ => {}
+        }
     }
 
     /// Enter trong ô của hàng định dạng áp giá trị; Esc trả về giá trị đang có.
@@ -12252,6 +12713,10 @@ impl Render for Viewer {
                 .child(self.draw_popover(dark, cx))
         });
         let page_context_root = self.page_context_root.clone();
+        let props_typing = self
+            .props_inputs
+            .iter()
+            .any(|input| input.read(cx).focus_handle(cx).is_focused(window));
         let root =
             div()
                 .size_full()
@@ -12259,7 +12724,8 @@ impl Render for Viewer {
                 .flex_col()
                 .overflow_hidden()
                 .bg(rgb(palette.canvas))
-                .key_context(if self.object_sel.is_some() {
+                // Ô của bảng thuộc tính đang gõ: mũi tên và Delete là của ô, không nhích hay xóa đối tượng.
+                .key_context(if self.object_sel.is_some() && !props_typing {
                     "Viewer ObjectSelected"
                 } else {
                     "Viewer"
@@ -14220,6 +14686,11 @@ impl Render for Viewer {
                     .into_any_element(),
             );
         }
+        let props_column = ((self.object_mode || self.text_edit.active) && self.doc.is_some())
+            .then(|| self.props_column(window, cx, dark));
+        if props_column.is_none() {
+            crate::debug::set_object_panel(serde_json::Value::Null);
+        }
         let body = if self.sidebar_grid {
             a11y::register(Registered {
                 id: "page-organizer-grid".into(),
@@ -14292,6 +14763,7 @@ impl Render for Viewer {
                 .overflow_hidden()
                 .child(sidebar)
                 .child(content)
+                .children(props_column)
                 .into_any_element()
         };
         // Thanh dưới: điều hướng trang, đọc ban đêm và lớp chữ của tài liệu.

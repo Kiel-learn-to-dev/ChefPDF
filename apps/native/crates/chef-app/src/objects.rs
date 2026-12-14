@@ -12,6 +12,8 @@ pub struct ObjectSel {
     pub bbox_user: [f32; 4],
     pub page_rotation: u16,
     pub pixel_size: Option<[u32; 2]>,
+    /// Thuộc tính đầy đủ cho bảng thuộc tính (R7.11): font, màu, độ mờ, lớp.
+    pub props: Option<crate::object_model::PageObject>,
 }
 
 impl ObjectSel {
@@ -101,6 +103,7 @@ pub fn selection_from_reply(reply: &Value, page_index: usize) -> Result<Option<O
         bbox_user,
         page_rotation,
         pixel_size,
+        props: crate::props_panel::object_of_hit(object, page_index),
     }))
 }
 
@@ -132,10 +135,20 @@ pub fn transform_params(id: &str, matrix: [f64; 6]) -> Value {
 pub enum Order {
     Front,
     Back,
+    /// Lên một bước (bảng thuộc tính, R7.11).
+    Forward,
+    /// Xuống một bước.
+    Backward,
 }
 
 pub fn reorder_params(id: &str, order: Order) -> Value {
-    json!({ "ids": [id], "mode": match order { Order::Front => "front", Order::Back => "back" } })
+    let mode = match order {
+        Order::Front => "front",
+        Order::Back => "back",
+        Order::Forward => "forward",
+        Order::Backward => "backward",
+    };
+    json!({ "ids": [id], "mode": mode })
 }
 
 #[cfg(test)]
