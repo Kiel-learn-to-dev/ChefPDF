@@ -49,6 +49,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 1. **Chạy exe release:** mở được PDF, thao tác qua lõi (xoay, xóa, tách, ghép) chạy từ thư mục `core/` đi kèm; không hiện cửa sổ console. (E2E `page-ops` đã đạt trên exe release, nhưng chưa ai nhìn cửa sổ thật.)
 2. **MAN-1 (R7.09):** UniKey Telex/VNI trong khung nháp sửa chữ (khi R7.x xong).
+   **MAN-5 (R7.01, 2026-12-14):** nút Sửa chữ (icon chữ T) trên thanh công cụ, cạnh nút Chọn đối tượng; bật thì nút tô màu và thanh dưới có nhãn "Chế độ Chỉnh sửa"; xem ở cả giao diện sáng và tối.
 3. **MAN-2 (R6.18, R6.19):** ký thật bằng token Viettel-CA, mở bằng Adobe Reader và Foxit.
 4. **MAN-3 (R8.07, R8.08):** chụp bằng điện thoại qua mã QR.
 5. **MAN-5:** xem ảnh ui-audit và thư viện hộp thoại (`F:\ChefPDF-visual-captures\R5.gallery`, dựng lại 2026-12-14 vì ổ D: không có trên máy này; 73 hộp thoại gồm cả hộp thoại viết tay, không có ba hộp thoại token theo D108) cho các task 🔄 chỉ còn thiếu duyệt hình.
@@ -2734,7 +2735,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `text-merged`
 - **Tính năng:** B11
 - **Ghi chú:** (2026-11-24, phiên cloud) `text_edit_state.rs`: cờ chế độ (tắt giữ phiên và nháp, bỏ vùng chọn), bộ nhớ đệm dòng theo khóa bản sửa. Còn giao diện chế độ Xem/Chọn/Chỉnh sửa.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14, D112) Làm theo bản Electron: `edit_mode.rs` (bật/tắt, từ chối khi bận hoặc tài liệu khóa sửa, Thêm văn bản bật chế độ, khóa ở chế độ Xem, nhãn; 8 test) nối vào viewer: nút `text-edit-mode` trên thanh công cụ (nhãn truy cập "Sửa chữ: Bật/Tắt"), nhãn `status-mode` "Chế độ Chỉnh sửa" ở thanh dưới, lệnh Ctrl+K `edit.textEdit` và `edit.addText`, Enter trên chữ đang chọn ở chế độ Xem hiện "Đang ở chế độ Xem…". Loại trừ với chọn đối tượng, vẽ, chèn ảnh, vẽ form. E2E `scripts/e2e-native-text-mode.ps1` 19/19 phủ tiêu chí 1–3; hồi quy `objects`, `draw`, `insert-image`, `forms-fill`, `keymap`, `palette`, `handles`, `annotations`, `sign-place` đạt. **Còn lại:** ảnh ui-audit (MAN-5).
+- **Trạng thái:** 🔄 (chỉ còn MAN-5)
 
 ### M7.1 Sửa dòng và đoạn
 
@@ -2757,6 +2759,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **File:** `apps/native/crates/chef-app/src/text_line.rs`
 - **E2E:** `textedit`, `text-merged`
 - **Tính năng:** D8
+- **Ghi chú:** (2026-12-14, D112) Khi làm viền đoạn và hit-test trên trang: gộp chọn đối tượng vào chế độ Sửa chữ theo D66/D69 (hiện `object-select` còn là chế độ riêng, loại trừ với Sửa chữ), hoặc ghi quyết định giữ riêng.
 - **Trạng thái:** ⬜
 
 ### R7.04 · Gom dòng thành đoạn và tự xuống dòng · M

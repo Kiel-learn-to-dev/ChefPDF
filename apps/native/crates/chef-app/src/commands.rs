@@ -62,6 +62,10 @@ pub enum CommandAction {
     EditBookmarks,
     OpenForms,
     AddFormField,
+    /// Bật hoặc tắt chế độ Sửa chữ (R7.01).
+    ToggleTextEdit,
+    /// Bật chế độ Sửa chữ với công cụ Thêm văn bản (D66).
+    AddText,
     FlattenForms,
     Unavailable,
     ViewContinuous,
@@ -113,6 +117,8 @@ impl CommandAction {
             Self::EditBookmarks => Box::new(v::EditBookmarks),
             Self::OpenForms => Box::new(v::OpenForms),
             Self::AddFormField => Box::new(v::AddFormField),
+            Self::ToggleTextEdit => Box::new(v::ToggleTextEdit),
+            Self::AddText => Box::new(v::AddText),
             Self::FlattenForms => Box::new(v::FlattenForms),
             Self::ViewContinuous => Box::new(v::SetContinuous),
             Self::ViewTwoPage => Box::new(v::SetTwoPage),
@@ -272,6 +278,36 @@ pub fn viewer_commands(t: impl Fn(&str) -> String) -> CommandRegistry {
             A::EditBookmarks,
         )
         .keywords(["bookmarks", "outline", "muc luc", "dau trang"]),
+        Command::new(
+            "edit.textEdit",
+            t("textEdit.cmd"),
+            t("palette.group.edit"),
+            A::ToggleTextEdit,
+        )
+        .keywords([
+            "sua chu",
+            "sua dong",
+            "doi chu",
+            "sua van ban",
+            "font",
+            "text",
+            "edit text",
+            "doan",
+            "paragraph",
+            "sua doan",
+            "xuong dong",
+            "them chu",
+            "hop chu",
+            "che do sua",
+            "che do xem",
+        ]),
+        Command::new(
+            "edit.addText",
+            t("overlay.cmd.addText"),
+            t("palette.group.edit"),
+            A::AddText,
+        )
+        .keywords(["text", "chu", "them chu", "hop chu", "them van ban"]),
         Command::new(
             "forms.open",
             t("forms.title"),
@@ -814,6 +850,24 @@ mod tests {
         let results = registry.search("lam phang bieu mau");
         assert_eq!(results[0].id, "forms.flatten");
         assert!(results[0].is_available());
+    }
+
+    #[test]
+    fn viewer_registry_includes_text_edit_mode_commands() {
+        let registry = viewer_commands(|key| match key {
+            "textEdit.cmd" => "Sửa chữ".into(),
+            "overlay.cmd.addText" => "Thêm chữ".into(),
+            _ => key.into(),
+        });
+        let results = registry.search("sua chu");
+        assert_eq!(results[0].id, "edit.textEdit");
+        assert_eq!(results[0].action, CommandAction::ToggleTextEdit);
+        assert!(results[0].is_available());
+        let results = registry.search("them chu");
+        assert_eq!(results[0].id, "edit.addText");
+        assert_eq!(results[0].action, CommandAction::AddText);
+        assert!(CommandAction::ToggleTextEdit.gpui_action().is_some());
+        assert!(CommandAction::AddText.gpui_action().is_some());
     }
 
     #[test]

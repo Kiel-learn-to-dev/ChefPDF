@@ -65,6 +65,7 @@ mod document_export;
 mod draw;
 mod drop;
 mod drop_workflow;
+mod edit_mode;
 mod export_model;
 #[cfg(windows)]
 mod file_assoc;
@@ -491,6 +492,8 @@ fn action_for(name: &str) -> Option<Box<dyn Action>> {
         "openproperties" => Box::new(viewer::OpenProperties),
         "editbookmarks" => Box::new(viewer::EditBookmarks),
         "openforms" => Box::new(viewer::OpenForms),
+        "toggletextedit" => Box::new(viewer::ToggleTextEdit),
+        "addtext" => Box::new(viewer::AddText),
         "addformfield" => Box::new(viewer::AddFormField),
         "flattenforms" => Box::new(viewer::FlattenForms),
         "rotatepage" => Box::new(viewer::RotatePage),

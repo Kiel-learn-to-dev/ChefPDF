@@ -484,6 +484,8 @@ pub const ACTION_NAMES: &[&str] = &[
     "openproperties",
     "editbookmarks",
     "openforms",
+    "toggletextedit",
+    "addtext",
     "addformfield",
     "flattenforms",
     "rotatepage",

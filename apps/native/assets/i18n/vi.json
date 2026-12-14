@@ -4838,6 +4838,11 @@
     },
     "title": "Sửa chữ",
     "cmd": "Sửa chữ",
+    "mode": {
+      "on": "Sửa chữ: Bật",
+      "off": "Sửa chữ: Tắt",
+      "locked": "Đang ở chế độ Xem. Bật Sửa chữ trên thanh công cụ (hoặc Ctrl+K) để sửa chữ."
+    },
     "hint": "Nhấn Enter hoặc nhấp đúp để sửa đoạn này.",
     "hintLine": "Nhấn Enter hoặc nhấp đúp để sửa dòng này.",
     "editor": "Sửa dòng chữ",

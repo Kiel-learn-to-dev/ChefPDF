@@ -121,7 +121,9 @@ actions!(
         ObjectNudgeDown,
         ObjectToFront,
         ObjectToBack,
-        ObjectRemoveSimilar
+        ObjectRemoveSimilar,
+        ToggleTextEdit,
+        AddText
     ]
 );
 
@@ -321,6 +323,8 @@ pub struct Viewer {
     insert_image: Option<crate::insert_image::ImagePlacement>,
     insert_image_drag: Option<crate::insert_image::ImageDrag>,
     object_mode: bool,
+    /// Chế độ Sửa chữ (R7.01, D66): cờ chế độ, vùng chọn chữ, phiên đoạn và nháp chữ mới.
+    text_edit: crate::text_edit_state::TextEditState,
     object_sel: Option<crate::objects::ObjectSel>,
     object_rehit: Option<(usize, [f32; 2])>,
     object_drag: Option<ObjectDrag>,
@@ -1777,6 +1781,7 @@ impl Viewer {
                 self.insert_image = Some(crate::insert_image::ImagePlacement::for_signature());
                 self.insert_image_drag = None;
                 self.object_mode = false;
+                crate::edit_mode::leave(&mut self.text_edit);
                 self.object_sel = None;
                 self.object_rehit = None;
                 self.object_drag = None;
@@ -3415,6 +3420,7 @@ impl Viewer {
         self.insert_image = None;
         self.insert_image_drag = None;
         self.object_mode = false;
+        crate::edit_mode::leave(&mut self.text_edit);
         self.object_sel = None;
         self.object_rehit = None;
         self.object_drag = None;
@@ -5035,6 +5041,7 @@ impl Viewer {
             insert_image: None,
             insert_image_drag: None,
             object_mode: false,
+            text_edit: crate::text_edit_state::TextEditState::default(),
             object_sel: None,
             object_rehit: None,
             object_drag: None,
@@ -6206,6 +6213,7 @@ impl Viewer {
                 self.insert_image = Some(placement);
                 self.insert_image_drag = None;
                 self.object_mode = false;
+                crate::edit_mode::leave(&mut self.text_edit);
                 self.object_sel = None;
                 self.object_rehit = None;
                 self.object_drag = None;
@@ -6324,6 +6332,7 @@ impl Viewer {
         self.object_rehit = None;
         self.object_drag = None;
         if self.object_mode {
+            crate::edit_mode::leave(&mut self.text_edit);
             self.draw_tool = None;
             self.draw_gesture = None;
             self.insert_image = None;
@@ -6333,6 +6342,75 @@ impl Viewer {
             self.selection = None;
         }
         cx.notify();
+    }
+
+    fn edit_busy(&self) -> crate::edit_mode::Busy {
+        crate::edit_mode::Busy {
+            operation_pending: self.operation_pending,
+            switching: self.switch_rx.is_some(),
+            edit_blocked: self.edit_blocked,
+        }
+    }
+
+    /// Chế độ Sửa chữ vừa bật: tắt các công cụ khác (một công cụ trên trang mỗi lúc).
+    fn clear_tools_for_text_edit(&mut self) {
+        self.object_mode = false;
+        self.object_sel = None;
+        self.object_rehit = None;
+        self.object_drag = None;
+        self.image_adjust_open = false;
+        self.draw_tool = None;
+        self.draw_gesture = None;
+        self.draw_menu_open = false;
+        self.insert_image = None;
+        self.insert_image_drag = None;
+        self.forms_drawing = false;
+        self.forms_draw_drag = None;
+    }
+
+    /// Nút "Sửa chữ" và lệnh `edit.textEdit` (R7.01).
+    fn toggle_text_edit(&mut self, cx: &mut Context<Self>) {
+        if self.doc.is_none() {
+            return;
+        }
+        let busy = self.edit_busy();
+        match crate::edit_mode::toggle(&mut self.text_edit, busy) {
+            crate::edit_mode::Toggle::On => self.clear_tools_for_text_edit(),
+            crate::edit_mode::Toggle::Off => {}
+            crate::edit_mode::Toggle::Refused => return,
+        }
+        cx.notify();
+    }
+
+    /// Lệnh `edit.addText`: mở chế độ Sửa chữ với công cụ Thêm văn bản (D66).
+    fn add_text_mode(&mut self, cx: &mut Context<Self>) {
+        if self.doc.is_none() {
+            return;
+        }
+        let busy = self.edit_busy();
+        if crate::edit_mode::enter_add_text(&mut self.text_edit, busy)
+            == crate::edit_mode::Toggle::Refused
+        {
+            return;
+        }
+        self.clear_tools_for_text_edit();
+        cx.notify();
+    }
+
+    /// Enter khi có chữ đang chọn: lối vào "Sửa" (D65). Chế độ Xem thì khóa và báo (B11). Trả `true` nếu đã xử lý.
+    fn request_text_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.selection.is_none() || self.doc.is_none() {
+            return false;
+        }
+        match crate::edit_mode::require_active(&self.text_edit) {
+            Err(key) => {
+                self.message = Some(i18n::t(key));
+                cx.notify();
+                true
+            }
+            // Mở phiên sửa từ vùng chọn là việc của R7.02.
+            Ok(()) => false,
+        }
     }
 
     fn begin_object_hit(&mut self, ev_position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -6425,6 +6503,7 @@ impl Viewer {
             self.forms_draw_drag = None;
             self.selection = None;
             self.object_mode = false;
+            crate::edit_mode::leave(&mut self.text_edit);
             self.object_sel = None;
         }
         self.draw_menu_open = false;
@@ -10638,7 +10717,26 @@ impl Render for Viewer {
                         .child(toolbar_divider())
                 },
             )
-            // Nhóm 3: Chú thích & Chọn đối tượng
+            // Nhóm 3: Sửa chữ, chú thích & Chọn đối tượng
+            .child(
+                Button::new(crate::edit_mode::BUTTON_ID, cx.focus_handle())
+                    .icon("icons/type.svg")
+                    .aria_label(i18n::t(crate::edit_mode::button_label_key(
+                        self.text_edit.active,
+                    )))
+                    .size(ButtonSize::Sm)
+                    .variant(if self.text_edit.active {
+                        Variant::Primary
+                    } else {
+                        Variant::Ghost
+                    })
+                    .dark(dark)
+                    .disabled(doc_disabled)
+                    .on_click({
+                        let text_entity = entity.clone();
+                        move |_, _, cx| text_entity.update(cx, |this, cx| this.toggle_text_edit(cx))
+                    }),
+            )
             .child(
                 Button::new("object-select", cx.focus_handle())
                     .icon("icons/mouse-pointer-2.svg")
@@ -10807,7 +10905,7 @@ impl Render for Viewer {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &ActivateFormWidget, window, cx| {
-                    if this.activate_focused_form_widget(window, cx) {
+                    if this.activate_focused_form_widget(window, cx) || this.request_text_edit(cx) {
                         cx.stop_propagation();
                     } else {
                         cx.propagate();
@@ -10927,6 +11025,12 @@ impl Render for Viewer {
                 }))
                 .on_action(cx.listener(|this, _: &EditBookmarks, _window, cx| {
                     this.open_bookmarks_editor(cx);
+                }))
+                .on_action(cx.listener(|this, _: &ToggleTextEdit, _window, cx| {
+                    this.toggle_text_edit(cx);
+                }))
+                .on_action(cx.listener(|this, _: &AddText, _window, cx| {
+                    this.add_text_mode(cx);
                 }))
                 .on_action(cx.listener(|this, _: &OpenForms, _window, cx| {
                     this.open_forms_dialog(None, cx);
@@ -12743,6 +12847,30 @@ impl Render for Viewer {
                                     cx.notify();
                                 }),
                             ),
+                    )
+                    .children(
+                        crate::edit_mode::status_key(self.text_edit.active).map(|key| {
+                            let label = i18n::t(key);
+                            a11y::register(Registered {
+                                id: crate::edit_mode::STATUS_ID.into(),
+                                role: "status",
+                                name: label.clone(),
+                                disabled: false,
+                                focused: false,
+                                hovered: false,
+                                checked: None,
+                                value: None,
+                                bounds: None,
+                            });
+                            div()
+                                .id(crate::edit_mode::STATUS_ID)
+                                .px(px(6.))
+                                .rounded(px(4.))
+                                .bg(rgb(palette.accent))
+                                .text_color(rgb(palette.surface))
+                                .text_size(px(chef_theme::shared::TEXT_XS))
+                                .child(label)
+                        }),
                     )
                     .when(self.kind.is_some(), |row| {
                         row.child(div().w(px(1.)).h(px(12.)).bg(rgb(palette.border)))

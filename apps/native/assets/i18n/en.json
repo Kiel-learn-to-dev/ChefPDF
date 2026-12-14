@@ -4859,6 +4859,11 @@
     },
     "title": "Edit text",
     "cmd": "Edit text",
+    "mode": {
+      "on": "Edit text: On",
+      "off": "Edit text: Off",
+      "locked": "View mode. Turn on Edit text in the toolbar (or Ctrl+K) to edit text."
+    },
     "hint": "Press Enter or double-click to edit this paragraph.",
     "hintLine": "Press Enter or double-click to edit this line.",
     "editor": "Edit line",
