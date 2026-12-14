@@ -8180,6 +8180,42 @@
       "title": "DeskewParams",
       "type": "object"
     },
+    "PageimgDeskewPreviewParams": {
+      "additionalProperties": false,
+      "description": "The straightening of one page, written as a PNG and not saved (R8.02).",
+      "properties": {
+        "pageIndex": {
+          "minimum": 0,
+          "title": "Pageindex",
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "auto",
+            "angle"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "angle": {
+          "maximum": 15,
+          "minimum": -15,
+          "title": "Angle",
+          "type": "number"
+        },
+        "minConfidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Minconfidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pageIndex"
+      ],
+      "title": "DeskewPreviewParams",
+      "type": "object"
+    },
     "PageimgDetectQuadParams": {
       "additionalProperties": false,
       "description": "Detect the corners of the sheet on each page (no change to the document).",
@@ -10505,8 +10541,13 @@
               "type": "null"
             }
           ],
-          "description": "[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name.",
+          "description": "[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true.",
           "title": "Rect"
+        },
+        "rectDisplayed": {
+          "description": "True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.",
+          "title": "Rectdisplayed",
+          "type": "boolean"
         },
         "pfxPath": {
           "description": "Path to the .pfx or .p12 file.",
@@ -10673,8 +10714,13 @@
               "type": "null"
             }
           ],
-          "description": "[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name.",
+          "description": "[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true.",
           "title": "Rect"
+        },
+        "rectDisplayed": {
+          "description": "True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.",
+          "title": "Rectdisplayed",
+          "type": "boolean"
         },
         "thumbprint": {
           "description": "SHA-1 thumbprint of the certificate, as Windows shows it.",
@@ -10831,8 +10877,13 @@
               "type": "null"
             }
           ],
-          "description": "[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name.",
+          "description": "[x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true.",
           "title": "Rect"
+        },
+        "rectDisplayed": {
+          "description": "True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.",
+          "title": "Rectdisplayed",
+          "type": "boolean"
         },
         "modulePath": {
           "description": "Path of the PKCS#11 driver file (.dll, .dylib or .so).",
@@ -11195,7 +11246,8 @@
         "format": {
           "enum": [
             "csv",
-            "xlsx"
+            "xlsx",
+            "pdf"
           ],
           "title": "Format",
           "type": "string"

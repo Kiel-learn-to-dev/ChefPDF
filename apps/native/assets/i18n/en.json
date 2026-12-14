@@ -4076,6 +4076,23 @@
       "applyStain": "Remove stains",
       "stainJob": "Remove stains: {{name}}"
     },
+    "deskew": {
+      "title": "Straighten",
+      "description": "Rotate skewed page images straight. Leave the angle empty to detect each page, or detect it on one page, fine-tune in 0.1° steps and apply exactly the angle you previewed.",
+      "angle": "Angle (degrees)",
+      "anglePlaceholder": "Empty: detect",
+      "angleHint": "A positive angle means the page leans counter-clockwise. From −15 to 15; leave empty to detect the angle of each page.",
+      "invalidAngle": "The angle must be a number from −15 to 15.",
+      "minus": "−0.1°",
+      "plus": "+0.1°",
+      "detect": "Detect angle",
+      "found": "Detected angle: {{angle}}° (confidence {{confidence}}).",
+      "given": "Rotate {{angle}}°.",
+      "lowConfidence": "The skew is uncertain (found {{angle}}°, confidence {{confidence}}): detection would leave the page as it is. Type an angle and preview.",
+      "alreadyStraight": "The page is already straight.",
+      "noChange": "Angle 0: the page stays as it is.",
+      "apply": "Straighten"
+    },
     "adjust": {
       "cmd": "Adjust page image (levels, curve, DPI)…",
       "short": "Adjust page image",

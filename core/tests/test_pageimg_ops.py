@@ -304,6 +304,46 @@ def test_deskew_with_a_given_angle(harness: Harness, tmp_path: Path) -> None:
     assert abs(again) < 0.5
 
 
+def test_deskew_preview_is_the_result_and_leaves_the_document(
+    harness: Harness, tmp_path: Path
+) -> None:
+    src = _image_pdf(tmp_path / "prev.pdf", [rotate_ccw(text_page(1240, 1754, seed=54), 3.0)])
+    sid = _sid(harness, src)
+    before = _revision(harness, sid).read_bytes()
+    row = harness.op("pageimg.deskewPreview", {"pageIndex": 0, "mode": "auto"}, sid)["data"]
+    assert row["status"] == "done" and abs(row["angle"] - 3.0) < 0.3
+    assert _revision(harness, sid).read_bytes() == before
+    with Image.open(row["previewPath"]) as img:
+        preview = np.asarray(img.convert("RGB"), dtype=np.float64)
+    # Applying the previewed angle gives the picture of the preview (JPEG and scaling aside).
+    rows = _pages(harness.op("pageimg.deskew", {"mode": "angle", "angle": row["angle"]}, sid))
+    assert rows[0]["angle"] == row["angle"]
+    with pikepdf.open(_revision(harness, sid)) as pdf:
+        xobjects = pdf.pages[0].obj.Resources.XObject
+        pil = pikepdf.PdfImage(xobjects[sorted(xobjects.keys())[0]]).as_pil_image().convert("RGB")
+    result = np.asarray(pil.resize((preview.shape[1], preview.shape[0])), dtype=np.float64)
+    assert np.abs(result - preview).mean() < 3.0
+
+
+def test_deskew_preview_in_angle_mode_matches_auto(harness: Harness, tmp_path: Path) -> None:
+    rgb = rotate_ccw(text_page(1240, 1754, seed=55), -2.0)
+    auto_out, auto_row = pageimg_ops._deskew_pixels(rgb, "auto", 0.0, 0.5)
+    angle_out, angle_row = pageimg_ops._deskew_pixels(rgb, "angle", auto_row["angle"], 0.5)
+    assert auto_out is not None and angle_out is not None
+    assert angle_row["angle"] == auto_row["angle"]
+    assert np.array_equal(auto_out, angle_out)
+
+
+def test_deskew_preview_reports_a_page_left_as_it_is(harness: Harness, tmp_path: Path) -> None:
+    src = _image_pdf(tmp_path / "blank_prev.pdf", [np.full((1754, 1240, 3), 250, np.uint8)])
+    sid = _sid(harness, src)
+    row = harness.op("pageimg.deskewPreview", {"pageIndex": 0, "mode": "auto"}, sid)["data"]
+    assert row["status"] == "review" and row["reason"] == "LOW_CONFIDENCE"
+    assert Path(row["previewPath"]).is_file()
+    row = harness.op("pageimg.deskewPreview", {"pageIndex": 0, "mode": "angle"}, sid)["data"]
+    assert row["status"] == "skipped" and row["reason"] == "NO_CHANGE"
+
+
 # -- enhance (L3, L4, L12) -------------------------------------------------------------------
 
 

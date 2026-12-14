@@ -52,6 +52,7 @@ pub enum Custom {
     EditParagraph,
     // M8
     PageAdjust,
+    Deskew,
     Toc,
     // M5f
     Workflow,
@@ -448,6 +449,17 @@ pub static CUSTOM: &[CustomSpec] = &[
         &["pageimg.enhance"],
         false,
         crate::page_adjust_dialog::open,
+    ),
+    spec(
+        C::Deskew,
+        "dlg.deskew",
+        "pageimg.deskew.title",
+        "pages",
+        &["chinh nghieng", "deskew", "xoay thang", "straighten"],
+        DOC_EDIT,
+        &["pageimg.deskew"],
+        false,
+        crate::deskew_dialog::open,
     ),
     spec(
         C::EditParagraph,

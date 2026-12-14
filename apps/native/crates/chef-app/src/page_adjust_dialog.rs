@@ -5,8 +5,6 @@
 //! trang đã chọn (trống: mọi trang). Không phá hủy theo D117: mỗi lần áp là một bản sửa của phiên, hoàn tác
 //! lùi nhiều bước về đúng ảnh gốc; tệp gốc không đổi đến khi lưu.
 
-use std::sync::Arc;
-
 use chef_ui::a11y::{self, Registered};
 use chef_ui::button::{Button, Size, Variant};
 use chef_ui::dialog::Width;
@@ -16,7 +14,7 @@ use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::{TextInput, TextInputEvent};
 use gpui::{
     AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    RenderImage, Subscription, Window, div, img, prelude::*, px, rgba,
+    Subscription, Window, div, prelude::*, px, rgba,
 };
 
 use crate::custom_dialogs::{self, Custom};
@@ -24,6 +22,7 @@ use crate::page_image_tools::{
     AdjustState, CURVE_INPUTS, PageChoice, adjust_apply_params, adjust_preview_params, dpi_valid,
     levels_valid, parse_choice,
 };
+use crate::page_preview::{self, Picture};
 use crate::process::{
     Colors, JobFail, ProcessContext, ProcessEvent, ProcessView, Runner, spawn_chain, wire,
 };
@@ -193,49 +192,6 @@ pub fn preview_page(text: &str, page_count: usize) -> Option<usize> {
     (n >= 1 && n <= page_count).then(|| n - 1)
 }
 
-/// Ảnh xem trước đã giải (BGRA cho GPUI) và độ sáng trung bình 0..255 (cho a11y và kiểm thử).
-pub struct Decoded {
-    bgra: image::RgbaImage,
-    mean: f64,
-}
-
-/// Đọc PNG lõi ghi ra. Gọi trên luồng nền, trước khi phiên tạm (và thư mục xem trước) đóng.
-fn decode(path: &str) -> Option<Decoded> {
-    let bytes = std::fs::read(path).ok()?;
-    let rgba = image::load_from_memory(&bytes).ok()?.to_rgba8();
-    let (w, h) = rgba.dimensions();
-    let mut raw = rgba.into_raw();
-    let mut sum = 0.0_f64;
-    for px in raw.chunks_exact_mut(4) {
-        sum += 0.299 * px[0] as f64 + 0.587 * px[1] as f64 + 0.114 * px[2] as f64;
-        px.swap(0, 2);
-    }
-    let mean = sum / (w as f64 * h as f64).max(1.0);
-    Some(Decoded {
-        bgra: image::RgbaImage::from_raw(w, h, raw)?,
-        mean,
-    })
-}
-
-struct Picture {
-    image: Arc<RenderImage>,
-    width: u32,
-    height: u32,
-    mean: f64,
-}
-
-impl Picture {
-    fn of(decoded: Decoded) -> Self {
-        let (width, height) = decoded.bgra.dimensions();
-        Self {
-            image: Arc::new(RenderImage::new(vec![image::Frame::new(decoded.bgra)])),
-            width,
-            height,
-            mean: decoded.mean,
-        }
-    }
-}
-
 pub struct PageAdjustDialog {
     ctx: ProcessContext,
     pages: Entity<TextInput>,
@@ -390,7 +346,11 @@ impl PageAdjustDialog {
             |me| &mut me.runner,
             &ctx,
             steps,
-            |_, ok| ok.data["previewPath"].as_str().and_then(decode),
+            |_, ok| {
+                ok.data["previewPath"]
+                    .as_str()
+                    .and_then(page_preview::decode)
+            },
             |me, outcome, cx| {
                 match outcome {
                     Ok(mut shots) => {
@@ -657,45 +617,11 @@ impl Render for PageAdjustDialog {
                     .child(message),
             );
         }
-        let shown = [
-            ("adjust-before", t("pageimg.adjust.before"), &self.before),
-            ("adjust-after", t("pageimg.adjust.after"), &self.after),
-        ];
-        if self.before.is_some() {
-            let mut pair = div().flex().flex_col().gap(px(8.));
-            for (id, label, picture) in shown {
-                let mut cell = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(div().text_size(px(small)).child(label.clone()));
-                if let Some(p) = picture {
-                    a11y::register(Registered {
-                        id: id.into(),
-                        role: "img",
-                        name: label,
-                        disabled: false,
-                        focused: false,
-                        hovered: false,
-                        checked: None,
-                        value: Some(format!("{}x{} mean {:.1}", p.width, p.height, p.mean)),
-                        bounds: None,
-                    });
-                    let w = 220.0_f32;
-                    let h = w * p.height as f32 / p.width.max(1) as f32;
-                    cell = cell.child(img(p.image.clone()).w(px(w)).h(px(h)));
-                }
-                pair = pair.child(cell);
-            }
-            side = side.child(pair);
-        } else {
-            side = side.child(
-                div()
-                    .text_size(px(small))
-                    .text_color(rgba(colors.muted))
-                    .child(t("pageimg.adjust.previewEmpty")),
-            );
-        }
+        side = side.child(page_preview::pair(
+            ("adjust-before", &self.before),
+            ("adjust-after", &self.after),
+            dark,
+        ));
 
         let mut order = vec![
             self.pages.read(cx).focus_handle(cx),

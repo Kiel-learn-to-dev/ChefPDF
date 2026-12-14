@@ -545,6 +545,11 @@
     "minConfidence": 0.5,
     "jpegQuality": 80
   },
+  "PageimgDeskewPreviewParams": {
+    "mode": "auto",
+    "angle": 0.0,
+    "minConfidence": 0.5
+  },
   "PageimgDewarpParams": {
     "minConfidence": 0.35,
     "jpegQuality": 88
@@ -686,15 +691,18 @@
   },
   "SignPadesParams": {
     "level": "B-B",
-    "digest": "sha256"
+    "digest": "sha256",
+    "rectDisplayed": false
   },
   "SignPadesStoreParams": {
     "level": "B-B",
-    "digest": "sha256"
+    "digest": "sha256",
+    "rectDisplayed": false
   },
   "SignPadesTokenParams": {
     "level": "B-B",
     "digest": "sha256",
+    "rectDisplayed": false,
     "confirmFinalTry": false
   },
   "SignPlaceFromAnchorParams": {

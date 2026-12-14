@@ -559,8 +559,13 @@ export interface SignPadesParams {
   fieldName?: string;
   /** 0-based page for a visible signature. Needs rect. */
   page?: number;
-  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. */
+  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true. */
   rect?: number[];
+  /**
+   * True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.
+   * @default false
+   */
+  rectDisplayed?: boolean;
   /** Path to the .pfx or .p12 file. */
   pfxPath: string;
   /** Password of the certificate file. Never stored, logged or echoed back. */
@@ -591,8 +596,13 @@ export interface SignPadesTokenParams {
   fieldName?: string;
   /** 0-based page for a visible signature. Needs rect. */
   page?: number;
-  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. */
+  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true. */
   rect?: number[];
+  /**
+   * True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.
+   * @default false
+   */
+  rectDisplayed?: boolean;
   /** Path of the PKCS#11 driver file (.dll, .dylib or .so). */
   modulePath: string;
   /** Slot of the token. */
@@ -2911,6 +2921,17 @@ export interface PageimgDeskewParams {
   jpegQuality?: number;
 }
 
+/** The straightening of one page, written as a PNG and not saved (R8.02). */
+export interface PageimgDeskewPreviewParams {
+  pageIndex: number;
+  /** @default "auto" */
+  mode?: 'auto' | 'angle';
+  /** @default 0.0 */
+  angle?: number;
+  /** @default 0.5 */
+  minConfidence?: number;
+}
+
 /** Detect the corners of the sheet on each page (no change to the document). */
 export interface PageimgDetectQuadParams {
   /** 0-based; default all. */
@@ -3444,8 +3465,13 @@ export interface SignPadesParams {
   fieldName?: string;
   /** 0-based page for a visible signature. Needs rect. */
   page?: number;
-  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. */
+  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true. */
   rect?: number[];
+  /**
+   * True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.
+   * @default false
+   */
+  rectDisplayed?: boolean;
   /** Path to the .pfx or .p12 file. */
   pfxPath: string;
   /** Password of the certificate file. Never stored, logged or echoed back. */
@@ -3476,8 +3502,13 @@ export interface SignPadesStoreParams {
   fieldName?: string;
   /** 0-based page for a visible signature. Needs rect. */
   page?: number;
-  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. */
+  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true. */
   rect?: number[];
+  /**
+   * True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.
+   * @default false
+   */
+  rectDisplayed?: boolean;
   /** SHA-1 thumbprint of the certificate, as Windows shows it. */
   thumbprint: string;
 }
@@ -3506,8 +3537,13 @@ export interface SignPadesTokenParams {
   fieldName?: string;
   /** 0-based page for a visible signature. Needs rect. */
   page?: number;
-  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. */
+  /** [x1, y1, x2, y2] in PDF points. Needs page. Also draws into an existing empty field of that name. User space of the page, unless rectDisplayed is true. */
   rect?: number[];
+  /**
+   * True: rect is in the displayed frame (after the page's /Rotate and crop box; origin bottom left, y up), as the user sees the page. The core converts it to user space.
+   * @default false
+   */
+  rectDisplayed?: boolean;
   /** Path of the PKCS#11 driver file (.dll, .dylib or .so). */
   modulePath: string;
   /** Slot of the token. */
@@ -3658,7 +3694,7 @@ export interface SignVerifyBatchParams {
   /** Report file to write (replaced atomically). */
   reportPath: string;
   /** @default "csv" */
-  format?: 'csv' | 'xlsx';
+  format?: 'csv' | 'xlsx' | 'pdf';
 }
 
 /** Verify the signatures of a PDF file (no session needed). */
@@ -4416,6 +4452,7 @@ export interface OpParams {
   'pageimg.crop': PageimgCropParams;
   'pageimg.cropPreview': PageimgCropPreviewParams;
   'pageimg.deskew': PageimgDeskewParams;
+  'pageimg.deskewPreview': PageimgDeskewPreviewParams;
   'pageimg.detectQuad': PageimgDetectQuadParams;
   'pageimg.dewarp': PageimgDewarpParams;
   'pageimg.dewarpPreview': PageimgDewarpPreviewParams;
@@ -4614,6 +4651,7 @@ export const OP_IDS = [
   'pageimg.crop',
   'pageimg.cropPreview',
   'pageimg.deskew',
+  'pageimg.deskewPreview',
   'pageimg.detectQuad',
   'pageimg.dewarp',
   'pageimg.dewarpPreview',

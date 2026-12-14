@@ -52,6 +52,7 @@ mod debug;
 #[cfg(not(windows))]
 #[path = "debug_stub.rs"]
 mod debug;
+mod deskew_dialog;
 mod diag_model;
 mod diagnose;
 #[cfg(windows)]
@@ -112,6 +113,7 @@ mod overlay_variables;
 mod page_adjust_dialog;
 mod page_image_tools;
 mod page_ops;
+mod page_preview;
 mod page_range;
 mod paragraph_dialog;
 mod paragraph_session;

@@ -2933,11 +2933,12 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) tự xoay về dưới 0,5° với mẫu nghiêng; (2) xoay tinh 0,1° đúng; (3) xem trước khớp kết quả.
 - **Kiểm chứng:** E2E `adjust`, `demo-v08` (phần nghiêng).
 - **Phụ thuộc:** R8.01
-- **File:** `apps/native/crates/chef-app/src/deskew.rs`
-- **E2E:** `adjust`, `demo-v08`
+- **File:** `apps/native/crates/chef-app/src/deskew_dialog.rs` (hộp thoại), `page_preview.rs` (ảnh trước/sau dùng chung với R8.01); lõi `pageimg.deskewPreview` mới và `_deskew_pixels` dùng chung trong `core/chef_core/ops/pageimg.py`
+- **E2E:** `scripts/e2e-native-deskew.ps1` (9 kiểm tra); pytest `test_deskew_preview_*` (3 test)
 - **Tính năng:** L1
-- **Ghi chú:** (2026-11-24) `pageimg.deskew` (tự dò hoặc nhập góc). **Chưa làm:** xem trước trong trình sửa ảnh trang (R8.01). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-11-24) `pageimg.deskew` (tự dò hoặc nhập góc), hộp thoại sinh từ schema.
+- **Ghi chú:** (2026-12-15) Hộp thoại viết tay thay hộp thoại schema: ô góc (trống là tự dò từng trang), nút −0,1°/+0,1° (làm tròn 2 chữ số mỗi bước, kẹp ±15, xem lại ngay), "Dò góc" điền góc dò được và vẽ trước/sau, lời báo độ tin cậy, không chắc, đã thẳng. Lõi thêm `pageimg.deskewPreview` (chỉ đọc) dùng chung hàm xoay với `pageimg.deskew`, và áp dụng gửi đúng góc trong ô, nên xem trước là kết quả (pytest so điểm ảnh: sai khác trung bình dưới 3 sau JPEG và thu nhỏ). E2E đo độ nghiêng độc lập với bộ dò của lõi (đường kẻ ngang, khớp bình phương nhỏ nhất): mẫu 3,0° dò ra 3 và còn -0°; gõ 3, bấm −0,1° thành 2,9 và còn 0,107°; ô trống tự dò trang -2° còn -0°; trang không chọn giữ SHA-256; hoàn tác về đúng ảnh gốc. Không có `demo-v08` bản native; R8.02 dùng E2E `deskew` thay.
+- **Trạng thái:** ✅ 2026-12-15
 
 ### R8.03 · Nắn phối cảnh · M
 - **Mô tả:** nắn trang chụp xiên thành hình chữ nhật từ bốn góc. Kết hợp với R8.02.

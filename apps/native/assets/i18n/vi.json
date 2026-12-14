@@ -4055,6 +4055,23 @@
       "applyStain": "Xóa vết màu",
       "stainJob": "Xóa vết màu: {{name}}"
     },
+    "deskew": {
+      "title": "Chỉnh nghiêng",
+      "description": "Xoay thẳng trang ảnh bị nghiêng. Để trống góc để tự dò từng trang, hoặc dò góc trên một trang, chỉnh tinh từng 0,1° rồi áp dụng đúng góc đã xem.",
+      "angle": "Góc (độ)",
+      "anglePlaceholder": "Trống: tự dò",
+      "angleHint": "Góc dương là trang đang nghiêng ngược chiều kim đồng hồ. Từ −15 đến 15; để trống để tự dò góc của từng trang.",
+      "invalidAngle": "Góc phải là số từ −15 đến 15.",
+      "minus": "−0,1°",
+      "plus": "+0,1°",
+      "detect": "Dò góc",
+      "found": "Góc dò được: {{angle}}° (độ tin cậy {{confidence}}).",
+      "given": "Xoay {{angle}}°.",
+      "lowConfidence": "Không chắc góc nghiêng (dò được {{angle}}°, độ tin cậy {{confidence}}): trang sẽ giữ nguyên nếu tự dò. Hãy nhập góc rồi xem trước.",
+      "alreadyStraight": "Trang đã thẳng.",
+      "noChange": "Góc 0: trang giữ nguyên.",
+      "apply": "Chỉnh nghiêng"
+    },
     "adjust": {
       "cmd": "Chỉnh ảnh trang (mức, đường cong, DPI)…",
       "short": "Chỉnh ảnh trang",

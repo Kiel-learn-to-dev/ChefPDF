@@ -423,6 +423,38 @@ class DewarpParams(WireModel):
     jpeg_quality: Quality = 88
 
 
+def _deskew_pixels(
+    rgb: np.ndarray, mode: str, angle: float, min_confidence: float
+) -> tuple[np.ndarray | None, dict[str, Any]]:
+    """The straightened pixels of one page and its report row (without ``pageIndex``).
+
+    ``pageimg.deskew`` and ``pageimg.deskewPreview`` both call this, so a preview is the result.
+    The pixels are None when the page is left as it is (low confidence, already straight, angle 0).
+    """
+    if mode == "auto":
+        out, found, conf = pi.deskew(rgb)
+        if conf < min_confidence:
+            return None, {
+                "status": "review",
+                "reason": "LOW_CONFIDENCE",
+                "angle": found,
+                "confidence": conf,
+            }
+        if found == 0.0:
+            return None, {
+                "status": "skipped",
+                "reason": "ALREADY_STRAIGHT",
+                "angle": 0.0,
+                "confidence": conf,
+            }
+        return out, {"status": "done", "angle": found, "confidence": conf}
+    if angle == 0:
+        return None, {"status": "skipped", "reason": "NO_CHANGE", "angle": 0.0}
+    given = round(angle, 2)
+    out = pi.rotate(rgb, -given, fill=pi.paper_colour(rgb))
+    return out, {"status": "done", "angle": given, "confidence": None}
+
+
 @operation(
     id="pageimg.deskew",
     title="Straighten page",
@@ -440,51 +472,64 @@ def deskew(ctx: OpContext, p: DeskewParams) -> OpOutput:
             if isinstance(dom, str):
                 rows.append({"pageIndex": index, "status": "skipped", "reason": dom})
                 continue
-            rgb = _pixels(dom)
-            if p.mode == "auto":
-                out, angle, conf = pi.deskew(rgb)
-                if conf < p.min_confidence:
-                    rows.append(
-                        {
-                            "pageIndex": index,
-                            "status": "review",
-                            "reason": "LOW_CONFIDENCE",
-                            "angle": angle,
-                            "confidence": conf,
-                        }
-                    )
-                    continue
-                if angle == 0.0:
-                    rows.append(
-                        {
-                            "pageIndex": index,
-                            "status": "skipped",
-                            "reason": "ALREADY_STRAIGHT",
-                            "angle": 0.0,
-                            "confidence": conf,
-                        }
-                    )
-                    continue
-            else:
-                if p.angle == 0:
-                    rows.append(
-                        {
-                            "pageIndex": index,
-                            "status": "skipped",
-                            "reason": "NO_CHANGE",
-                            "angle": 0.0,
-                        }
-                    )
-                    continue
-                angle = round(p.angle, 2)
-                conf = None
-                out = pi.rotate(rgb, -angle, fill=pi.paper_colour(rgb))
+            out, row = _deskew_pixels(_pixels(dom), p.mode, p.angle, p.min_confidence)
+            rows.append({"pageIndex": index, **row})
+            if out is None:
+                continue
             _replace_in_place(pdf, index, dom, out, p.jpeg_quality)
             changed.append(index)
-            rows.append({"pageIndex": index, "status": "done", "angle": angle, "confidence": conf})
         if changed:
             ctx.save_document(pdf)
     return OpOutput(changed_pages=changed, data={"pages": rows})
+
+
+class DeskewPreviewParams(WireModel):
+    """The straightening of one page, written as a PNG and not saved (R8.02)."""
+
+    page_index: PageIndex
+    mode: Literal["auto", "angle"] = "auto"
+    angle: float = Field(default=0.0, ge=-15, le=15)
+    min_confidence: float = Field(default=0.5, ge=0, le=1)
+
+
+@operation(
+    id="pageimg.deskewPreview",
+    title="Preview straightened page",
+    group="pageimg",
+    params=DeskewPreviewParams,
+)
+def deskew_preview(ctx: OpContext, p: DeskewPreviewParams) -> OpOutput:
+    """Report the angle and write the straightened page as a PNG (at most 900 px wide).
+
+    The row is the one ``pageimg.deskew`` would report; when the page would be left as it is, the
+    PNG shows it unchanged. The document does not change."""
+    if ctx.input_path is None:
+        raise RuntimeError("pageimg.deskewPreview needs a session")
+    with ctx.open_input() as pdf:
+        if p.page_index >= len(pdf.pages):
+            raise invalid_params("PAGE_OUT_OF_RANGE", {"pageIndex": p.page_index})
+        dom = _dominant(pdf, p.page_index)
+        if isinstance(dom, str):
+            return OpOutput(
+                changed_pages=[],
+                data={"pageIndex": p.page_index, "status": "skipped", "reason": dom},
+            )
+        rgb = _pixels(dom)
+    out, row = _deskew_pixels(rgb, p.mode, p.angle, p.min_confidence)
+    shown = rgb if out is None else out
+    image = _pil(shown)
+    h, w = shown.shape[:2]
+    scale = min(1.0, 900 / w)
+    if scale < 1.0:
+        image = image.resize((round(w * scale), round(h * scale)))
+    out_dir = ctx.input_path.parent / "preview" / "pageimg-deskew"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{ctx.job_id[:8]}-p{p.page_index}.png"
+    image.save(path, format="PNG")
+    return OpOutput(
+        changed_pages=[],
+        data={"pageIndex": p.page_index, **row, "previewPath": str(path)},
+    )
 
 
 @operation(
