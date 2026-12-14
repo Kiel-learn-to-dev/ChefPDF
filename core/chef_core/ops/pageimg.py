@@ -1455,6 +1455,12 @@ class RemoveStainsParams(WireModel):
         ge=0, le=360, description="Hue end in degrees; less than hueMin wraps around red."
     )
     min_saturation: float = Field(default=0.4, ge=0, le=1)
+    min_value: float = Field(
+        default=0.3,
+        ge=0,
+        le=1,
+        description="Darker pixels (HSV value 0..1) are kept: black text under a highlighter.",
+    )
     fill: FillPattern = "paper"
     jpeg_quality: Quality = 80
 
@@ -1481,7 +1487,11 @@ def remove_stains(ctx: OpContext, p: RemoveStainsParams) -> OpOutput:
                 rows.append({"pageIndex": index, "status": "skipped", "reason": "GRAYSCALE_IMAGE"})
                 continue
             out, mask = pi.remove_color_stains(
-                rgb, hue_range=(p.hue_min, p.hue_max), min_saturation=p.min_saturation, fill=p.fill
+                rgb,
+                hue_range=(p.hue_min, p.hue_max),
+                min_saturation=p.min_saturation,
+                fill=p.fill,
+                min_value=p.min_value,
             )
             if not mask.any():
                 rows.append({"pageIndex": index, "status": "skipped", "reason": "NO_STAIN_FOUND"})

@@ -37,10 +37,12 @@ pub fn decode(path: &str) -> Option<Decoded> {
 
 /// Ảnh sẵn để vẽ.
 pub struct Picture {
-    image: Arc<RenderImage>,
-    width: u32,
-    height: u32,
-    mean: f64,
+    pub image: Arc<RenderImage>,
+    pub width: u32,
+    pub height: u32,
+    pub mean: f64,
+    /// Bản BGRA giữ lại để lấy mẫu màu (ống hút); chỉ có khi tạo bằng [`Picture::sampled`].
+    pixels: Option<image::RgbaImage>,
 }
 
 impl Picture {
@@ -51,7 +53,40 @@ impl Picture {
             width,
             height,
             mean: decoded.mean,
+            pixels: None,
         }
+    }
+
+    /// Như [`Picture::of`] nhưng giữ điểm ảnh để [`Picture::sample`] đọc màu.
+    pub fn sampled(decoded: Decoded) -> Self {
+        let pixels = decoded.bgra.clone();
+        Self {
+            pixels: Some(pixels),
+            ..Self::of(decoded)
+        }
+    }
+
+    /// Màu RGB trung bình 3x3 quanh điểm (tỉ lệ 0..1 của ảnh). None khi ảnh không giữ điểm ảnh.
+    pub fn sample(&self, fx: f64, fy: f64) -> Option<[u8; 3]> {
+        let pixels = self.pixels.as_ref()?;
+        let (w, h) = pixels.dimensions();
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let cx = ((fx.clamp(0.0, 1.0) * w as f64) as i64).min(w as i64 - 1);
+        let cy = ((fy.clamp(0.0, 1.0) * h as f64) as i64).min(h as i64 - 1);
+        let (mut sum, mut n) = ([0u32; 3], 0u32);
+        for y in (cy - 1).max(0)..=(cy + 1).min(h as i64 - 1) {
+            for x in (cx - 1).max(0)..=(cx + 1).min(w as i64 - 1) {
+                let p = pixels.get_pixel(x as u32, y as u32).0;
+                // BGRA: đổi lại RGB.
+                sum[0] += u32::from(p[2]);
+                sum[1] += u32::from(p[1]);
+                sum[2] += u32::from(p[0]);
+                n += 1;
+            }
+        }
+        Some([(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8])
     }
 }
 

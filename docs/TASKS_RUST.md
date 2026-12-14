@@ -3027,21 +3027,23 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) vùng tô có hạt giấy, không lộ khối phẳng; (2) màu tự dò khớp nền ở mẫu; (3) có undo.
 - **Kiểm chứng:** E2E `erase`; so ảnh.
 - **Phụ thuộc:** R8.01
-- **File:** `apps/native/crates/chef-app/src/erase_paint.rs`
-- **E2E:** `erase`
+- **File:** `apps/native/crates/chef-app/src/erase_dialog.rs` (hộp thoại Tẩy vùng và xóa vết màu), `page_preview.rs` (`Picture::sampled`), mô hình `page_image_tools.rs` (`EraseRect`, `FingerMask`)
+- **E2E:** `scripts/e2e-native-erase-paint.ps1` (12 kiểm tra, chung với R8.11). Không đổi tên `scripts/e2e-native-erase.ps1`: đó là E2E của R4.13 (tẩy nội dung PDF), vẫn đạt.
 - **Tính năng:** L10
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15) Lệnh Ctrl+K "Tẩy vùng và xóa vết màu" (`dlg.erase`): xem trước một trang, kéo khung chữ nhật hoặc vẽ cọ tự do (cỡ cọ theo phần nghìn bề rộng trang; nét cọ thành mặt nạ PNG gửi `maskPath`, tệp tạm trong `%TEMP%\chef-erase-masks` dọn sau một giờ), bỏ vùng cuối, xóa hết; tô màu giấy tự dò có hạt hoặc màu `#rrggbb`. E2E trên trang giấy ngả màu có hạt: khung tẩy khối đen, vùng tô 239/232/214 so với nền 234,5/227,5/209,5 (tiêu chí 2), độ lệch chuẩn 1,86 so với giấy 3,88 sau JPEG (có hạt, không phẳng: tiêu chí 1); cọ xóa vết bẩn (5145 điểm tối thành 0); màu #ffffff tô trắng; ba lần hoàn tác về đúng SHA-256 (tiêu chí 3).
+- **Trạng thái:** ✅ 2026-12-15
 
 ### R8.11 · Xóa vết màu · M
 - **Mô tả:** xóa nét bút bi, bút dạ quang, con dấu theo màu. Chọn màu bằng ống hút. Dùng chung công cụ tách màu với R8.12.
 - **Tiêu chí:** (1) bút dạ quang vàng biến mất khỏi chữ đen; (2) chọn màu bằng ống hút đúng; (3) chữ đen giữ nguyên.
 - **Kiểm chứng:** E2E `erase`; so ảnh.
 - **Phụ thuộc:** R8.01 (sửa 2026-11-11: trước ghi R8.12, tạo phụ thuộc vòng với R8.12; công cụ tách màu chung làm ở task này, R8.12 dùng lại)
-- **File:** `apps/native/crates/chef-app/src/color_remove.rs`
-- **E2E:** `erase`
+- **File:** `apps/native/crates/chef-app/src/erase_dialog.rs` (công cụ Xóa vết màu, thay hộp thoại schema của `pageimg.removeStains`); lõi `remove_color_stains` thêm `min_value`
+- **E2E:** `scripts/e2e-native-erase-paint.ps1`; pytest `test_remove_color_stains_keeps_black_text_under_a_highlighter`
 - **Tính năng:** L11
-- **Ghi chú:** (2026-11-24) `pageimg.removeStains` theo khoảng sắc độ. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-11-24) `pageimg.removeStains` theo khoảng sắc độ, hộp thoại sinh từ schema.
+- **Ghi chú:** (2026-12-15) Ba loại mực có sẵn và ống hút: bấm vào ảnh trang lấy màu trung bình 3x3, dải sắc độ ±15° (vòng qua 0 cho đỏ); màu gần xám (độ bão hòa dưới 0,4: chữ đen, giấy) bị từ chối và nút áp dụng tắt. **Sửa lõi:** chữ đen dưới bút dạ quang là vàng sẫm, bão hòa cao theo HSV, nên lõi cũ xóa luôn chữ (E2E bắt được: 3927 điểm chữ còn 0; mã cũ trong pytest giữ 0/3088). Thêm `minValue` (mặc định 0,3): điểm tối hơn không bao giờ là mực, kể cả sau khi nới mặt nạ 1 điểm ảnh. E2E: hút ra sắc độ 52°, dải vàng 56407 điểm còn 0, chữ đen dưới dải 3927 thành 3931 điểm, khối đen giữ nguyên, hoàn tác về SHA-256 gốc. Công cụ tách màu dùng chung cho R8.12 là `hue_saturation`/`picked_preset` trong `erase_dialog.rs`.
+- **Trạng thái:** ✅ 2026-12-15
 
 ### R8.12 · Tách chữ ký và con dấu theo màu · M
 - **Mô tả:** ảnh có chữ ký xanh đè lên con dấu đỏ thành hai ảnh riêng. Dùng công cụ tách màu chung với R8.11. Đây là mục I22 (thuộc M6 về nghiệp vụ, làm ở đây vì là công cụ ảnh).

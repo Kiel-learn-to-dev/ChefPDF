@@ -3077,6 +3077,11 @@ export interface PageimgRemoveStainsParams {
   hueMax: number;
   /** @default 0.4 */
   minSaturation?: number;
+  /**
+   * Darker pixels (HSV value 0..1) are kept: black text under a highlighter.
+   * @default 0.3
+   */
+  minValue?: number;
   /** @default "paper" */
   fill?: string;
   /** @default 80 */

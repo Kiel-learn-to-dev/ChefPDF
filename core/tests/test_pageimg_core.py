@@ -376,6 +376,22 @@ def test_remove_color_stains_removes_a_blue_pen_line() -> None:
     assert int(out[205, 300, 2]) > 200  # the pen line is gone: paper again
 
 
+def test_remove_color_stains_keeps_black_text_under_a_highlighter() -> None:
+    img = np.full((120, 400, 3), (236, 228, 210), np.uint8)
+    cv2.putText(img, "Decree 15", (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (15, 15, 15), 4)
+    text = img.mean(axis=2) < 110
+    band = img.astype(np.float64)
+    band[40:100, :] *= np.array([250, 230, 40]) / 255.0  # highlighter multiplies the page
+    marked = np.clip(band, 0, 255).astype(np.uint8)
+    out, mask = pi.remove_color_stains(marked, hue_range=(40, 70), fill="paper")
+    hsv = cv2.cvtColor(out, cv2.COLOR_RGB2HSV)
+    yellow = (hsv[40:100, :, 1] > 100) & (hsv[40:100, :, 2] > 120)
+    assert int(yellow.sum()) == 0  # the highlighter is gone
+    still = out.mean(axis=2) < 110
+    assert int((still & text).sum()) >= 0.9 * int(text.sum())  # the black text is kept
+    assert int((mask[text] > 0).sum()) <= 0.1 * int(text.sum())  # only anti-aliased edges
+
+
 # -- time budgets on A4 at 300 dpi -----------------------------------------------------------
 
 

@@ -1179,14 +1179,17 @@ def remove_color_stains(
     hue_range: tuple[float, float],
     min_saturation: float = 0.4,
     fill: FillSpec = "paper",
+    min_value: float = 0.3,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Erase pixels of one ink colour (ballpoint blue, highlighter yellow, a red stamp).
 
     ``hue_range`` in degrees (0..360); a range with start > end wraps around red. Only saturated
-    pixels (saturation >= ``min_saturation``, 0..1) count, so black and grey text is kept. The
-    mask is grown by one pixel to take the anti-aliased edge. Returns (image, mask).
+    pixels (saturation >= ``min_saturation``, 0..1) count, so black and grey text is kept. Pixels
+    darker than ``min_value`` (HSV value 0..1) are never ink: black text under a highlighter is
+    dark yellow, saturated in HSV, and must stay. The mask is grown by one pixel to take the
+    anti-aliased edge, then the dark pixels are taken out again. Returns (image, mask).
     Failure modes: a coloured picture in the page, paper with a strong tint (a yellowed scan with
-    a yellow highlighter), a stain that overlaps black text (the text under it is lost)."""
+    a yellow highlighter), very dark coloured ink (navy ballpoint below ``min_value``) is kept."""
     if img.ndim == 2:  # a grey page has no ink colour
         return img.copy(), np.zeros(img.shape, np.uint8)
     cv2 = _cv2()
@@ -1195,8 +1198,10 @@ def remove_color_stains(
     lo, hi = float(hue_range[0]), float(hue_range[1])
     in_hue = (h_deg >= lo) & (h_deg <= hi) if lo <= hi else (h_deg >= lo) | (h_deg <= hi)
     sat = hsv[:, :, 1].astype(np.float32) / 255.0
-    mask = (in_hue & (sat >= min_saturation)).astype(np.uint8) * 255
+    bright = hsv[:, :, 2].astype(np.float32) / 255.0 >= min_value
+    mask = (in_hue & (sat >= min_saturation) & bright).astype(np.uint8) * 255
     mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    mask[~bright] = 0
     if not mask.any():
         return img.copy(), mask
     return _fill_mask(img, mask, fill), mask

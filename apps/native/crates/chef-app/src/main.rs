@@ -67,6 +67,7 @@ mod draw;
 mod drop;
 mod drop_workflow;
 mod edit_mode;
+mod erase_dialog;
 mod export_model;
 #[cfg(windows)]
 mod file_assoc;

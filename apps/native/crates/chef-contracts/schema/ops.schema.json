@@ -8751,6 +8751,13 @@
           "title": "Minsaturation",
           "type": "number"
         },
+        "minValue": {
+          "description": "Darker pixels (HSV value 0..1) are kept: black text under a highlighter.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Minvalue",
+          "type": "number"
+        },
         "fill": {
           "pattern": "^(paper|#[0-9A-Fa-f]{6})$",
           "title": "Fill",

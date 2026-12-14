@@ -589,6 +589,7 @@
   },
   "PageimgRemoveStainsParams": {
     "minSaturation": 0.4,
+    "minValue": 0.3,
     "fill": "paper",
     "jpegQuality": 80
   },
