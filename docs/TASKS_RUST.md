@@ -51,7 +51,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 2. **MAN-1 (R7.09):** UniKey Telex/VNI trong khung nháp sửa chữ (khi R7.x xong).
 3. **MAN-2 (R6.18, R6.19):** ký thật bằng token Viettel-CA, mở bằng Adobe Reader và Foxit.
 4. **MAN-3 (R8.07, R8.08):** chụp bằng điện thoại qua mã QR.
-5. **MAN-5:** xem ảnh ui-audit và thư viện hộp thoại (`D:\ChefPDF-visual-captures\R5.gallery`) cho các task 🔄 chỉ còn thiếu duyệt hình.
+5. **MAN-5:** xem ảnh ui-audit và thư viện hộp thoại (`F:\ChefPDF-visual-captures\R5.gallery`, dựng lại 2026-12-14 vì ổ D: không có trên máy này; 73 hộp thoại gồm cả hộp thoại viết tay, không có ba hộp thoại token theo D108) cho các task 🔄 chỉ còn thiếu duyệt hình.
 6. **R9.02:** mục Giới thiệu trong Cài đặt: "Đăng ký Mở bằng", chuột phải PDF, đặt mặc định, gỡ đăng ký.
 7. **R9.04:** bộ cài NSIS chưa có; cài và gỡ thử khi có.
 8. **R6.28 (dữ liệu):** cung cấp hoặc xác minh file chứng thư gốc NEAC và Ban Cơ yếu Chính phủ để nạp sẵn vào `core/chef_core/resources/certs/` (hiện chỉ có README).
@@ -1800,6 +1800,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-12-14) Đã xóa `scripts/e2e-native-scan.ps1`: nó chờ id `op-scan.rasterize` của hộp thoại schema cũ, mà hộp thoại viết tay `scan_dialog.rs` đã thay (R5.26); ba kiểm tra hạt giống R5.24 của nó nay nằm trong `e2e-native-scan-dialog.ps1` (50 PASS). Báo cáo điểm kiểm xem mục "Báo cáo chạy E2E 2026-12-14" trong NOTES.
 - **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). Tiêu chí 1: `tools5-convert` 21 PASS, `scan-dialog` 50 PASS (thay cho `scan` cũ), `tools5` 17, `images-to-pdf` 9. Không có script native cho `scan-save-reopen` và `web2pdf` (hai tên Electron). Tiêu chí 2: chưa đo RAM chuyển file 305 MB, chưa có số Electron cạnh bên.
 - **Ghi chú:** (2026-12-14) RAM bản Rust trong E2E `scan-dialog` (mẫu 20 trang ảnh, chạy raster hóa và ước lượng): đỉnh 553 MB (chef-app 131, lõi 435); `compress-dialog` đỉnh 284 MB. Chưa đo đúng kịch bản file 305 MB sang ảnh và chưa có số Electron.
+- **Ghi chú:** (2026-12-14, phiên /build auto lần hai) Đã đo đúng kịch bản bằng `scripts/e2e-native-ram-pdf-to-images.ps1` (chạy dưới `measure-native-ram.ps1`; tệp thử 306,9 MB, 31 trang JPEG nhiễu do `gen-perf-large-fixture.py` sinh, đặt ở `F:\ChefPDF-perf\big305.pdf` ngoài repo): mọi 31 trang ra ảnh (kiểm trong script), đỉnh **859 MB** (chef-app 424, lõi và tiến trình con 471), bản debug. Số Electron cùng kịch bản **chưa có**: không có bản build Electron trên máy này (không có `node_modules`, `pnpm`, hay `apps/desktop/release`), và NOTES chỉ có số lõi Electron cho việc dựng một trang của cùng loại file (RAM đỉnh lõi 444 MB, T11.02), không phải chuyển cả file sang ảnh, nên không so cùng kịch bản được. Tiêu chí 2 vẫn mở.
 - **Trạng thái:** 🔄
 
 ### M5c Đóng dấu, đánh số, watermark
@@ -2306,6 +2307,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). Gồm `tools5` 17, `tools5-convert` 21, `tools5-docs` 35, `scan-dialog` 50, `stamps2` 27, `redact-dialog` 8, `workflow-editor` 25, `start-workflows` 5, `watch` 3, `rename` 9. Không có script native `web2pdf`. RAM lô 20 file: chưa đo, chưa có số Electron. Lỗi lùi tìm ra và đã sửa trong lượt này: `recovery` (D111), `initials` (ô chọn chừa khoảng trống).
 - **Ghi chú:** (2026-12-14) RAM bản Rust: xem R5.28 và R6.30. Chưa đo lô 20 file đúng nghĩa (các E2E dùng mẫu nhỏ) và chưa có số Electron.
+- **Ghi chú:** (2026-12-14, phiên /build auto lần hai) Đã đo lô 20 file bằng `scripts/e2e-native-ram-batch20.ps1` (trình tạo quy trình chạy `compress.pdf` trên 20 PDF 6 trang JPEG nhiễu, mỗi file khoảng 1,5 MB; kiểm đủ 20 file ra kết quả và job `workflow.run` xong không lỗi): đỉnh **292 MB** (chef-app 124, lõi 177), bản debug. Số Electron cùng kịch bản chưa có (xem R5.28). Tiêu chí 2 vẫn mở.
 - **Trạng thái:** 🔄
 
 ---
@@ -2710,7 +2712,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tiêu chí:** (1) E2E đạt; (2) MAN-2 có kết quả; (3) RAM lúc ký ghi cạnh Electron.
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). `certs-dialog` 18 PASS, `sig-studio` 15, `sign-flow` 6, `sign-dialog` 11, `sign-place` 9, `sign-certify` 30, `verify-states` 11. MAN-2 (R6.18, R6.19) chưa làm (cần token thật, D108). RAM lúc ký: chưa đo.
-- **Ghi chú:** (2026-12-14) RAM lúc ký, chỉ số bản Rust (`scripts/measure-native-ram.ps1` lấy mẫu mỗi 200 ms: chef-app cộng chef-core và tiến trình con): `sign-flow` đỉnh 277 MB (chef-app 119, lõi 162), `sign-dialog` đỉnh 281 MB (chef-app 121, lõi 160), tài liệu mẫu nhỏ. Chưa có số Electron cùng kịch bản nên tiêu chí 3 chưa đóng.
+- **Ghi chú:** (2026-12-14) RAM lúc ký, chỉ số bản Rust (`scripts/measure-native-ram.ps1` lấy mẫu mỗi 200 ms: chef-app cộng chef-core và tiến trình con): `sign-flow` đỉnh 277 MB (chef-app 119, lõi 162), `sign-dialog` đỉnh 281 MB (chef-app 121, lõi 160), tài liệu mẫu nhỏ. Chưa có số Electron cùng kịch bản nên tiêu chí 3 chưa đóng. Không dựng được số Electron khi ký trên máy này (không có bản build Electron), và cũng không nên chạy kịch bản ký của Electron mà chưa kiểm hộp thoại ký có tự dò driver token hay không (D108).
 - **Trạng thái:** 🔄
 
 ---

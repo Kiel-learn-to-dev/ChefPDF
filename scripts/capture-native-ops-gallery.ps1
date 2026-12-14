@@ -155,6 +155,12 @@ $ops = @(
     @{ Id = 'layers.flatten'; Q = 'flatten layers' },
     @{ Id = 'bookmarks.clear'; Q = 'clear bookmarks' }
 )
+# Hand-written dialogs (compress, scan, sign...) use ids like "compress-dialog", schema dialogs use "op-<opId>".
+function Find-Dialog([string]$OpId) {
+    $s = Send 'state'
+    $c = $s.controls.controls | Where-Object { $_.id -eq "op-$OpId" -or $_.id -match '-dialog$' } | Select-Object -First 1
+    if ($c) { return [string]$c.id } else { return $null }
+}
 function Has-Control([string]$Id) { $s = Send 'state'; return $null -ne ($s.controls.controls | Where-Object id -eq $Id | Select-Object -First 1) }
 function Click-Id([string]$Id) {
     $st = Send 'state'
@@ -200,6 +206,10 @@ foreach ($theme in @('light')) {
         [void](Send "resize $Width $Height")
         Start-Sleep -Milliseconds 800
         foreach ($o in $ops) {
+            # D108: these dialogs probe the PKCS#11 driver and ask the real token as soon as they open.
+            if ($o.Id -in @('sign.driverScan', 'sign.diagnoseToken', 'sign.listTokens')) { Write-Output "SKIP $($o.Id): token probe (D108)"; continue }
+            # Resume after an interrupted run: keep what is already captured (delete the PNG to redo one).
+            if (Test-Path -LiteralPath (Join-Path $OutputDirectory ("op_{0}_{1}.png" -f $o.Id, $theme))) { Write-Output "EXISTS $($o.Id)"; continue }
             try {
                 [void](Send 'action openpalette')
                 $until = [DateTime]::UtcNow.AddSeconds(5)
@@ -220,8 +230,10 @@ foreach ($theme in @('light')) {
                 [void](Send 'action submit')
                 $dlg = "op-$($o.Id)"
                 $until = [DateTime]::UtcNow.AddSeconds(8)
-                while ([DateTime]::UtcNow -lt $until -and -not (Has-Control $dlg)) { Start-Sleep -Milliseconds 150 }
-                if (-not (Has-Control $dlg)) { Write-Output "SKIP $($o.Id): dialog '$dlg' did not open"; [void](Send 'key 27'); continue }
+                $found = $null
+                while ([DateTime]::UtcNow -lt $until -and -not $found) { $found = Find-Dialog $o.Id; if (-not $found) { Start-Sleep -Milliseconds 150 } }
+                if ($found) { $dlg = $found }
+                if (-not $found) { Write-Output "SKIP $($o.Id): dialog '$dlg' did not open"; [void](Send 'key 27'); continue }
                 Start-Sleep -Milliseconds 900
                 $state = Send 'state'
                 $bmp = Join-Path $OutputDirectory "tmp_gallery.bmp"
@@ -240,10 +252,11 @@ foreach ($theme in @('light')) {
                 } finally { $cropped.Dispose() }
                 Remove-Item -LiteralPath $bmp -Force
                 Write-Output "CAPTURED $($o.Id)"
-                [void](Click-Id "$dlg-close")
+                if (-not (Click-Id "$dlg-close")) { [void](Send 'key 27') }
                 $until = [DateTime]::UtcNow.AddSeconds(5)
                 while ([DateTime]::UtcNow -lt $until -and (Has-Control $dlg)) { Start-Sleep -Milliseconds 150 }
-                if (Has-Control $dlg) { Write-Output "WARN $($o.Id): dialog did not close"; [void](Send 'key 27') }
+                if (Has-Control $dlg) { [void](Send 'key 27'); Start-Sleep -Milliseconds 300 }
+                if (Has-Control $dlg) { Write-Output "WARN $($o.Id): dialog did not close" }
             } catch { Write-Output "ERR $($o.Id): $($_.Exception.Message)" }
         }
         [void](Send 'quit')
