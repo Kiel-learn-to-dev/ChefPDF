@@ -6349,10 +6349,11 @@ impl Viewer {
             operation_pending: self.operation_pending,
             switching: self.switch_rx.is_some(),
             edit_blocked: self.edit_blocked,
+            signed: self.document_signed,
         }
     }
 
-    /// Chế độ Sửa chữ vừa bật: tắt các công cụ khác (một công cụ trên trang mỗi lúc).
+    /// Chế độ Sửa chữ vừa bật: tắt các công cụ khác (một công cụ trên trang mỗi lúc) và bỏ thông báo khóa.
     fn clear_tools_for_text_edit(&mut self) {
         self.object_mode = false;
         self.object_sel = None;
@@ -6366,6 +6367,22 @@ impl Viewer {
         self.insert_image_drag = None;
         self.forms_drawing = false;
         self.forms_draw_drag = None;
+        let locked = i18n::t(crate::edit_mode::LOCKED_KEY);
+        if self.message.as_deref() == Some(locked.as_str()) {
+            self.message = None;
+        }
+    }
+
+    /// Kết quả bật chế độ: dọn công cụ khác, hoặc báo tài liệu đã ký. Trả `false` khi không đổi gì.
+    fn apply_text_edit_toggle(&mut self, outcome: crate::edit_mode::Toggle) -> bool {
+        use crate::edit_mode::Toggle;
+        match outcome {
+            Toggle::On | Toggle::Unchanged => self.clear_tools_for_text_edit(),
+            Toggle::Off => {}
+            Toggle::Signed => self.message = Some(i18n::t(crate::edit_mode::SIGNED_KEY)),
+            Toggle::Refused => return false,
+        }
+        true
     }
 
     /// Nút "Sửa chữ" và lệnh `edit.textEdit` (R7.01).
@@ -6374,12 +6391,10 @@ impl Viewer {
             return;
         }
         let busy = self.edit_busy();
-        match crate::edit_mode::toggle(&mut self.text_edit, busy) {
-            crate::edit_mode::Toggle::On => self.clear_tools_for_text_edit(),
-            crate::edit_mode::Toggle::Off => {}
-            crate::edit_mode::Toggle::Refused => return,
+        let outcome = crate::edit_mode::toggle(&mut self.text_edit, busy);
+        if self.apply_text_edit_toggle(outcome) {
+            cx.notify();
         }
-        cx.notify();
     }
 
     /// Lệnh `edit.addText`: mở chế độ Sửa chữ với công cụ Thêm văn bản (D66).
@@ -6388,13 +6403,10 @@ impl Viewer {
             return;
         }
         let busy = self.edit_busy();
-        if crate::edit_mode::enter_add_text(&mut self.text_edit, busy)
-            == crate::edit_mode::Toggle::Refused
-        {
-            return;
+        let outcome = crate::edit_mode::enter_add_text(&mut self.text_edit, busy);
+        if self.apply_text_edit_toggle(outcome) {
+            cx.notify();
         }
-        self.clear_tools_for_text_edit();
-        cx.notify();
     }
 
     /// Enter khi có chữ đang chọn: lối vào "Sửa" (D65). Chế độ Xem thì khóa và báo (B11). Trả `true` nếu đã xử lý.
@@ -8150,6 +8162,9 @@ impl Render for Viewer {
         } else {
             chef_ui::button::pack(chef_theme::light::C_HOVER)
         };
+        // Lõi cần nạp lại hoặc tài liệu vừa được ký: chế độ Sửa chữ tự tắt, không kẹt khi nút đã bị vô hiệu.
+        let busy = self.edit_busy();
+        crate::edit_mode::enforce(&mut self.text_edit, busy);
         crate::debug::set_message(self.message.as_deref());
         let entity = cx.entity();
         if self.viewer_focus_pending {
@@ -10731,7 +10746,8 @@ impl Render for Viewer {
                         Variant::Ghost
                     })
                     .dark(dark)
-                    .disabled(doc_disabled)
+                    // Tắt luôn được, kể cả khi viewer đang bận (chế độ không bị kẹt).
+                    .disabled(doc_disabled && !self.text_edit.active)
                     .on_click({
                         let text_entity = entity.clone();
                         move |_, _, cx| text_entity.update(cx, |this, cx| this.toggle_text_edit(cx))

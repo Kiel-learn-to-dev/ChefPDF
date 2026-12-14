@@ -17,16 +17,24 @@ pub const BUTTON_ID: &str = "text-edit-mode";
 /// Id của nhãn chế độ ở thanh dưới.
 pub const STATUS_ID: &str = "status-mode";
 
-/// Viewer đang bận: một thao tác đang chạy, đang chuyển bản sửa, hoặc tài liệu không cho sửa (đã ký).
+/// Khóa i18n khi tài liệu đã ký: sửa chữ làm hỏng chữ ký (như bản Electron, `overlay.signedBlocked`).
+pub const SIGNED_KEY: &str = "overlay.signedBlocked";
+
+/// Điều kiện của viewer khi bật chế độ.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Busy {
+    /// Một thao tác đang chạy.
     pub operation_pending: bool,
+    /// Đang chuyển sang bản sửa mới.
     pub switching: bool,
+    /// Lõi mất kết nối hoặc cần nạp lại trạng thái: không sửa được tới khi nạp lại.
     pub edit_blocked: bool,
+    /// Tài liệu có chữ ký số.
+    pub signed: bool,
 }
 
 impl Busy {
-    pub fn any(self) -> bool {
+    fn busy(self) -> bool {
         self.operation_pending || self.switching || self.edit_blocked
     }
 }
@@ -38,32 +46,54 @@ pub enum Toggle {
     On,
     /// Chế độ vừa tắt: phiên và nháp đang mở được giữ để lớp giao diện ghi (D64).
     Off,
+    /// Chế độ đã bật từ trước, vẫn bật.
+    Unchanged,
     /// Bận: không đổi gì.
     Refused,
+    /// Tài liệu đã ký: không bật, viewer báo `SIGNED_KEY`.
+    Signed,
 }
 
-/// Bật hoặc tắt chế độ.
-pub fn toggle(state: &mut TextEditState, busy: Busy) -> Toggle {
-    if busy.any() {
-        return Toggle::Refused;
+/// Điều kiện để bật chế độ.
+fn may_turn_on(busy: Busy) -> Option<Toggle> {
+    if busy.busy() {
+        Some(Toggle::Refused)
+    } else if busy.signed {
+        Some(Toggle::Signed)
+    } else {
+        None
     }
-    let on = !state.active;
-    state.set_active(on);
-    if on { Toggle::On } else { Toggle::Off }
+}
+
+/// Bật hoặc tắt chế độ. Tắt luôn được (phiên và nháp vẫn giữ), để chế độ không bị kẹt khi viewer bận.
+pub fn toggle(state: &mut TextEditState, busy: Busy) -> Toggle {
+    if state.active {
+        state.set_active(false);
+        return Toggle::Off;
+    }
+    if let Some(refused) = may_turn_on(busy) {
+        return refused;
+    }
+    state.set_active(true);
+    Toggle::On
 }
 
 /// Lệnh "Thêm văn bản" (`edit.addText`): bật chế độ nếu chưa bật, rồi bật công cụ Thêm văn bản (D66).
 pub fn enter_add_text(state: &mut TextEditState, busy: Busy) -> Toggle {
-    if busy.any() {
-        return Toggle::Refused;
+    if let Some(refused) = may_turn_on(busy) {
+        return refused;
     }
     let was_on = state.active;
     state.set_active(true);
     state.set_adding_text(true);
-    if was_on { Toggle::Off } else { Toggle::On }
+    if was_on {
+        Toggle::Unchanged
+    } else {
+        Toggle::On
+    }
 }
 
-/// Tắt chế độ khi một công cụ khác (vẽ, chọn đối tượng, chèn ảnh, vẽ form) được bật, hoặc tài liệu bị khóa sửa.
+/// Tắt chế độ khi một công cụ khác (vẽ, chọn đối tượng, chèn ảnh, vẽ form) được bật.
 /// Trả `true` nếu chế độ đã bật trước đó.
 pub fn leave(state: &mut TextEditState) -> bool {
     let was = state.active;
@@ -71,6 +101,12 @@ pub fn leave(state: &mut TextEditState) -> bool {
         state.set_active(false);
     }
     was
+}
+
+/// Gọi mỗi lần vẽ: tài liệu bị khóa sửa (lõi cần nạp lại) hoặc đã ký thì chế độ tự tắt, không kẹt ở trạng thái bật
+/// mà nút đã bị vô hiệu. Trả `true` nếu vừa tắt.
+pub fn enforce(state: &mut TextEditState, busy: Busy) -> bool {
+    (busy.edit_blocked || busy.signed) && leave(state)
 }
 
 /// Yêu cầu sửa chữ (nút Sửa, phím Enter khi có chữ đang chọn). Chế độ tắt thì bị khóa và trả khóa thông báo.
@@ -116,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn toggle_is_refused_while_busy() {
+    fn turning_on_is_refused_while_busy_but_turning_off_always_works() {
         for busy in [
             Busy {
                 operation_pending: true,
@@ -136,9 +172,54 @@ mod tests {
             assert!(!s.active);
             let mut on = TextEditState::default();
             on.set_active(true);
-            assert_eq!(toggle(&mut on, busy), Toggle::Refused);
-            assert!(on.active, "a busy viewer does not turn the mode off either");
+            assert_eq!(toggle(&mut on, busy), Toggle::Off, "never stuck on");
+            assert!(!on.active);
         }
+    }
+
+    #[test]
+    fn signed_documents_refuse_the_mode_with_a_message() {
+        let signed = Busy {
+            signed: true,
+            ..Busy::default()
+        };
+        let mut s = TextEditState::default();
+        assert_eq!(toggle(&mut s, signed), Toggle::Signed);
+        assert_eq!(enter_add_text(&mut s, signed), Toggle::Signed);
+        assert!(!s.active && !s.adding_text);
+        assert_eq!(SIGNED_KEY, "overlay.signedBlocked");
+    }
+
+    #[test]
+    fn enforce_turns_the_mode_off_when_editing_becomes_impossible() {
+        let mut s = TextEditState::default();
+        s.set_active(true);
+        assert!(!enforce(&mut s, Busy::default()));
+        assert!(!enforce(
+            &mut s,
+            Busy {
+                operation_pending: true,
+                ..Busy::default()
+            }
+        ));
+        assert!(s.active, "a running operation keeps the mode");
+        assert!(enforce(
+            &mut s,
+            Busy {
+                edit_blocked: true,
+                ..Busy::default()
+            }
+        ));
+        assert!(!s.active);
+        s.set_active(true);
+        assert!(enforce(
+            &mut s,
+            Busy {
+                signed: true,
+                ..Busy::default()
+            }
+        ));
+        assert!(!s.active);
     }
 
     #[test]
@@ -178,7 +259,7 @@ mod tests {
         // Already on: stays on, the tool is switched on.
         let mut on = TextEditState::default();
         on.set_active(true);
-        assert_eq!(enter_add_text(&mut on, busy_none()), Toggle::Off);
+        assert_eq!(enter_add_text(&mut on, busy_none()), Toggle::Unchanged);
         assert!(on.active && on.adding_text);
         let mut blocked = TextEditState::default();
         let busy = Busy {
@@ -225,6 +306,7 @@ mod tests {
             let json: serde_json::Value = serde_json::from_str(&text).expect("i18n JSON");
             for key in [
                 LOCKED_KEY,
+                SIGNED_KEY,
                 STATUS_KEY,
                 button_label_key(true),
                 button_label_key(false),

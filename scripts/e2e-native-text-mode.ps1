@@ -16,6 +16,7 @@ if (-not (Test-Path -LiteralPath $Exe)) { throw "chef-app.exe not found: $Exe" }
 $work = Join-Path $env:TEMP ('chef-native-text-mode-' + [guid]::NewGuid().ToString('N'))
 $dataDir = Join-Path $work 'userdata'
 $source = Join-Path $work 'text.pdf'
+$signed = Join-Path $work 'signed.pdf'
 $log = Join-Path $work 'app.log'
 $proc = $null
 $oldE2E = $env:CHEF_E2E
@@ -85,6 +86,31 @@ function Focus-Viewer() {
 function TextModeOn() { return (Control 'text-edit-mode').name -match 'Bật|On' }
 function StatusLabel() { $c = Control 'status-mode'; if ($c) { return $c.name } return $null }
 
+function Start-App([string]$Pdf, [string]$LogFile) {
+    $script:log = $LogFile
+    $script:proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $Pdf + '"') -PassThru -RedirectStandardError $LogFile -WindowStyle Hidden
+    WaitFor { (Get-Content $script:log -Raw -ErrorAction SilentlyContinue) -match 'CHEF_DEBUG_TOKEN=' } 'debug pipe startup'
+    $logText = Get-Content $script:log -Raw
+    $script:pipe = [regex]::Match($logText, 'chef-native-\d+').Value
+    $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
+}
+function Stop-App() {
+    try { Send 'quit' | Out-Null } catch { }
+    if ($script:proc -and -not $script:proc.WaitForExit(15000)) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# Chữ ký giả (đủ để lõi và viewer coi là tài liệu đã ký), như e2e-native-page-menu.
+$signedPy = @'
+import pikepdf, sys
+pdf = pikepdf.Pdf.new()
+page = pdf.add_blank_page(page_size=(612, 792))
+sig = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Sig, Filter=pikepdf.Name('/Adobe.PPKLite'), SubFilter=pikepdf.Name('/adbe.pkcs7.detached'), Contents=pikepdf.String(b'\x00' * 16), ByteRange=pikepdf.Array([0, 0, 0, 0])))
+widget = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget, FT=pikepdf.Name.Sig, T=pikepdf.String('Signature1'), V=sig, Rect=pikepdf.Array([0, 0, 0, 0]), F=132, P=page.obj))
+page.obj.Annots = pikepdf.Array([widget])
+pdf.Root.AcroForm = pikepdf.Dictionary(Fields=pikepdf.Array([widget]), SigFlags=3)
+pdf.save(sys.argv[1], static_id=True)
+'@
+
 $fixturePy = @'
 from reportlab.pdfgen import canvas
 import sys
@@ -101,11 +127,7 @@ try {
 
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
-    $proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $source + '"') -PassThru -RedirectStandardError $log -WindowStyle Hidden
-    WaitFor { (Get-Content $log -Raw -ErrorAction SilentlyContinue) -match 'CHEF_DEBUG_TOKEN=' } 'debug pipe startup'
-    $logText = Get-Content $log -Raw
-    $script:pipe = [regex]::Match($logText, 'chef-native-\d+').Value
-    $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
+    Start-App $source (Join-Path $work 'app.log')
 
     # Mở tài liệu: chế độ Xem (tắt), thanh dưới không có nhãn chế độ.
     WaitFor { $c = Control 'text-edit-mode'; $null -ne $c -and -not $c.disabled } 'text edit button enabled'
@@ -149,12 +171,25 @@ try {
     # Lệnh Ctrl+K: edit.textEdit bật/tắt, edit.addText bật chế độ.
     Send 'action toggletextedit' | Out-Null
     WaitFor { TextModeOn -and (StatusLabel) } 'command edit.textEdit turns the mode on'
+    WaitFor { (State).message -notmatch 'chế độ Xem|View mode' } 'turning the mode on clears the lock message'
     Send 'action toggletextedit' | Out-Null
     WaitFor { -not (TextModeOn) } 'command edit.textEdit turns the mode off'
     Send 'action addtext' | Out-Null
     WaitFor { TextModeOn } 'command edit.addText turns the mode on'
+    Stop-App
 
-    try { Send 'quit' | Out-Null } catch { }
+    # Tài liệu đã ký: không bật được, có thông báo (như Electron, overlay.signedBlocked).
+    Py $signedPy @($signed)
+    Start-App $signed (Join-Path $work 'app-signed.log')
+    WaitFor { $c = Control 'text-edit-mode'; $null -ne $c -and -not $c.disabled } 'signed document: text edit button present'
+    Send 'action toggletextedit' | Out-Null
+    WaitFor { (State).message -match 'đã ký số|digitally signed' } 'signed document refuses the mode with a message'
+    if (TextModeOn) { throw 'The text edit mode turned on for a signed document' }
+    Send 'action addtext' | Out-Null
+    Start-Sleep -Milliseconds 400
+    if (TextModeOn) { throw 'Add text turned the mode on for a signed document' }
+    $checks++; Write-Host 'OK  add text is refused on a signed document'
+    Stop-App
     Write-Output "PASS R7.01 text edit mode E2E ($checks checks)"
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }

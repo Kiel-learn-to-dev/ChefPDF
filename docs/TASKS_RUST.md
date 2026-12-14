@@ -2732,10 +2732,10 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Kiểm chứng:** E2E `text-merged` (phần chế độ); ui-audit.
 - **Phụ thuộc:** R2.19, R2.22
 - **File:** `apps/native/crates/chef-app/src/edit_mode.rs`
-- **E2E:** `text-merged`
+- **E2E:** `text-merged` (Electron); bản Rust: `scripts/e2e-native-text-mode.ps1`
 - **Tính năng:** B11
 - **Ghi chú:** (2026-11-24, phiên cloud) `text_edit_state.rs`: cờ chế độ (tắt giữ phiên và nháp, bỏ vùng chọn), bộ nhớ đệm dòng theo khóa bản sửa. Còn giao diện chế độ Xem/Chọn/Chỉnh sửa.
-- **Ghi chú:** (2026-12-14, D112) Làm theo bản Electron: `edit_mode.rs` (bật/tắt, từ chối khi bận hoặc tài liệu khóa sửa, Thêm văn bản bật chế độ, khóa ở chế độ Xem, nhãn; 8 test) nối vào viewer: nút `text-edit-mode` trên thanh công cụ (nhãn truy cập "Sửa chữ: Bật/Tắt"), nhãn `status-mode` "Chế độ Chỉnh sửa" ở thanh dưới, lệnh Ctrl+K `edit.textEdit` và `edit.addText`, Enter trên chữ đang chọn ở chế độ Xem hiện "Đang ở chế độ Xem…". Loại trừ với chọn đối tượng, vẽ, chèn ảnh, vẽ form. E2E `scripts/e2e-native-text-mode.ps1` 19/19 phủ tiêu chí 1–3; hồi quy `objects`, `draw`, `insert-image`, `forms-fill`, `keymap`, `palette`, `handles`, `annotations`, `sign-place` đạt. **Còn lại:** ảnh ui-audit (MAN-5).
+- **Ghi chú:** (2026-12-14, D112) Làm theo bản Electron: `edit_mode.rs` (bật/tắt, từ chối khi bận hoặc tài liệu khóa sửa, Thêm văn bản bật chế độ, khóa ở chế độ Xem, nhãn; 8 test) nối vào viewer: nút `text-edit-mode` trên thanh công cụ (nhãn truy cập "Sửa chữ: Bật/Tắt"), nhãn `status-mode` "Chế độ Chỉnh sửa" ở thanh dưới, lệnh Ctrl+K `edit.textEdit` và `edit.addText`, Enter trên chữ đang chọn ở chế độ Xem hiện "Đang ở chế độ Xem…". Loại trừ với chọn đối tượng, vẽ, chèn ảnh, vẽ form. Tắt luôn được kể cả khi viewer bận; lõi cần nạp lại hoặc tài liệu vừa ký thì chế độ tự tắt; tài liệu đã ký từ chối bật và báo `overlay.signedBlocked` như Electron; bật chế độ thì bỏ thông báo khóa. E2E `scripts/e2e-native-text-mode.ps1` 24/24 phủ tiêu chí 1–3 và tài liệu đã ký; hồi quy `objects`, `draw`, `insert-image`, `forms-fill`, `keymap`, `palette`, `handles`, `annotations`, `sign-place`, `page-menu` đạt (`select` 3 lỗi chọn chữ do file mẫu `%TEMP%\chef-perf`, `forms-create` 12 PASS rồi dừng ở bước mở chéo Electron vì máy này chưa build `apps/ui/dist`: cả hai là môi trường, đã có trong báo cáo E2E 2026-12-14). **Còn lại:** ảnh ui-audit (MAN-5).
 - **Trạng thái:** 🔄 (chỉ còn MAN-5)
 
 ### M7.1 Sửa dòng và đoạn
