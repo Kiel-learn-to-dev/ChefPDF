@@ -78,6 +78,31 @@ impl Num {
         }
     }
 
+    /// Nhãn của ô, như người dùng thấy (cho lời báo ô sai).
+    pub fn label(self) -> String {
+        match self {
+            Num::WhitenStrength => format!(
+                "{} ({})",
+                t("pageimg.adjust.strength"),
+                t("pageimg.adjust.whiten")
+            ),
+            Num::DenoiseStrength => format!(
+                "{} ({})",
+                t("pageimg.adjust.strength"),
+                t("pageimg.adjust.denoise")
+            ),
+            Num::Black => t("pageimg.adjust.black"),
+            Num::White => t("pageimg.adjust.white"),
+            Num::Gamma => t("pageimg.adjust.gamma"),
+            Num::Curve0 | Num::Curve1 | Num::Curve2 | Num::Curve3 | Num::Curve4 => {
+                let input = CURVE_INPUTS[self.curve_index()].to_string();
+                t_with("pageimg.adjust.curvePoint", &[("input", &input)])
+            }
+            Num::Contrast => t("pageimg.adjust.contrast"),
+            Num::Brightness => t("pageimg.adjust.brightness"),
+        }
+    }
+
     /// Khoảng nhận được (như lõi). Mức làm trắng và khử nhiễu gõ theo phần trăm.
     fn range(self) -> (f64, f64) {
         match self {
@@ -287,7 +312,7 @@ impl PageAdjustDialog {
             .collect();
         let dpi = self.dpi.read(cx).text().to_string();
         let state = state_from(&texts, &dpi, self.flags)
-            .map_err(|num| t_with("pageimg.adjust.invalidNumber", &[("field", num.id())]))?;
+            .map_err(|num| t_with("pageimg.adjust.invalidNumber", &[("field", &num.label())]))?;
         if !levels_valid(&state) {
             return Err(t("pageimg.adjust.levelsInvalid"));
         }
@@ -715,6 +740,15 @@ mod tests {
         let mut texts = defaults();
         texts[4] = "0,1".into(); // lõi cần gamma > 0,1
         assert_eq!(state_from(&texts, "", Flags::default()), Err(Num::Gamma));
+    }
+
+    #[test]
+    fn a_wrong_box_is_named_by_its_label_not_its_id() {
+        for num in NUMS {
+            let label = num.label();
+            assert!(!label.is_empty() && !label.contains("adjust-"), "{label}");
+        }
+        assert_eq!(Num::White.label(), t("pageimg.adjust.white"));
     }
 
     #[test]
