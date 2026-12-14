@@ -25,6 +25,7 @@ $log = Join-Path $work 'app.log'
 $samplePdf = Join-Path $work 'sample.pdf'
 $signedPdf = Join-Path $work 'signed.pdf'
 $tamperedPdf = Join-Path $work 'tampered.pdf'
+$warnedPdf = Join-Path $work 'warned.pdf'
 $extractedTxt = Join-Path $work 'sample.txt'
 $compressedPdf = Join-Path $work 'sample-nen.pdf'
 
@@ -146,7 +147,7 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $dataDir 'settings.json'), $settingsJson, [System.Text.UTF8Encoding]::new($false))
 
     $mkAll = @'
-import sys, datetime, io
+import sys, datetime
 import pikepdf
 from cryptography import x509
 from cryptography.x509.oid import NameOID
@@ -155,43 +156,60 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from pyhanko.sign import signers
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
-plain, signed, tampered, pem, pfx = sys.argv[1:6]
+work = sys.argv[1]
+def path(name): return work + '/' + name
 pdf = pikepdf.new()
 font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica))
 pdf.add_blank_page(page_size=(612, 792))
 pg = pdf.pages[0]
 pg.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
 pg.Contents = pdf.make_stream(b"BT /F1 24 Tf 72 700 Td (Hello Contract) Tj ET")
-pdf.save(plain, compress_streams=False)
-key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Chef States Signer')])
+pdf.save(path('sample.pdf'), compress_streams=False)
 now = datetime.datetime.now(datetime.timezone.utc)
-cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-        .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=365))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=True, key_encipherment=False, data_encipherment=False, key_agreement=False, key_cert_sign=True, crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
-        .sign(key, hashes.SHA256()))
-open(pem, 'wb').write(cert.public_bytes(serialization.Encoding.PEM))
-open(pfx, 'wb').write(pkcs12.serialize_key_and_certificates(b'e2e', key, cert, None, serialization.BestAvailableEncryption(b'pw123')))
-signer = signers.SimpleSigner.load_pkcs12(pfx, passphrase=b'pw123')
-with open(plain, 'rb') as inf:
-    w = IncrementalPdfFileWriter(inf)
-    out = signers.sign_pdf(w, signers.PdfSignatureMetadata(field_name='Signature1', reason='E2E'), signer=signer)
-    open(signed, 'wb').write(out.getvalue())
-data = open(signed, 'rb').read()
+def make(cn, issuer_name, issuer_key, ca, pathlen=None):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    b = (x509.CertificateBuilder().subject_name(name).issuer_name(issuer_name or name).public_key(key.public_key())
+         .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+         .not_valid_after(now + datetime.timedelta(days=365))
+         .add_extension(x509.BasicConstraints(ca=ca, path_length=pathlen), critical=True)
+         .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=not ca, key_encipherment=False, data_encipherment=False, key_agreement=False, key_cert_sign=ca, crl_sign=ca, encipher_only=False, decipher_only=False), critical=True))
+    return key, b.sign(issuer_key or key, hashes.SHA256())
+def save_signer(prefix, key, cert, others):
+    open(path(prefix + '.pem'), 'wb').write(cert.public_bytes(serialization.Encoding.PEM))
+    open(path(prefix + '.pfx'), 'wb').write(pkcs12.serialize_key_and_certificates(b'e2e', key, cert, others, serialization.BestAvailableEncryption(b'pw123')))
+    return signers.SimpleSigner.load_pkcs12(path(prefix + '.pfx'), passphrase=b'pw123')
+def sign(signer, src, dst, field):
+    with open(src, 'rb') as inf:
+        out = signers.sign_pdf(IncrementalPdfFileWriter(inf), signers.PdfSignatureMetadata(field_name=field, reason='E2E'), signer=signer)
+    open(dst, 'wb').write(out.getvalue())
+# 1. a self-signed signer that is its own root (certificate "Chef States Signer"; the .pem is the file to trust)
+key, cert = make('Chef States Signer', None, None, True)
+own = save_signer('own', key, cert, None)
+sign(own, path('sample.pdf'), path('signed.pdf'), 'Signature1')
+data = open(path('signed.pdf'), 'rb').read()
 assert data.count(b'Hello Contract') == 1
-open(tampered, 'wb').write(data.replace(b'Hello Contract', b'Jello Contract'))
+open(path('tampered.pdf'), 'wb').write(data.replace(b'Hello Contract', b'Jello Contract'))
+# the same signer signs a second time: the first signature now has a later change in the file (a signature field added)
+sign(own, path('signed.pdf'), path('warned.pdf'), 'Signature2')
+# 2. root -> intermediate -> leaf; only the root is trusted, the intermediate travels in the PFX and in the signature
+root_key, root = make('Chef States Root', None, None, True)
+inter_key, inter = make('Chef States Intermediate', root.subject, root_key, True, 0)
+leaf_key, leaf = make('Chef States Leaf', inter.subject, inter_key, False)
+open(path('chainroot.pem'), 'wb').write(root.public_bytes(serialization.Encoding.PEM))
+chain_signer = save_signer('leaf', leaf_key, leaf, [inter])
+sign(chain_signer, path('sample.pdf'), path('chain.pdf'), 'Signature1')
 '@
-    $certPath = Join-Path $work 'e2e-root.pem'
-    $pfxPath = Join-Path $work 'e2e-signer.pfx'
-    [void](Run-Py $mkAll @($samplePdf, $signedPdf, $tamperedPdf, $certPath, $pfxPath))
+    [void](Run-Py $mkAll @($work.Replace('\', '/')))
+    $ownPem = Join-Path $work 'own.pem'
+    $chainRootPem = Join-Path $work 'chainroot.pem'
+    $chainPdf = Join-Path $work 'chain.pdf'
 
-    function Start-App([string]$Pdf, [string]$LogName) {
+    function Start-App([string]$Pdf, [string]$LogName, [string]$Cert) {
         $script:pipe = $null; $script:token = $null
         $script:log = Join-Path $work $LogName
         $log = $script:log
-        $env:CHEF_E2E_OPEN_CERT = $certPath
+        $env:CHEF_E2E_OPEN_CERT = $Cert
         $env:CHEF_E2E = '1'
         $env:CHEF_USER_DATA_DIR = $dataDir
         try {
@@ -216,16 +234,21 @@ open(tampered, 'wb').write(data.replace(b'Hello Contract', b'Jello Contract'))
         [void]$script:proc.WaitForExit(5000)
         if (-not $script:proc.HasExited) { Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue }
     }
-    function Verify-Card() {
-        # Opens the signature panel (or refreshes it), returns the card name ("<status> · <signer>") of signature 0.
+    function Verify-Card([int]$Index = 0) {
+        # Opens the signature panel (or refreshes it), returns the card name ("<status> · <signer>") of signature $Index.
         $existing = Ctrl (State) 'verify-dialog'
         if ($null -eq $existing) { Open-Command 'kiem tra chu ky' 'Kiểm tra chữ ký' 'verify-dialog' }
         else { ClickControl 'verify-refresh' }
         Start-Sleep -Milliseconds 400
-        WaitFor { $c = Ctrl (State) 'verify-sig-0'; $e = Ctrl (State) 'verify-error'; if ($null -ne $e) { throw "verify error: $($e.value)" }; return ($null -ne $c) } 'signature card' 90
-        return [string](Ctrl (State) 'verify-sig-0').name
+        WaitFor { $c = Ctrl (State) "verify-sig-$Index"; $e = Ctrl (State) 'verify-error'; if ($null -ne $e) { throw "verify error: $($e.value)" }; return ($null -ne $c) } 'signature card' 90
+        return [string](Ctrl (State) "verify-sig-$Index").name
     }
     function Close-Verify() { Send 'key 27' | Out-Null; WaitFor { $null -eq (Ctrl (State) 'verify-dialog') } 'verify dialog closed' }
+    function Chain-Text() {
+        ClickControl 'verify-detail-0'
+        WaitFor { $null -ne (Ctrl (State) 'verify-chain-0') } 'chain shown' 20
+        return [string](Ctrl (State) 'verify-chain-0').value
+    }
     function Add-Trust() {
         Open-Command 'kho tin cay' 'Kho chứng thư tin cậy' 'trust-dialog'
         WaitFor { $c = Ctrl (State) 'trust-add'; return ($null -ne $c -and (-not $c.disabled)) } 'trust list loaded' 60
@@ -233,49 +256,74 @@ open(tampered, 'wb').write(data.replace(b'Hello Contract', b'Jello Contract'))
         ClickControl 'trust-dialog-run'
         WaitFor { @((State).controls.controls | Where-Object { $_.id -like 'trust-remove-*' }).Count -eq 1 } 'test certificate added to the trust store' 60
         Start-Sleep -Milliseconds 400
+        Send 'key 27' | Out-Null
+        WaitFor { $null -eq (Ctrl (State) 'trust-dialog') } 'trust dialog closed'
     }
     function Remove-Trust() {
+        Open-Command 'kho tin cay' 'Kho chứng thư tin cậy' 'trust-dialog'
+        WaitFor { $c = Ctrl (State) 'trust-add'; return ($null -ne $c -and (-not $c.disabled)) } 'trust list loaded' 60
+        Start-Sleep -Milliseconds 600
         $ids = @((State).controls.controls | Where-Object { $_.id -like 'trust-remove-*' } | ForEach-Object { $_.id })
         if ($ids.Count -ne 1) { throw "expected one user certificate, found $($ids.Count)" }
         ClickControl $ids[0]
         WaitFor { @((State).controls.controls | Where-Object { $_.id -like 'trust-remove-*' }).Count -eq 0 } 'test certificate removed' 60
+        Send 'key 27' | Out-Null
+        WaitFor { $null -eq (Ctrl (State) 'trust-dialog') } 'trust dialog closed'
     }
 
-    # Session 1: signed.pdf. Before trusting the certificate: unknown. After adding it: valid. After removing it: unknown again.
-    Start-App $signedPdf 'app1.log'
+    # Session 1: signed.pdf (a self-signed signer). Not in the trust store: unknown; after adding it: valid.
+    Start-App $signedPdf 'app1.log' $ownPem
     $card = Verify-Card
     Write-Output "INFO untrusted card: $card"
-    Expect 'R6.27 (1) a correctly signed file whose certificate is not in the trust store reads "Chưa xác định"' ($card -like 'Chưa xác định*' -and $card -like '*Chef States Signer*') "card=$card"
-    ClickControl 'verify-detail-0'
-    WaitFor { $null -ne (Ctrl (State) 'verify-chain-0') } 'chain shown' 20
-    Expect 'R6.28 (3) the certificate outside the store is reported as not trusted in the chain' ([string](Ctrl (State) 'verify-chain-0').value -match 'Chưa tin cậy') "chain=$((Ctrl (State) 'verify-chain-0').value)"
+    Expect 'R6.27 (1) a correctly signed file whose certificate is not in the trust store reads "Chưa xác định"' ($card -like 'Chưa xác định ·*' -and $card -like '*Chef States Signer*') "card=$card"
+    Expect 'R6.28 (3) the certificate outside the store is reported as not trusted in the chain' ((Chain-Text) -match 'Chưa tin cậy') 'chain does not say "Chưa tin cậy"'
     Close-Verify
-
     Add-Trust
-    Send 'key 27' | Out-Null
-    WaitFor { $null -eq (Ctrl (State) 'trust-dialog') } 'trust dialog closed'
     $card = Verify-Card
     Write-Output "INFO trusted card: $card"
-    Expect 'R6.27 (1) after adding the certificate to the trust store the same file reads "Hợp lệ"' ($card -like 'Hợp lệ*' -and $card -like '*Chef States Signer*') "card=$card"
-    ClickControl 'verify-detail-0'
-    WaitFor { $null -ne (Ctrl (State) 'verify-chain-0') } 'chain shown' 20
-    Expect 'R6.28 (3) the chain now marks the certificate as trusted' ([string](Ctrl (State) 'verify-chain-0').value -match 'Tin cậy') "chain=$((Ctrl (State) 'verify-chain-0').value)"
+    Expect 'R6.27 (1) after adding the certificate to the trust store the same file reads exactly "Hợp lệ"' ($card -like 'Hợp lệ ·*' -and $card -like '*Chef States Signer*') "card=$card"
+    $chainText = Chain-Text
+    Expect 'R6.28 (3) the chain now marks the certificate as trusted' ($chainText -match 'Tin cậy' -and $chainText -notmatch 'Chưa tin cậy') "chain=$chainText"
     Close-Verify
     Stop-App
 
-    # Session 2 (same user data, certificate still trusted): tampered.pdf = signed.pdf with one changed byte inside the signed range.
-    Start-App $tamperedPdf 'app2.log'
+    # Session 2 (same user data, certificate still trusted): one changed byte inside the signed range.
+    Start-App $tamperedPdf 'app2.log' $ownPem
     $card = Verify-Card
     Write-Output "INFO tampered card: $card"
-    Expect 'R6.27 (1) a file changed after signing reads "Không hợp lệ" even though the certificate is trusted' ($card -like 'Không hợp lệ*') "card=$card"
+    Expect 'R6.27 (1) a file changed after signing reads "Không hợp lệ" even though the certificate is trusted' ($card -like 'Không hợp lệ ·*') "card=$card"
     Close-Verify
-    # Clean up the trust store (user data is temporary, but the test also proves removal).
-    Open-Command 'kho tin cay' 'Kho chứng thư tin cậy' 'trust-dialog'
-    WaitFor { $c = Ctrl (State) 'trust-add'; return ($null -ne $c -and (-not $c.disabled)) } 'trust list loaded' 60
-    Start-Sleep -Milliseconds 600
+    Stop-App
+
+    # Session 3: the same signer signed again; the first signature is intact but the file changed after it: valid, with a warning.
+    Start-App $warnedPdf 'app3.log' $ownPem
+    $card = Verify-Card 0
+    Write-Output "INFO warned card (first signature): $card"
+    Expect 'R6.27 (1) the first signature of a file that was signed again reads "Hợp lệ, có cảnh báo"' ($card -like 'Hợp lệ, có cảnh báo ·*') "card=$card"
+    $card2 = [string](Ctrl (State) 'verify-sig-1').name
+    Write-Output "INFO second signature: $card2"
+    Expect 'R6.27 (1) the last signature of the same file reads "Hợp lệ"' ($card2 -like 'Hợp lệ ·*') "card=$card2"
+    Close-Verify
     Remove-Trust
-    Send 'key 27' | Out-Null
-    WaitFor { $null -eq (Ctrl (State) 'trust-dialog') } 'trust dialog closed'
+    Stop-App
+
+    # Session 4: root -> intermediate -> leaf. Without the root: unknown (even though the revocation lookup of the chain finds
+    # no data, which alone would only be a warning); with the root: valid with the revocation warning. The chain shows all three.
+    Start-App $chainPdf 'app4.log' $chainRootPem
+    $card = Verify-Card
+    Write-Output "INFO chain, root not trusted: $card"
+    Expect 'R6.27 (1) a signature whose chain ends in a root outside the store reads "Chưa xác định", not valid with warnings' ($card -like 'Chưa xác định ·*') "card=$card"
+    $chainText = Chain-Text
+    Expect 'R6.27 (2) the chain shows the certificates it carries, leaf and intermediate, as not trusted' ($chainText -match 'Chef States Leaf' -and $chainText -match 'Chef States Intermediate' -and $chainText -notmatch 'Chef States Root' -and $chainText -notmatch '(?<!Chưa )[Tt]in cậy') "chain=$chainText"
+    Close-Verify
+    Add-Trust
+    $card = Verify-Card
+    Write-Output "INFO chain, root trusted: $card"
+    Expect 'R6.27 (1) with its root in the store the chain is accepted (a warning remains: the test certificates carry no revocation data)' ($card -like 'Hợp lệ, có cảnh báo ·*') "card=$card"
+    $chainText = Chain-Text
+    Expect 'R6.27 (2) with the root trusted the chain lists the whole path: leaf, intermediate and root, all trusted' ($chainText -match 'Chef States Leaf' -and $chainText -match 'Chef States Intermediate' -and $chainText -match 'Chef States Root' -and $chainText -notmatch 'Chưa tin cậy') "chain=$chainText"
+    Close-Verify
+    Remove-Trust
     Stop-App
 }
 

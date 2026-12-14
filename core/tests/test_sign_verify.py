@@ -730,3 +730,27 @@ def test_annotation_fixture_appends_without_touching_earlier_bytes(tmp_path: Pat
     with pikepdf.open(changed) as pdf:
         assert len(pdf.pages) == 2
         assert len(pdf.pages[0].Annots) == 1
+
+
+def test_untrusted_root_stays_unknown_when_revocation_servers_are_unreachable(
+    harness: Harness, pki: Any, tmp_path: Path, services: Any
+) -> None:
+    """Offline, the revocation lookup fails ("REVOCATION_UNKNOWN"); that must not hide that the chain
+    ends in a root the user does not trust: the signature is "unknown", never "valid with warnings"."""
+    signed = signed_copy(harness, tmp_path, "untrusted-offline", [_a(pki)])
+    report = verify_document(
+        signed,
+        VerifyOptions(
+            trust=TrustStore(user_dir=None, bundled_dir=tmp_path / "no-bundle"),
+            extra_trust_roots=[],
+            check_revocation="soft",
+            allow_offline=True,
+            timeout_seconds=2,
+        ),
+        fetch=no_network,
+    )
+    [sig] = report["signatures"]
+    assert "REVOCATION_UNKNOWN" in sig["reasons"]
+    assert "CERT_UNTRUSTED" in sig["reasons"]
+    assert sig["status"] == "unknown"
+    assert not any(c["trusted"] for c in sig["chain"])
