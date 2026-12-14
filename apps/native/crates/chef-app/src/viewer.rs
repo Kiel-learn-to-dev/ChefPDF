@@ -338,6 +338,10 @@ pub struct Viewer {
     text_reselect: Option<crate::format_bar::Reselect>,
     /// Đang đọc danh sách font (`text.listFonts`) cho ô chọn font.
     text_fonts_reading: bool,
+    /// Lần xem trước đang hẹn hay đang chạy cho khung sửa (R7.06); thay bằng lần mới thì lần cũ bị bỏ.
+    text_preview: Option<gpui::Task<()>>,
+    /// `seq` của lần gõ mà câu trả lời xem trước đã về (kênh debug: xem trước đã xong cho chữ hiện tại).
+    text_preview_seq: Option<u64>,
     /// Ô nhập của hàng định dạng: cỡ chữ, thụt lề, khoảng dòng, mã màu.
     format_inputs: [Entity<TextInput>; 4],
     object_sel: Option<crate::objects::ObjectSel>,
@@ -3053,10 +3057,12 @@ impl Viewer {
                     can_undo,
                     can_redo,
                     dirty,
-                    note: reply
-                        .get("data")
-                        .and_then(|data| crate::op_dialog::friendly_lines("stamp.seam", data))
-                        .map(|lines| crate::op_dialog::joined_note(&lines)),
+                    note: reply.get("data").and_then(|data| {
+                        crate::op_dialog::friendly_lines("stamp.seam", data)
+                            .map(|lines| crate::op_dialog::joined_note(&lines))
+                            // Thay font, ký tự thiếu, chữ tràn của một đoạn vừa ghi: báo một lần (R7.06).
+                            .or_else(|| crate::font_fallback::applied_note(data))
+                    }),
                 };
                 if let Err(std::sync::mpsc::SendError(OperationResult::Applied { doc, .. })) =
                     tx.send(applied)
@@ -5222,6 +5228,8 @@ impl Viewer {
             text_dragging: false,
             text_reselect: None,
             text_fonts_reading: false,
+            text_preview: None,
+            text_preview_seq: None,
             format_inputs,
             object_sel: None,
             object_rehit: None,
@@ -6798,8 +6806,77 @@ impl Viewer {
         });
         self.text_session_focus_pending = true;
         self.message = None;
+        self.schedule_text_preview(0, cx);
         cx.notify();
         true
+    }
+
+    /// Xin `text.previewParagraph` cho chữ đang gõ sau `delay_ms` (R7.06): font gốc hay font thay thế,
+    /// ký tự thiếu, chữ tràn. Chạy ở luồng nền với phiên của tài liệu, không qua hàng đợi sửa, nên không
+    /// khóa hàng định dạng và không chặn lệnh ghi khung. Câu trả lời của một lần gõ cũ, của bản sửa khác
+    /// hay đến khi khung đang ghi bị bỏ.
+    fn schedule_text_preview(&mut self, delay_ms: u64, cx: &mut Context<Self>) {
+        let (Some(supervisor), Some(session_id)) =
+            (self.supervisor.clone(), self.session_id.clone())
+        else {
+            return;
+        };
+        let Some(session) = self.text_edit.session.as_ref() else {
+            self.text_preview = None;
+            return;
+        };
+        let seq = session.seq;
+        let revision = self.text_revision;
+        let params = crate::font_fallback::preview_params(session);
+        let executor = cx.background_executor().clone();
+        self.text_preview = Some(cx.spawn(async move |this, cx| {
+            if delay_ms > 0 {
+                executor.timer(Duration::from_millis(delay_ms)).await;
+            }
+            let job = executor.spawn(async move {
+                let (id, waiter) = {
+                    let sup = supervisor
+                        .lock()
+                        .map_err(|_| i18n::t("editor.operationFailed"))?;
+                    let id = chef_rpc::ops::start(
+                        &sup,
+                        "text.previewParagraph",
+                        Some(&session_id),
+                        &params,
+                    )
+                    .map_err(call_error_text)?;
+                    (id, sup.waiter())
+                };
+                match chef_rpc::ops::wait_job_with_waiter(&waiter, &id, Duration::from_secs(60)) {
+                    chef_rpc::ops::JobEnd::Finished(v) => Ok(v.get("data").cloned().unwrap_or(v)),
+                    chef_rpc::ops::JobEnd::Failed(error) => {
+                        Err(call_error_text(CallError::Rpc(error)))
+                    }
+                    _ => Err(i18n::t("editor.operationFailed")),
+                }
+            });
+            let reply = job.await;
+            let _ = this.update(cx, |viewer, cx| {
+                let current = viewer
+                    .text_edit
+                    .session
+                    .as_ref()
+                    .is_some_and(|s| s.seq == seq && !s.committing);
+                if !current || viewer.text_revision != revision {
+                    return;
+                }
+                viewer.text_preview_seq = Some(seq);
+                match reply {
+                    Ok(data) => {
+                        let rows = crate::text_edit_model::read_rows(&data);
+                        let notes = crate::font_fallback::notes_for(&data);
+                        viewer.text_edit.apply_preview(seq, rows, None, notes);
+                    }
+                    Err(message) => viewer.text_edit.preview_failed(&message),
+                }
+                cx.notify();
+            });
+        }));
     }
 
     /// Ghi khung đang mở: chữ không đổi thì chỉ đóng; có đổi thì `text.editParagraph` (một bản sửa).
@@ -6849,7 +6926,18 @@ impl Viewer {
                 let input = self.text_session_input.read(cx);
                 let text = input.text().to_string();
                 let (anchor, caret) = input.selected_chars();
-                self.text_edit.change_session_text(&text, caret, anchor);
+                let changed = self
+                    .text_edit
+                    .session
+                    .as_ref()
+                    .is_some_and(|s| s.text != text);
+                if changed {
+                    self.text_edit.change_session_text(&text, caret, anchor);
+                    self.schedule_text_preview(crate::text_edit_state::PREVIEW_DEBOUNCE_MS, cx);
+                } else {
+                    // Chỉ dời caret: không tăng `seq`, lần xem trước đang chờ vẫn dùng được.
+                    self.text_edit.move_session_caret(caret, anchor);
+                }
                 cx.notify();
             }
             SessionKey::Commit => self.commit_text_session(cx),
@@ -7076,6 +7164,13 @@ impl Viewer {
                     }
                 })
         });
+        // Ghi chú xem trước của khung đang mở (R7.06): thay font, ký tự thiếu, chữ tràn.
+        let session_notes: Vec<crate::text_edit_state::SessionNote> = self
+            .text_edit
+            .session
+            .as_ref()
+            .map(|s| s.notes.clone())
+            .unwrap_or_default();
         let hint = if let Some(session) = self.text_edit.session.as_ref() {
             if session.committing {
                 format!(
@@ -7105,6 +7200,11 @@ impl Viewer {
             })),
             "fonts": font_ids.len(),
             "hint": hint,
+            "previewed": self.text_edit.session.as_ref().is_some_and(|s| Some(s.seq) == self.text_preview_seq),
+            "notes": session_notes.iter().map(|n| serde_json::json!({
+                "tone": if n.tone == crate::text_edit_state::NoteTone::Error { "error" } else { "warn" },
+                "text": n.text,
+            })).collect::<Vec<_>>(),
         }));
         let sep = || {
             div()
@@ -7285,6 +7385,64 @@ impl Viewer {
                 self.format_inputs[3].clone(),
                 80.0,
             ))
+            .when(!session_notes.is_empty(), |row| {
+                let (warn, danger) = {
+                    use chef_theme::{dark as d, light as l};
+                    use chef_ui::button::pack;
+                    if dark {
+                        (pack(d::C_WARNING), pack(d::C_DANGER))
+                    } else {
+                        (pack(l::C_WARNING), pack(l::C_DANGER))
+                    }
+                };
+                let joined = session_notes
+                    .iter()
+                    .map(|n| n.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                a11y::register(Registered {
+                    id: "fmt-notes".into(),
+                    role: "status",
+                    name: joined,
+                    disabled: false,
+                    focused: false,
+                    hovered: false,
+                    checked: None,
+                    value: None,
+                    bounds: None,
+                });
+                // Ghi chú không bị cắt: thiếu chỗ thì xuống dòng trong hàng (như `.tedit-fmt__notes`).
+                row.child(
+                    div()
+                        .child(
+                            div()
+                                .id("fmt-notes")
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(8.0))
+                                .text_size(px(chef_theme::shared::TEXT_XS))
+                                .children(session_notes.iter().map(|n| {
+                                    div()
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(rgb(
+                                            if n.tone == crate::text_edit_state::NoteTone::Error {
+                                                danger
+                                            } else {
+                                                warn
+                                            },
+                                        ))
+                                        .child(n.text.clone())
+                                })),
+                        )
+                        .flex_grow()
+                        .min_w(px(240.0))
+                        .on_children_prepainted(|bounds, _, _| {
+                            if let Some(b) = bounds.first() {
+                                a11y::set_bounds("fmt-notes", *b);
+                            }
+                        }),
+                )
+            })
             .child(
                 // Gợi ý co lại và bị cắt, không làm hàng xuống dòng: hàng giữ chiều cao khi gợi ý đổi
                 // (mở khung, bỏ chọn), trang không nhảy.
@@ -8962,6 +9120,10 @@ fn close_render_doc_handle(handle: &RenderHandle, doc: DocId) {
 fn call_error_text(error: CallError) -> String {
     match error {
         CallError::Rpc(value) => {
+            // Lỗi sửa chữ có mã riêng (glyph thiếu, đoạn không còn…): nói đúng điều đó (R7.06).
+            if let Some(text) = crate::font_fallback::text_error_text(&value) {
+                return text;
+            }
             let kind = chef_rpc::errors::kind_of(&value);
             i18n::t(&chef_rpc::errors::message_key(kind))
         }

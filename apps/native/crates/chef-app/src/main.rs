@@ -71,6 +71,7 @@ mod export_model;
 mod file_assoc;
 mod find;
 mod find_replace_model;
+mod font_fallback;
 mod format_bar;
 mod forms_create;
 mod forms_fill;

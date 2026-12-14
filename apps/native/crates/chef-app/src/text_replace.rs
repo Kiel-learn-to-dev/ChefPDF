@@ -11,9 +11,7 @@ use serde_json::Value;
 
 use crate::text_edit_model::{PageSelection, RangeBox, paragraph_glyphs, range_boxes};
 use crate::text_edit_state::{CommitPlan, TextEditState};
-use crate::text_paragraph_model::{
-    FontStrategy, Keep, ParagraphStyle, TextLine, edit_paragraph_params, paragraph_lines,
-};
+use crate::text_paragraph_model::{TextLine, paragraph_lines};
 
 /// Mã tài liệu của phiên trong một viewer (mỗi viewer một tài liệu).
 pub const DOC_ID: &str = "doc";
@@ -65,14 +63,10 @@ pub fn commit_params(plan: &CommitPlan) -> Option<Value> {
             paragraph_id,
             text,
             ..
-        } => Some(edit_paragraph_params(
+        } => Some(crate::font_fallback::paragraph_params(
             *page_index,
             paragraph_id,
             text,
-            FontStrategy::Auto,
-            None,
-            &ParagraphStyle::default(),
-            &Keep::Keep,
         )),
         CommitPlan::Skip | CommitPlan::JustClose => None,
     }
