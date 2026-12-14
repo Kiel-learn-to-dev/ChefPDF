@@ -1798,7 +1798,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tiêu chí:** (1) E2E đạt, hoặc khác biệt ghi rõ; (2) RAM ghi cạnh Electron.
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Đã xóa `scripts/e2e-native-scan.ps1`: nó chờ id `op-scan.rasterize` của hộp thoại schema cũ, mà hộp thoại viết tay `scan_dialog.rs` đã thay (R5.26); ba kiểm tra hạt giống R5.24 của nó nay nằm trong `e2e-native-scan-dialog.ps1` (50 PASS). Báo cáo điểm kiểm xem mục "Báo cáo chạy E2E 2026-12-14" trong NOTES.
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). Tiêu chí 1: `tools5-convert` 21 PASS, `scan-dialog` 50 PASS (thay cho `scan` cũ), `tools5` 17, `images-to-pdf` 9. Không có script native cho `scan-save-reopen` và `web2pdf` (hai tên Electron). Tiêu chí 2: chưa đo RAM chuyển file 305 MB, chưa có số Electron cạnh bên.
+- **Trạng thái:** 🔄
 
 ### M5c Đóng dấu, đánh số, watermark
 
@@ -1985,7 +1986,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Mô tả:** E2E `stamps2`, `workflow-qr-code-step`, `content-v06`; kiểm tra số đánh và dấu trên file ký (phần M6).
 - **Tiêu chí:** (1) E2E đạt; (2) báo cáo ghi.
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). `stamps2` 27 PASS, `page-numbers` 14, `header-footer` 11, `bates` 9, `seam` 8, `codes` 9, `sign-stamps` 8. Không có script native tên `workflow-qr-code-step` và `content-v06` (QR/mã vạch nằm trong `codes`). Số đánh và dấu trên file đã ký: R6.25 trong `sign-dialog` (chặn xóa trang sau khi ký); chưa có E2E đánh số lên file đã ký.
+- **Trạng thái:** 🔄
 
 ### M5d Bảo mật
 
@@ -2073,7 +2075,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tiêu chí:** (1) E2E đạt; (2) hai cách đọc đều không thấy nội dung đã che.
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Hai cách đọc đã có trong `e2e-native-redact-dialog.ps1`: pdfium (trích chữ) và pikepdf (luồng giải mã và byte thô). Vẫn là điểm kiểm cần chủ dự án duyệt nên giữ ⬜.
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). `redact-dialog` 8 PASS (pdfium và pikepdf cùng không thấy nội dung đã che), `security-dialog` 10, `password` 25, `tools5` 17.
+- **Trạng thái:** 🔄
 
 ### M5e Rã tài liệu và xuất
 
@@ -2195,7 +2198,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Mô tả:** E2E `tools5-docs`, `document-export`, `layout-review`, `toc`, `demo-v10`.
 - **Tiêu chí:** (1) E2E đạt; (2) ghi khác biệt.
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). `tools5-docs` 35 PASS, `export-dialog` 3, `layout-review` 21, `toc` 1, `toc-build` 14 (chạy trực tiếp), `workflow-editor` 25. Không có script native tên `document-export` và `demo-v10`. Khác biệt đã ghi: bản Electron không có đồng bộ cuộn, hoàn tác, "bỏ vùng" ở màn hình rà bố cục (D107).
+- **Trạng thái:** 🔄
 
 ### M5f Quy trình và hàng loạt
 
@@ -2299,7 +2303,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Mô tả:** E2E toàn bộ M5 (`tools5`, `tools5-convert`, `tools5-docs`, `scan`, `stamps2`, `redact`, `workflow*`, `watch`, `rename`, `web2pdf`); đo RAM khi chạy lô 20 file.
 - **Tiêu chí:** (1) E2E đạt hoặc khác biệt ghi rõ; (2) RAM lô ghi cạnh Electron; (3) M6–M9 xem lại.
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). Gồm `tools5` 17, `tools5-convert` 21, `tools5-docs` 35, `scan-dialog` 50, `stamps2` 27, `redact-dialog` 8, `workflow-editor` 25, `start-workflows` 5, `watch` 3, `rename` 9. Không có script native `web2pdf`. RAM lô 20 file: chưa đo, chưa có số Electron. Lỗi lùi tìm ra và đã sửa trong lượt này: `recovery` (D111), `initials` (ô chọn chừa khoảng trống).
+- **Trạng thái:** 🔄
 
 ---
 
@@ -2702,7 +2707,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Mô tả:** E2E `certs`, `sigstudio`, `signflow`; MAN-2 đã làm (R6.18, R6.19); đo RAM lúc ký (lõi chạy, pyHanko đã import lười).
 - **Tiêu chí:** (1) E2E đạt; (2) MAN-2 có kết quả; (3) RAM lúc ký ghi cạnh Electron.
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). `certs-dialog` 18 PASS, `sig-studio` 15, `sign-flow` 6, `sign-dialog` 11, `sign-place` 9, `sign-certify` 30, `verify-states` 11. MAN-2 (R6.18, R6.19) chưa làm (cần token thật, D108). RAM lúc ký: chưa đo.
+- **Trạng thái:** 🔄
 
 ---
 
