@@ -375,11 +375,11 @@ print(json.dumps({'mimetype': names[0] == 'mimetype' and z.read('mimetype') == b
     Expect 'R5.55 odt is a valid package (mimetype first, content and manifest parse)' ($oi.mimetype) $odtInfo
     Expect 'R5.55 odt holds the text, table and image' ($oi.text -and $oi.table -and $oi.image) $odtInfo
 
-    # xlsx đã xuất ở R5.52: bảng kẻ là một trang tính, bảng không kẻ không thành bảng, và chỉ có bảng
-    $xl = Run-Py 'import openpyxl,sys,json; wb=openpyxl.load_workbook(sys.argv[1]); tabs=[w for w in wb.worksheets if w.title.startswith("Bảng")]; allv=lambda ws:[str(c.value) for r in ws.iter_rows() for c in r if c.value is not None]; tv=[v for w in tabs for v in allv(w)]; ev=[v for w in wb.worksheets for v in allv(w)]; print(json.dumps({"sheets":wb.sheetnames,"tables":len(tabs),"tableHasBorderless":any("Cam sành" in v for v in tv),"anyHasProse":any("Nguyễn Thị Hương" in v or "Đây là đoạn văn bản" in v or "Cam sành" in v for v in ev),"tableCells":"Bút bi" in tv and "25" in tv}, ensure_ascii=False))' @($xlsx)
+    # xlsx đã xuất ở R5.52: mỗi bảng kẻ một trang tính "Bảng k - trang p"; chữ thường (kể cả bảng không kẻ) nằm riêng ở trang "Toàn bộ"
+    $xl = Run-Py 'import openpyxl,sys,json; wb=openpyxl.load_workbook(sys.argv[1]); tabs=[w for w in wb.worksheets if w.title.startswith("Bảng")]; allv=lambda ws:[str(c.value) for r in ws.iter_rows() for c in r if c.value is not None]; tv=[v for w in tabs for v in allv(w)]; prose=wb["Toàn bộ"] if "Toàn bộ" in wb.sheetnames else None; pv=allv(prose) if prose is not None else []; print(json.dumps({"sheets":wb.sheetnames,"tables":len(tabs),"tableHasBorderless":any("Cam sành" in v for v in tv),"tableHasProse":any("Nguyễn Thị Hương" in v or "Đây là đoạn văn bản" in v for v in tv),"otherSheets":[w.title for w in wb.worksheets if not w.title.startswith("Bảng") and w.title != "Toàn bộ"],"proseSheetHasText":any("Nguyễn Thị Hương" in v for v in pv),"tableCells":"Bút bi" in tv and "25" in tv}, ensure_ascii=False))' @($xlsx)
     $xi = $xl | ConvertFrom-Json
     Expect 'R5.52 xlsx: only the ruled table becomes a table sheet' ($xi.tables -eq 1 -and $xi.tableCells -and -not $xi.tableHasBorderless) $xl
-    Expect 'R5.55 xlsx holds only tables (no body text or unruled text in any sheet)' (-not $xi.anyHasProse) $xl
+    Expect 'R5.55 xlsx: table sheets hold only table cells; body text sits in its own "Toàn bộ" sheet and nothing else is added (decision R5.55, 2026-12-14)' ((-not $xi.tableHasProse) -and $xi.proseSheetHasText -and (@($xi.otherSheets).Count -eq 0)) $xl
 
     # R5.56: hai chế độ Word
     $docxEditable = Join-Path $work 'sample-editable.docx'

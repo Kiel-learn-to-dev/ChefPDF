@@ -327,7 +327,7 @@ Thư viện **dùng chung** cho ký số (I-B), con dấu ảnh (F3), dấu giá
 |---|---|---|---|
 | K1 | Độ phân giải | Preset 150 / 200 / 300 / 600 dpi và tùy chỉnh | v0.2 |
 | K2 | Chế độ màu | Màu / Xám / Đen trắng 1-bit (chỉnh ngưỡng, tùy chọn dithering) | v0.2 |
-| K3 | Nén | JPEG (chỉnh chất lượng), không mất dữ liệu (Flate), CCITT G4 cho đen trắng | v0.2 |
+| K3 | Nén | JPEG (chỉnh chất lượng), CCITT G4 cho đen trắng (không có Flate, D102) | v0.2 |
 | K4 | Hiệu ứng scan thật | Nghiêng nhẹ, hạt nhiễu, ám màu giấy, bóng mép giấy, mờ nhẹ, lệch tương phản; ngẫu nhiên khác nhau từng trang | v0.2 |
 | K5 | Xem trước | So sánh gốc và kết quả (chia đôi / thanh trượt); zoom 100% | v0.2 |
 | K6 | Ước tính dung lượng | Cập nhật ngay khi đổi thiết lập | v0.2 |
@@ -392,7 +392,7 @@ Thư viện **dùng chung** cho ký số (I-B), con dấu ảnh (F3), dấu giá
 | N1 | Rã PDF có chữ | Lấy chữ kèm font, cỡ, đậm/nghiêng; gom dòng → đoạn; nhận tiêu đề theo cỡ chữ; danh sách; link; tách ảnh; thứ tự đọc kể cả văn bản nhiều cột; bỏ header/footer/số trang lặp lại | v0.10 |
 | N2 | Bảng đơn giản | Bảng có đường kẻ trong PDF có chữ → bảng Markdown/HTML/Excel | v0.10 |
 | N3 | **Màn hình kiểm tra & sửa** | Bản gốc một bên, kết quả một bên, click chỗ nào nhảy tới chỗ đó; sửa chữ; đổi loại vùng (đoạn ↔ tiêu đề ↔ bảng ↔ hình). Tô vàng chữ đáng ngờ khi có OCR (gói Q) | v0.10 |
-| N4 | Xuất định dạng | Markdown (kèm thư mục ảnh), DOCX, HTML, EPUB, ODT, TXT, XLSX (chỉ bảng), JSON | v0.10 |
+| N4 | Xuất định dạng | Markdown (kèm thư mục ảnh), DOCX, HTML, EPUB, ODT, TXT, XLSX (mỗi bảng một trang tính, chữ thường ở trang "Toàn bộ" riêng), JSON | v0.10 |
 | N5 | Hai chế độ xuất Word | "Dễ chỉnh sửa" (văn bản chảy, style Heading) và "Giữ bố cục" (khung định vị, cột) | v0.10 |
 | N6 | Làm mới tài liệu | Dàn trang lại thành PDF sạch, font đẹp từ mô hình tài liệu | v0.10 |
 | N7 | Hàng loạt | Rã cả thư mục; dùng làm một bước trong quy trình (O) | v0.10 |
@@ -465,6 +465,9 @@ Ghi mọi thay đổi phạm vi ở đây (ngày, mã, thay đổi, lý do).
 
 | Ngày | Mã | Thay đổi | Lý do |
 |---|---|---|---|
+| 2026-12-14 | K3 | **Bỏ nén Flate** khỏi mô tả: chỉ còn JPEG (chỉnh chất lượng) và CCITT G4 (đen trắng) (D102) | Lõi và Electron 1.3 không có Flate; chủ dự án chốt bỏ khỏi mô tả thay vì thêm |
+| 2026-12-14 | N4 | **XLSX**: "chỉ bảng" nghĩa là mỗi bảng một trang tính `Bảng k - trang p` không lẫn chữ thường; chữ thường nằm riêng ở trang `Toàn bộ` (D102) | Lõi luôn làm vậy (có test); chủ dự án chốt sửa mô tả, giữ hành vi |
+| 2026-12-14 | N2 | Bảng không kẻ **không bị dò thành bảng** (ra chữ thường), không có nhãn hay cảnh báo "chưa hỗ trợ" (D102); bảng không kẻ đầy đủ vẫn ở Q4 | Chủ dự án chốt hiểu "chưa hỗ trợ" theo nghĩa này, tránh thêm mã cảnh báo vào lõi |
 | 2026-11-24 | M5 | **Bỏ hẳn M5 (Markdown / HTML → PDF)** (D97). Mã M5 giữ trong bảng để không lệch số, đánh dấu "Đã bỏ". Bản 1.0 còn 160, tổng 201 | Chủ dự án: tính năng không hữu ích; lõi cũng chưa có op nào cho việc này |
 | 2026-11-09 | M5 | **Bỏ phần dán link trang web → PDF** (vỏ Rust không có Chromium để `printToPDF`, CH-R1 chọn (c)). Mục M5 chỉ còn Markdown và HTML. Số tính năng không đổi (mức giữ nguyên), nhưng bớt một phần của M5 | Chủ dự án chọn phương án (c) khi xem CH-R1 trong TASKS_RUST |
 | 2026-11-05 | (menu) | **Bản 1.2.0 (D67–D70):** bỏ thanh menu trên Windows và Linux; thêm tab Giới thiệu (phiên bản, lõi, môi trường, mở thư mục nhật ký và dữ liệu); viền đứt trong sửa chữ chỉ quanh đoạn; bôi đen rồi Sửa chọn đúng vùng. Đóng gói macOS (dmg) cần máy Mac | Chủ dự án yêu cầu bản 1.2 |

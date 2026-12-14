@@ -1,8 +1,10 @@
 """Excel workbook (XLSX, T10.04, N4) with openpyxl (MIT).
 
-One sheet per table of the document, named ``Bảng <k> - trang <p>`` (Excel allows 31 characters). A
-document without tables gets one sheet ``Toàn bộ`` with its text lines (headings, paragraphs and
-list items, one per row). The first row of a table is bold (the header). Merged cells are merged in
+One sheet per table of the document, named ``Bảng <k> - trang <p>`` (Excel allows 31 characters),
+holding only the cells of that table. Everything that is not a table (headings, paragraphs, list
+items, one per row) goes to its own first sheet ``Toàn bộ``, which exists only when the document has
+such text; a document without tables gets just that sheet. The first row of a table is bold (the
+header). Merged cells are merged in
 the sheet: the anchor keeps its value.
 
 Values: with ``parseNumbers`` a cell reading as a number in Vietnamese notation (``1.234,56``, or

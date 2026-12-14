@@ -2104,8 +2104,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Trạng thái:** 🔄
 
 ### R5.55 · Xuất định dạng · M
-- **Mô tả:** Markdown (kèm thư mục ảnh), DOCX, HTML, EPUB, ODT, TXT, XLSX (chỉ bảng), JSON. Dùng `export/`.
-- **Tiêu chí:** (1) từng định dạng mở được ở trình xem tương ứng; (2) ảnh đi kèm đúng thư mục; (3) XLSX chỉ có bảng.
+- **Mô tả:** Markdown (kèm thư mục ảnh), DOCX, HTML, EPUB, ODT, TXT, XLSX (mỗi bảng một trang tính, chữ thường nằm riêng ở trang "Toàn bộ"), JSON. Dùng `export/`.
+- **Tiêu chí:** (1) từng định dạng mở được ở trình xem tương ứng; (2) ảnh đi kèm đúng thư mục; (3) XLSX: mỗi bảng một trang tính `Bảng k - trang p` chỉ chứa ô của bảng; chữ thường (tiêu đề, đoạn văn, bảng không kẻ) nằm riêng ở trang `Toàn bộ`, không có trang nào khác (chủ dự án chốt 2026-12-14, D102: sửa tiêu chí, giữ hành vi của lõi).
 - **Kiểm chứng:** E2E `document-export`; mở từng file.
 - **Phụ thuộc:** R5.54
 - **File:** `apps/native/crates/chef-app/src/export.rs`
@@ -2113,7 +2113,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** N4
 - **Ghi chú:** (2026-11-24) `export.document` (md, html, txt, json, epub, odt, xlsx, docx). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-10) `scripts/e2e-native-tools5-docs.ps1` xuất đủ md, html, txt, json, epub, odt, docx, xlsx qua hộp thoại và mở lại bằng trình đọc tương ứng: md có thư mục `sample_files` với ảnh PNG mở được, HTML có `<img>` trỏ file thật, EPUB/ODT là gói hợp lệ (mimetype, XML parse) có chữ, bảng, ảnh, JSON tải được. Lỗi: Excel còn trang tính 'Toàn bộ' chứa chữ thường, không chỉ bảng. **Còn lại:** Tiêu chí 3 (XLSX chỉ có bảng): `write_xlsx` luôn thêm trang 'Toàn bộ' chứa tiêu đề và đoạn văn (`test_xlsx_preserves_prose...` còn đòi điều đó, docstring `xlsx.py` nói ngược lại), nên Expect 'R5.55 xlsx holds only tables' đang FAIL. Cần chủ dự án chốt: bỏ trang chữ khi có bảng, hoặc sửa tiêu chí. Ngoài ra Markdown và HTML không dùng lại thư mục `<tên>_files` đã có (lỗi 'Export output already exists'), E2E phải dọn giữa hai lần xuất.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Chủ dự án chốt **sửa tiêu chí, giữ hành vi** (D102): "XLSX (chỉ bảng)" nghĩa là bảng không lẫn chữ thường trong cùng trang tính; chữ thường ở trang `Toàn bộ` riêng. Không đụng lõi (test lõi `test_xlsx_preserves_prose_and_exports_each_table_with_merges_and_values` vẫn đòi đúng điều đó). E2E `scripts/e2e-native-tools5-docs.ps1` đổi Expect cho khớp tiêu chí mới: trang `Bảng k - trang p` không chứa chữ thường hay chữ của bảng không kẻ, trang `Toàn bộ` có chữ thường, và không có trang tính nào khác; chạy lại FAILS 0. Tám định dạng đã xuất và mở lại bằng trình đọc tương ứng từ 2026-12-10 (tiêu chí 1 và 2). Lưu ý còn lại (không chặn): Markdown và HTML không dùng lại thư mục `<tên>_files` đã có (báo 'Export output already exists'), E2E dọn giữa hai lần xuất. Chưa làm: ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.56 · Hai chế độ xuất Word · M
 - **Mô tả:** chế độ sửa được (văn bản chảy, style Heading) và chế độ giữ bố cục (khung định vị, cột). Quốc hiệu và thể thức văn bản hành chính (Q6) để sau.
