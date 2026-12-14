@@ -83,9 +83,17 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 Trong tổng có 14 task "Điểm kiểm" (kích thước —). Task ❌ (R1.09, R1.24–R1.26, R5.15, R5.16, R7.08) vẫn được đếm. Phần lớn task là M (157): đây là điều cần hiệu chỉnh sau M1 (BLUEPRINT_RUST §14) và sau R5.02 (xem tiêu chí 5 của R5.02).
 
-## Thứ tự làm tiếp (cập nhật 2026-11-24)
+## Thứ tự làm tiếp (cập nhật 2026-12-15, D113)
 
 Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi theo rủi ro còn lại, không theo số mốc. Điểm kiểm cuối mốc không chặn việc của mốc sau.
+
+**Phiên /build auto M7–M9 (D113):** làm theo thứ tự dưới, mỗi task một commit; task chỉ còn việc của chủ dự án thì để 🔄 và ghi vào "Chờ chủ dự án kiểm".
+- **M7:** R7.02 → R7.03 → R7.04 → R7.05 → R7.06 → R7.07 → R7.11 → R7.12 → R7.10 → R7.13 (một phần: MAN-1 ở R7.09).
+- **M8:** R8.01 (khung trình sửa ảnh) → R8.02, R8.05, R8.06, R8.10, R8.11, R8.13 → R8.03 → R8.16 → R8.17 → R8.18 → R8.19 → R8.22; R8.12 sau R8.11, R8.14 sau R8.13, R8.15 sau R8.10; R8.07 và R8.08 chỉ kiểm trên 127.0.0.1 (chụp thật qua LAN là MAN-3) → R8.23 (một phần).
+- **M9:** R9.01 → R9.06 → R9.04 (chỉ dựng bộ cài, không chạy) → R9.02 (mã và test với khóa registry riêng cho test, không đăng ký trên máy này) → R9.11 → R9.13 (chỉ số native) → R9.17 (một phần).
+- **Không làm:** R7.09 (MAN-1), R9.12, R9.14, R9.15, R9.16 (cần chủ dự án).
+
+Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 
 1. **Khép các kiểm chứng M1/M2 còn tự động hóa được.** R1.21 refs đã chụp lại đủ 12 ảnh, DPR 1/1,75, hash trùng manifest; R2.01 corpus 208 ảnh cũng đã xác minh. `e2e-native-visual-selftest.ps1` xác nhận 220/220 ảnh và comparator; R2.02 đóng ✅. R1.12, R1.27, R1.31, R1.35, R1.38 và R1.43 đã đóng; R1.31 so ba trang native với pypdfium2 đạt pixel-exact sau khi sửa byte order. R1.32 hiện bị chính sách Windows chặn ETW; ghi nhận làm cổng môi trường. R2.16 đã chụp đủ sáu cặp và MAN-5 chấp nhận sai khác còn lại. R2.21 fit-width đã khớp Electron ở ba kích thước sau khi so cùng viewer bounds; phép thử file lớn cùng fixture cũng đạt.
 2. **Giữ các việc cần môi trường/nghiệm thu thành cổng rõ.** MAN-1 tại R1.27 đã ✅ theo xác nhận trực tiếp của chủ dự án ngày 2026-11-22; UniKey Telex/VNI trong khung nháp R7.09 vẫn thuộc mốc sau. R2.17 còn cần kéo thả từ Explorer; R2.19 còn cần OS wheel/key và present/frame thật. Computer Use (`@oai/sky` và CUA) không kết nối được native pipe trong lần thử 2026-11-22, nên không gửi input giả. MAN-5 đã xem sáu cặp cuối và chấp nhận sai khác raster còn lại; cursor hand cũng đã đo bằng Win32.
