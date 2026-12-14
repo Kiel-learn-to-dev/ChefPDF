@@ -3986,7 +3986,8 @@
       "fewLines": "Chỉ thấy {{lines}} dòng chữ dài, cần ít nhất 3 để biết độ cong của trang: không làm phẳng được.",
       "flat": "Các dòng chữ đã thẳng, không cần làm phẳng.",
       "tooCurved": "Trang cong quá mức làm phẳng cơ bản xử lý được.",
-      "gridHint": "Áp dụng sẽ dùng đúng lưới đỏ đã dò cho trang này. Bỏ kết quả dò để tự dò nhiều trang.",
+      "gridHint": "Áp dụng sẽ dùng đúng lưới đỏ cho trang này. Kéo đường đỏ lên hoặc xuống ở chỗ chữ còn cong để chỉnh lưới. Bỏ kết quả dò để tự dò nhiều trang.",
+      "edited": "Lưới đã chỉnh tay: xem trước và áp dụng dùng đúng lưới này.",
       "autoHint": "Mỗi trang tự dò khi áp dụng; trang không đủ tin cậy được giữ nguyên.",
       "job": "Làm phẳng trang cong — {{name}}"
     },

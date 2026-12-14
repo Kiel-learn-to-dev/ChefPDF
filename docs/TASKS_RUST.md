@@ -64,7 +64,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.03, R8.05, R8.06, R8.10, R8.11, R8.13 ✅ 2026-12-15; R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.03, R8.05, R8.06, R8.10, R8.11, R8.13, R8.14 ✅ 2026-12-15; R8.12, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
 
 ## Tổng quan
 
@@ -3072,11 +3072,11 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) sau áp dụng dòng chữ thẳng (sai số dưới 4 px khi đo); (2) xem trước khớp kết quả; (3) có undo.
 - **Kiểm chứng:** E2E `dewarp`; đo sai số.
 - **Phụ thuộc:** R8.13
-- **File:** `apps/native/crates/chef-app/src/dewarp_apply.rs`
+- **File:** `apps/native/crates/chef-app/src/dewarp_dialog.rs`
 - **E2E:** `dewarp`
 - **Tính năng:** L13
-- **Ghi chú:** (2026-12-15) Đã có từ R8.13: xem trước và áp dụng chung một lưới, đường kẻ còn 2,42 px sau áp dụng (tiêu chí 1, đo trong E2E `dewarp`), xem trước khớp kết quả (tiêu chí 2), hoàn tác (tiêu chí 3). **Chưa làm:** kéo các điểm lưới bằng chuột trên ảnh trang (lõi đã nhận lưới sửa tay qua `grid`).
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-15, ✅) Trong `dewarp_dialog.rs` (không tách `dewarp_apply.rs`): bấm gần đường đỏ rồi kéo lên hoặc xuống thì lưới uốn quanh điểm bấm theo hình chuông bán kính 0,12 bề rộng (`bend`, kẹp ±0,25), có dòng "Lưới đã chỉnh tay"; lưới chỉnh tay áp dụng được cả khi độ tin cậy dò thấp. Xem trước và áp dụng gửi đúng lưới đang hiện. E2E `dewarp` (8 kiểm): kéo đường đỏ xuống 16 điểm ảnh thì biên độ lưới 8,3 thành 14 và áp dụng làm đường kẻ cong 26,64 px (lõi dùng đúng lưới đã kéo); kéo xuống rồi lên lại đúng chừng đó thì lưới về 8,3, áp dụng còn 2,42 px (tiêu chí 1, dưới 4 px); xem trước 234,6 so với kết quả 234,63 (tiêu chí 2); hoàn tác về SHA-256 gốc (tiêu chí 3).
+- **Trạng thái:** ✅
 
 ### R8.15 · Xóa ngón tay bán tự động · M
 - **Mô tả:** dò vùng da chạm mép trang (ngón tay giữ giấy khi chụp), đề xuất vùng xóa. Người dùng chỉnh bằng cọ, rồi tô bằng màu nền giấy. Không khôi phục được chữ nằm dưới ngón tay (ghi cảnh báo).

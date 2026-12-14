@@ -4007,7 +4007,8 @@
       "fewLines": "Only {{lines}} long text lines found; at least 3 are needed to know the page curl, so it cannot be flattened.",
       "flat": "The text lines are already straight; nothing to flatten.",
       "tooCurved": "The page is curled more than basic flattening can handle.",
-      "gridHint": "Apply uses the red grid detected for this page. Clear the detection to detect several pages.",
+      "gridHint": "Apply uses the red grid for this page. Drag the red line up or down where the text still curls to adjust the grid. Clear the detection to detect several pages.",
+      "edited": "The grid was adjusted by hand: preview and apply use this grid.",
       "autoHint": "Each page is detected when applied; pages without enough confidence are kept.",
       "job": "Flatten curved pages — {{name}}"
     },

@@ -6,7 +6,13 @@
 //! không đủ dòng chữ dài thì có lời báo vì sao không làm được. Lưới được giữ trong hộp thoại và gửi nguyên
 //! cho `pageimg.dewarp` (`grid`) khi áp dụng cho trang đã dò, nên kết quả là lưới đã xem. Chưa dò thì áp
 //! dụng tự dò từng trang trong phạm vi. "Xem trước" chạy `pageimg.dewarpPreview` với cùng lưới (hoặc tự dò)
-//! và đặt ảnh kết quả cạnh ảnh gốc. Áp dụng là một bản sửa của phiên (D117). Kéo lưới bằng chuột là R8.14.
+//! và đặt ảnh kết quả cạnh ảnh gốc. Áp dụng là một bản sửa của phiên (D117).
+//!
+//! Kéo lưới (R8.14): bấm gần đường đỏ rồi kéo lên hoặc xuống thì lưới uốn quanh điểm đó, giảm dần theo hình
+//! chuông ra hai bên (`bend`). Lưới đã chỉnh tay được áp dụng cả khi độ tin cậy dò thấp: người dùng đã xem.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use chef_ui::a11y::{self, Registered};
 use chef_ui::button::{Button, Size, Variant};
@@ -16,8 +22,9 @@ use chef_ui::i18n::{t, t_with};
 use chef_ui::task_dialog::TaskDialog;
 use chef_ui::text_input::{TextInput, TextInputEvent};
 use gpui::{
-    AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, PathBuilder,
-    Render, Subscription, Window, canvas, div, img, point, prelude::*, px, rgba,
+    AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Render, Subscription, Window,
+    canvas, div, img, point, prelude::*, px, rgba,
 };
 use serde_json::{Value, json};
 
@@ -33,6 +40,12 @@ const SURFACE_MAX_W: f32 = 520.0;
 const SURFACE_MAX_H: f32 = 540.0;
 /// Bề rộng mỗi ảnh khi có ảnh xem trước đặt cạnh.
 const PAIR_W: f32 = 255.0;
+/// Bấm cách đường đỏ trong chừng này điểm ảnh màn hình là kéo lưới.
+const GRAB_PX: f32 = 14.0;
+/// Bán kính (tỉ lệ bề rộng) của hình chuông khi uốn lưới.
+pub const BEND_RADIUS: f64 = 0.12;
+/// Giới hạn dịch của lõi (tỉ lệ chiều cao).
+pub const MAX_SHIFT: f64 = 0.25;
 
 /// Lưới làm phẳng như lõi báo (`grid` của `pageimg.dewarpDetect`): `x` tỉ lệ bề rộng tăng dần, `shift`
 /// tỉ lệ chiều cao (dương: chữ ở đó thấp hơn và được kéo lên).
@@ -65,6 +78,35 @@ impl Grid {
             .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
         (hi - lo) / 2.0 * height
     }
+}
+
+impl Grid {
+    /// Độ dịch tại `x` (nội suy thẳng, ngoài hai đầu giữ giá trị đầu).
+    pub fn at(&self, x: f64) -> f64 {
+        let (xs, ys) = (&self.x, &self.shift);
+        if x <= xs[0] {
+            return ys[0];
+        }
+        for i in 1..xs.len() {
+            if x <= xs[i] {
+                let t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+                return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+            }
+        }
+        ys[ys.len() - 1]
+    }
+}
+
+/// Uốn lưới: cộng `dy` (tỉ lệ chiều cao) tại `x0`, giảm theo hình chuông bán kính [`BEND_RADIUS`] ra hai bên,
+/// kẹp trong ±[`MAX_SHIFT`].
+pub fn bend(base: &[f64], xs: &[f64], x0: f64, dy: f64) -> Vec<f64> {
+    base.iter()
+        .zip(xs)
+        .map(|(s, x)| {
+            let k = ((x - x0) / BEND_RADIUS).powi(2);
+            (s + dy * (-k).exp()).clamp(-MAX_SHIFT, MAX_SHIFT)
+        })
+        .collect()
 }
 
 /// Các dòng chữ dò được: mỗi dòng là các điểm (x, y) tỉ lệ ảnh.
@@ -141,6 +183,15 @@ struct Detection {
     grid: Option<Grid>,
     note: String,
     usable: bool,
+    /// Lưới đã kéo tay.
+    edited: bool,
+}
+
+/// Đang kéo lưới: điểm bấm (tỉ lệ) và lưới lúc bấm.
+struct Drag {
+    x0: f64,
+    y0: f64,
+    base: Vec<f64>,
 }
 
 pub struct DewarpDialog {
@@ -151,6 +202,9 @@ pub struct DewarpDialog {
     /// Ảnh kết quả xem trước và trang của nó.
     preview: Option<(usize, Picture)>,
     error: Option<String>,
+    drag: Option<Drag>,
+    origin: Rc<Cell<(f32, f32)>>,
+    shown: Rc<Cell<(f32, f32)>>,
     focus: [FocusHandle; 3],
     return_to: FocusHandle,
     runner: Runner,
@@ -207,6 +261,9 @@ impl DewarpDialog {
             detection: None,
             preview: None,
             error: None,
+            drag: None,
+            origin: Rc::new(Cell::new((0.0, 0.0))),
+            shown: Rc::new(Cell::new((0.0, 0.0))),
             focus: std::array::from_fn(|_| cx.focus_handle()),
             return_to,
             runner: Runner::default(),
@@ -261,6 +318,7 @@ impl DewarpDialog {
                                     usable: grid.is_some() && row["status"] == "done",
                                     grid,
                                     note: detect_text(&row),
+                                    edited: false,
                                 });
                             }
                             None => me.error = Some(t("pageimg.erase.noPicture")),
@@ -326,14 +384,87 @@ impl DewarpDialog {
     /// Lưới dùng khi áp dụng: chỉ khi trang dò dùng được.
     fn grid(&self) -> Option<(usize, &Grid)> {
         let d = self.detection.as_ref()?;
-        if !d.usable {
+        if !d.usable && !d.edited {
             return None;
         }
         d.grid.as_ref().map(|g| (d.page, g))
     }
 
+    /// Điểm chuột (tọa độ cửa sổ) thành tỉ lệ ảnh, kẹp trong 0..1.
+    fn fraction(&self, x: f32, y: f32) -> Option<(f64, f64)> {
+        let (ox, oy) = self.origin.get();
+        let (w, h) = self.shown.get();
+        if w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        Some((
+            f64::from(((x - ox) / w).clamp(0.0, 1.0)),
+            f64::from(((y - oy) / h).clamp(0.0, 1.0)),
+        ))
+    }
+
+    fn down(&mut self, ev: &MouseDownEvent, _: &mut Window, _: &mut Context<Self>) {
+        if self.runner.running {
+            return;
+        }
+        let Some((fx, fy)) = self.fraction(ev.position.x.as_f32(), ev.position.y.as_f32()) else {
+            return;
+        };
+        let (_, h) = self.shown.get();
+        let Some(grid) = self.detection.as_ref().and_then(|d| d.grid.as_ref()) else {
+            return;
+        };
+        // Đường đỏ vẽ ở 0,5 + shift của chiều cao.
+        if ((0.5 + grid.at(fx) - fy) as f32 * h).abs() <= GRAB_PX {
+            self.drag = Some(Drag {
+                x0: fx,
+                y0: fy,
+                base: grid.shift.clone(),
+            });
+        }
+    }
+
+    fn moved(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, fy)) = self.fraction(ev.position.x.as_f32(), ev.position.y.as_f32()) else {
+            return;
+        };
+        let Some(drag) = self.drag.as_ref() else {
+            return;
+        };
+        if let Some(d) = self.detection.as_mut()
+            && let Some(grid) = d.grid.as_mut()
+        {
+            grid.shift = bend(&drag.base, &grid.x, drag.x0, fy - drag.y0);
+            d.edited = true;
+            self.preview = None;
+            cx.notify();
+        }
+    }
+
+    fn up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.drag.is_none() {
+            return;
+        }
+        // Lần di cuối cùng đặt đúng chỗ nhả chuột.
+        self.moved(
+            &MouseMoveEvent {
+                position: ev.position,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: ev.modifiers,
+            },
+            window,
+            cx,
+        );
+        self.drag = None;
+        cx.notify();
+    }
+
     fn params(&self, cx: &Context<Self>) -> Option<Value> {
-        if self.detection.as_ref().is_some_and(|d| !d.usable) {
+        if self
+            .detection
+            .as_ref()
+            .is_some_and(|d| !d.usable && !d.edited)
+        {
             // Trang đã dò mà không làm được: không áp dụng tự dò thay, để người dùng thấy lý do.
             return None;
         }
@@ -351,7 +482,7 @@ impl DewarpDialog {
             }),
             None => {
                 // Trang đã dò mà không làm được thì lời báo dò đã nói lý do; còn lại là khoảng trang sai.
-                if self.detection.as_ref().is_none_or(|d| d.usable) {
+                if self.detection.as_ref().is_none_or(|d| d.usable || d.edited) {
                     self.error = Some(t("pageimg.dewarp.invalidPages"));
                 }
                 cx.notify();
@@ -378,7 +509,7 @@ impl DewarpDialog {
             .on_click(move |_, _, cx| entity.update(cx, act))
     }
 
-    fn surface(&self) -> gpui::AnyElement {
+    fn surface(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let colors = Colors::of(self.ctx.dark);
         let Some(d) = self.detection.as_ref() else {
             return div()
@@ -396,6 +527,7 @@ impl DewarpDialog {
         };
         let scale = (max_w / pw).min(SURFACE_MAX_H / ph);
         let (w, h) = (pw * scale, ph * scale);
+        self.shown.set((w, h));
         let lines: Vec<Vec<(f32, f32)>> = d
             .lines
             .iter()
@@ -420,17 +552,21 @@ impl DewarpDialog {
             hovered: false,
             checked: None,
             value: Some(format!(
-                "lines {} grid {} amp {:.1} size {}x{}",
+                "lines {} grid {} amp {:.1} size {}x{} edited {} mid {:.4}",
                 d.lines.len(),
                 d.grid.as_ref().map_or(0, |g| g.x.len()),
                 d.grid
                     .as_ref()
                     .map_or(0.0, |g| g.amplitude_px(f64::from(picture.height))),
                 picture.width,
-                picture.height
+                picture.height,
+                d.edited,
+                // Where the red line crosses the middle of the page (fraction of the height).
+                d.grid.as_ref().map_or(0.5, |g| 0.5 + g.at(0.5))
             )),
             bounds: None,
         });
+        let origin = self.origin.clone();
         div()
             .flex_none()
             .child(
@@ -438,6 +574,11 @@ impl DewarpDialog {
                     .relative()
                     .w(px(w))
                     .h(px(h))
+                    .cursor_row_resize()
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::down))
+                    .on_mouse_move(cx.listener(Self::moved))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::up))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(Self::up))
                     .child(
                         img(picture.image.clone())
                             .absolute()
@@ -475,6 +616,7 @@ impl DewarpDialog {
             )
             .on_children_prepainted(move |bounds, _, _| {
                 if let Some(b) = bounds.first() {
+                    origin.set((b.origin.x.as_f32(), b.origin.y.as_f32()));
                     a11y::set_bounds("dewarp-surface", *b);
                 }
             })
@@ -559,14 +701,18 @@ impl Render for DewarpDialog {
                         Self::detect,
                         cx,
                     ))
-                    .child(self.button(
-                        "dewarp-preview",
-                        1,
-                        t("pageimg.dewarp.preview"),
-                        self.detection.as_ref().is_some_and(|d| !d.usable),
-                        Self::preview,
-                        cx,
-                    ))
+                    .child(
+                        self.button(
+                            "dewarp-preview",
+                            1,
+                            t("pageimg.dewarp.preview"),
+                            self.detection
+                                .as_ref()
+                                .is_some_and(|d| !d.usable && !d.edited),
+                            Self::preview,
+                            cx,
+                        ),
+                    )
                     .child(self.button(
                         "dewarp-forget",
                         2,
@@ -582,6 +728,13 @@ impl Render for DewarpDialog {
                 d.note.clone(),
                 if d.usable { colors.text } else { colors.danger },
             ));
+            if d.edited {
+                side = side.child(status(
+                    "dewarp-edited",
+                    t("pageimg.dewarp.edited"),
+                    colors.text,
+                ));
+            }
         }
         if self.grid().is_some() {
             side = side.child(
@@ -622,7 +775,7 @@ impl Render for DewarpDialog {
                             .child(t("pageimg.dewarp.original")),
                     )
                 })
-                .child(self.surface()),
+                .child(self.surface(cx)),
         );
         if let Some(result) = self.result() {
             main = main.child(result);
@@ -708,6 +861,25 @@ mod tests {
             Some(json!({ "pages": [1, 2] }))
         );
         assert_eq!(apply_params(None, "9", 5), None);
+    }
+
+    #[test]
+    fn bending_moves_the_grabbed_point_most_and_fades_out() {
+        let xs: Vec<f64> = (0..=10).map(|i| f64::from(i) / 10.0).collect();
+        let base = vec![0.0; 11];
+        let bent = bend(&base, &xs, 0.5, 0.02);
+        assert!((bent[5] - 0.02).abs() < 1e-12);
+        // 0,1 away the bell is exp(-(0.1/0.12)^2), about half.
+        assert!((bent[4] - 0.02 * 0.4994).abs() < 1e-4 && (bent[4] - bent[6]).abs() < 1e-12);
+        assert!(bent[0].abs() < 0.02 * 1e-6, "{}", bent[0]);
+        assert_eq!(bend(&base, &xs, 0.5, 1.0)[5], MAX_SHIFT);
+        let g = Grid {
+            x: vec![0.0, 0.5, 1.0],
+            shift: vec![0.0, 0.02, -0.02],
+        };
+        assert!((g.at(0.25) - 0.01).abs() < 1e-12);
+        assert_eq!(g.at(-1.0), 0.0);
+        assert_eq!(g.at(2.0), -0.02);
     }
 
     #[test]

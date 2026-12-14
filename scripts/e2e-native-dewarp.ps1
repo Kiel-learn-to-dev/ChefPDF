@@ -7,7 +7,8 @@
   độ nghiêng thẳng, lấy khoảng cao thấp còn lại. (1) Dò trang 1: thấy các dòng chữ, biên độ lưới gần độ
   cong đã uốn, tài liệu không đổi. (2) Trang 2 báo không có chữ, không áp dụng được. (3) Lưới ghi được: xem
   trước rồi áp dụng chính lưới đó; xem trước giống kết quả; đường kẻ còn dưới 4 px; trang 2 giữ SHA-256;
-  hoàn tác về đúng ảnh gốc.
+  hoàn tác về đúng ảnh gốc. R8.14: kéo đường đỏ ở giữa trang xuống thì lưới uốn và kết quả áp dụng đúng lưới
+  đã uốn (đường kẻ cong ra); kéo xuống rồi kéo lên lại đúng chừng đó thì lưới về như dò, áp dụng còn dưới 4 px.
 #>
 [CmdletBinding()]
 param([string]$Exe)
@@ -190,6 +191,37 @@ function Save-Now([string]$What) {
     Send 'keystroke ctrl-s' | Out-Null
     WaitFor { -not (Dirty) } "$What saved"
 }
+function Surface-Info() {
+    $v = (Control 'dewarp-surface').value
+    $m = [regex]::Match($v, '^lines (\d+) grid (\d+) amp ([0-9.]+) size (\d+)x(\d+) edited (\w+) mid ([0-9.]+)$')
+    if (-not $m.Success) { throw "surface value: $v" }
+    return @{ lines = [int]$m.Groups[1].Value; grid = [int]$m.Groups[2].Value; amp = [double]$m.Groups[3].Value;
+        height = [double]$m.Groups[5].Value; edited = $m.Groups[6].Value -eq 'true'; mid = [double]$m.Groups[7].Value }
+}
+# Kéo đường đỏ tại giữa bề rộng trang đi $Dy điểm ảnh vật lý (dương: xuống).
+function Drag-Grid([int]$Dy) {
+    WaitFor { $c = Control 'dewarp-surface'; $null -ne $c -and $null -ne $c.bounds } 'surface bounds'
+    $s = State
+    $c = $s.controls.controls | Where-Object id -eq 'dewarp-surface' | Select-Object -First 1
+    $scale = [double]$s.controls.scale
+    $mid = (Surface-Info).mid
+    $x = [int](($c.bounds[0] + 0.5 * $c.bounds[2]) * $scale)
+    $y = [int](($c.bounds[1] + $mid * $c.bounds[3]) * $scale)
+    Send "mouse move $x $y" | Out-Null
+    Send "mouse down $x $y" | Out-Null
+    Start-Sleep -Milliseconds 60
+    foreach ($t in 0.33, 0.66, 1.0) {
+        Send "mouse move $x $([int]($y + $Dy * $t))" | Out-Null
+        Start-Sleep -Milliseconds 40
+    }
+    Send "mouse up $x $($y + $Dy)" | Out-Null
+    Start-Sleep -Milliseconds 150
+}
+function Detect-Page1() {
+    Type-Into 'dewarp-page' '1'
+    Click-Control 'dewarp-detect'
+    WaitFor { $null -ne (Control 'dewarp-note') } 'page 1 is detected' 90
+}
 function Mean-Of([string]$Id) { return [double]([regex]::Match((Control $Id).value, 'mean ([0-9.]+)').Groups[1].Value) }
 
 try {
@@ -228,7 +260,7 @@ try {
     WaitFor { $null -ne (Control 'dewarp-note') } 'page 1 is detected' 90
     $note = (Control 'dewarp-note').name
     $surface = (Control 'dewarp-surface').value
-    $m = [regex]::Match($surface, '^lines (\d+) grid (\d+) amp ([0-9.]+) size (\d+)x(\d+)$')
+    $m = [regex]::Match($surface, '^lines (\d+) grid (\d+) amp ([0-9.]+) size (\d+)x(\d+) ')
     if (-not $m.Success) { throw "surface value: $surface" }
     $lines = [int]$m.Groups[1].Value; $gridPoints = [int]$m.Groups[2].Value
     $ampFull = [double]$m.Groups[3].Value / [double]$m.Groups[5].Value * 2200
@@ -238,6 +270,32 @@ try {
     if ([Math]::Abs($ampFull - $expected) / $expected -gt 0.2) { throw "grid amplitude $ampFull px, expected about $expected" }
     if (Dirty) { throw 'detecting changed the document' }
     Ok "detect finds $lines of the 24 lines and a $gridPoints-point grid of amplitude $([Math]::Round($ampFull, 1)) px against $([Math]::Round($expected, 1)) curled in ($note)"
+
+    # ---- R8.14: kéo lưới xuống, áp dụng đúng lưới đã kéo ----
+    $before = Surface-Info
+    Drag-Grid 16
+    $bent = Surface-Info
+    if (-not $bent.edited -or $bent.amp -le $before.amp + 2 -or $null -eq (Control 'dewarp-edited')) { throw "dragging the red line did not bend the grid: $((Control 'dewarp-surface').value)" }
+    Click-Control 'dewarp-dialog-run'
+    WaitFor { $null -eq (Control 'dewarp-page') -and (Dirty) } 'the bent grid applied' 120
+    Save-Now 'the bent grid'
+    $sb = Probe 'spans'; $hb = Probe 'hashes'
+    if (($sb | Measure-Object -Minimum).Minimum -le 10 -or $hb[1] -ne $h0[1]) { throw "the bent grid should curl the rules again: $($sb -join ', ')" }
+    Ok "dragging the red line down bends the grid (amplitude $($before.amp) -> $($bent.amp) px on the picture) and Apply uses that grid: the rules curl $($sb -join ', ') px"
+    Send 'keystroke ctrl-z' | Out-Null
+    WaitFor { Dirty } 'undo the bent grid'
+    Save-Now 'undo the bent grid'
+    if ((Probe 'hashes')[0] -ne $h0[0]) { throw 'undo did not give back the original image after the bent grid' }
+
+    # ---- R8.14 (1): kéo sai rồi kéo về, lưới thẳng lại ----
+    Open-Dewarp
+    Detect-Page1
+    $fresh = Surface-Info
+    Drag-Grid 16
+    Drag-Grid -16
+    $back = Surface-Info
+    if (-not $back.edited -or [Math]::Abs($back.amp - $fresh.amp) -gt 0.3) { throw "dragging down then up by the same amount should give the detected grid back: $($fresh.amp) -> $($back.amp)" }
+    Ok "dragging the line down and back up returns the grid to amplitude $($back.amp) px (detected $($fresh.amp))"
 
     # ---- (3): xem trước và áp dụng chính lưới đó ----
     Click-Control 'dewarp-preview'
@@ -251,7 +309,7 @@ try {
     $s1 = Probe 'spans'; $h1 = Probe 'hashes'; $appliedMean = Probe 'mean0'
     if ($h1[1] -ne $h0[1]) { throw 'page 2 changed although only page 1 was detected' }
     if (($s1 | Measure-Object -Maximum).Maximum -ge 4) { throw "the rules still curl $($s1 -join ', ') px after flattening (from $($s0 -join ', '))" }
-    Ok "applying the detected grid leaves the rules $($s1 -join ', ') px from straight (from $($s0 -join ', '); under 4); page 2 keeps its image bytes"
+    Ok "applying the hand-checked grid leaves the rules $($s1 -join ', ') px from straight (from $($s0 -join ', '); under 4); page 2 keeps its image bytes"
     if ([Math]::Abs($previewMean - $appliedMean) -gt 1.0) { throw "the preview (mean $previewMean) does not look like the result (mean $appliedMean)" }
     Ok "the preview matches the result (mean $previewMean against $appliedMean; pytest compares pixels)"
     Send 'keystroke ctrl-z' | Out-Null
@@ -262,7 +320,7 @@ try {
     Ok 'undo gives back the original image of page 1 (SHA-256)'
 
     try { Send 'quit' | Out-Null } catch { }
-    Write-Output "PASS R8.13 dewarp E2E ($checks checks)"
+    Write-Output "PASS R8.13, R8.14 dewarp E2E ($checks checks)"
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     Restore-Env 'CHEF_E2E' $oldE2E
