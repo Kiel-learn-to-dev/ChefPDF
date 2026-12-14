@@ -278,6 +278,23 @@ im.save(sys.argv[2])
     $drawnEnc = Join-Path $libDir "sigimg\$($drawn.id).enc"
     Expect 'R6.07 the drawn signature is an encrypted image' ((Test-Path $drawnEnc) -and ((Get-Item $drawnEnc).Length -gt 300)) "item=$($drawn | ConvertTo-Json -Compress)"
     Expect 'R6.07 the pad is cleared after saving' (([string](Ctrl (State) 'lib-pad').value) -eq '0:0') 'pad not cleared'
+    # R6.07 (1): a longer stroke on the emptied pad of 60 moves 16 ms apart; every move must be followed by a render of the pad
+    # and each render body must fit the 16.7 ms frame budget. Presented-frame timing is not measured (D109).
+    Send 'resetrendertiming' | Out-Null
+    Send ("pointer down {0} {1}" -f [int]($px0 + $pw * 0.05), [int]($py0 + $ph * 0.3)) | Out-Null
+    $moves = 60
+    foreach ($i in 1..$moves) {
+        $fx = 0.05 + 0.9 * $i / $moves
+        $fy = 0.5 + 0.35 * [math]::Sin($i / 5.0)
+        Send ("pointer drag {0} {1}" -f [int]($px0 + $pw * $fx), [int]($py0 + $ph * $fy)) | Out-Null
+        Start-Sleep -Milliseconds 16
+    }
+    Send ("pointer up {0} {1}" -f [int]($px0 + $pw * 0.95), [int]($py0 + $ph * 0.5)) | Out-Null
+    Start-Sleep -Milliseconds 300
+    $rt = (State).renderTiming
+    Write-Host "INFO pad render timing: samples=$($rt.samples) maxBodyMs=$($rt.maxBodyMs) bodyOver50ms=$($rt.bodyOver50ms)"
+    Expect 'R6.07 (1) the pad is re-rendered for the pointer moves (samples follow the moves)' ([int]$rt.samples -ge ($moves * 0.7)) "samples=$($rt.samples) for $moves moves"
+    Expect 'R6.07 (1) every pad render body fits the 16.7 ms frame budget (max body time)' ([double]$rt.maxBodyMs -lt 16.7) "maxBodyMs=$($rt.maxBodyMs)"
     Expect 'R6.07 no temporary drawing file is left behind' (@(Get-ChildItem $env:TEMP -Filter 'chef-drawn-*.png' -ErrorAction SilentlyContinue).Count -eq 0) 'temp png left'
 
     # R6.07 tiêu chí 2 và 3: chữ ký gõ có dấu tiếng Việt. Giải mã ảnh trong thư viện bằng mật khẩu kho

@@ -114,6 +114,8 @@ impl DrawPad {
 
 impl Render for DrawPad {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // R6.07: E2E đo thời gian dựng của ô vẽ khi kéo chuột (lệnh `resetrendertiming`).
+        let _render_timer = crate::debug::render_timer();
         let paper = if self.dark { 0x1E2229FF } else { 0xFFFFFFFF };
         let border = if self.dark { 0x3A404AFF } else { 0xCBD2DCFF };
         let ink = if self.dark { 0x9DB4FFFF } else { 0x1F3A93FF };
