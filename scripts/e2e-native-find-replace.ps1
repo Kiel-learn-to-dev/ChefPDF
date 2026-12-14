@@ -215,6 +215,68 @@ try {
         if ($text -ne $expected) { throw "after undo, page $($i + 1): expected '$expected', got '$text'" }
     }
     $checks++; Write-Host 'OK  (c) one undo brings the name back and keeps the sentence'
+    try { Send 'quit' | Out-Null } catch { }
+    [void]$proc.WaitForExit(10000)
+
+    # ---- (d) đúng nguyên văn tiêu chí 1: "nghi dinh" tìm được "nghị định" ở sáu chỗ (đ không tách dấu) ----
+    $ndPy = @'
+import sys
+from pathlib import Path
+import chef_core
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+fonts = Path(chef_core.__file__).parent / "resources" / "fonts"
+pdfmetrics.registerFont(TTFont("VN", str(fonts / "BeVietnamPro-Regular.ttf")))
+cv = canvas.Canvas(sys.argv[1], pagesize=(612, 792))
+pages = [
+    ["Căn cứ Nghị định số 15/2026 của Chính phủ.", "Thực hiện theo nghị định đã ban hành."],
+    ["NGHỊ ĐỊNH VỀ HÓA ĐƠN ĐIỆN TỬ", "Phụ lục kèm theo nghị định này.", "Nghị định có hiệu lực từ ngày ký."],
+    ["Bãi bỏ các nghị định trái với quy định này."],
+]
+for lines in pages:
+    y = 720
+    for text in lines:
+        cv.setFont("VN", 12)
+        cv.drawString(72, y, text)
+        y -= 30
+    cv.showPage()
+cv.save()
+'@
+    $source = Join-Path $work 'nghi_dinh.pdf'
+    Py @('-c', $ndPy, $source) | Out-Null
+    $log = Join-Path $work 'app2.log'
+    $proc = Start-Process -FilePath $Exe -ArgumentList ('"' + $source + '"') -PassThru -RedirectStandardError $log -WindowStyle Hidden
+    WaitFor { (Get-Content $log -Raw -ErrorAction SilentlyContinue) -match 'CHEF_DEBUG_TOKEN=' } 'second app: debug pipe startup'
+    $logText = Get-Content $log -Raw
+    $script:pipe = [regex]::Match($logText, 'chef-native-\d+').Value
+    $script:token = [regex]::Match($logText, 'CHEF_DEBUG_TOKEN=([0-9a-f]+)').Groups[1].Value
+    WaitFor { $c = Control 'viewer-save'; $null -ne $c } 'second document open'
+    $ndBefore = @(0..2 | ForEach-Object { Page-Text $_ })
+    Send 'keystroke ctrl-h' | Out-Null
+    WaitFor { $null -ne (Control 'fr-find') } 'Ctrl+H on the decree file'
+    Click-Control 'fr-find'
+    Send 'char nghi dinh' | Out-Null
+    WaitFor { (Control 'fr-find').value -eq 'nghi dinh' } 'typed "nghi dinh"'
+    Click-Control 'fr-replace'
+    Send 'char quyết định' | Out-Null
+    WaitFor { (Control 'fr-replace').value -eq 'quyết định' } 'typed the replacement'
+    Click-Control 'fr-diacritics'
+    WaitFor { (Control 'fr-diacritics').checked -eq 'true' } 'ignore marks on'
+    Click-Control 'fr-preview'
+    WaitFor { (Status) -eq 'Tìm thấy 6 kết quả.' } '"nghi dinh" finds the six "nghị định" (Nghị định, NGHỊ ĐỊNH too)'
+    Click-Control 'find-replace-dialog-run'
+    WaitFor { $null -eq (Control 'fr-find') -and (State).message -like 'Đã thay 6 chỗ trên 3 trang.*' } 'replaced six places on three pages'
+    Send 'keystroke ctrl-s' | Out-Null
+    WaitFor { -not (Dirty) } 'decree file saved'
+    $all = (0..2 | ForEach-Object { Page-Text $_ }) -join ' '
+    if ($all -match '(?i)nghị định') { throw "a 'nghị định' is left: $all" }
+    if ((Count-In $all 'quyết định') -ne 6) { throw "expected six 'quyết định': $all" }
+    for ($i = 0; $i -lt 3; $i++) {
+        $expected = Norm ([regex]::Replace($ndBefore[$i], '(?i)nghị định', 'quyết định'))
+        if ((Page-Text $i) -ne $expected) { throw "decree page $($i + 1): expected '$expected', got '$(Page-Text $i)'" }
+    }
+    $checks++; Write-Host 'OK  (d) "nghi dinh" replaces the six "nghị định" and nothing else'
 
     try { Send 'quit' | Out-Null } catch { }
     Write-Output "PASS R7.10 find and replace E2E ($checks checks)"
