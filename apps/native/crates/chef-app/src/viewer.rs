@@ -325,6 +325,15 @@ pub struct Viewer {
     object_mode: bool,
     /// Chế độ Sửa chữ (R7.01, D66): cờ chế độ, vùng chọn chữ, phiên đoạn và nháp chữ mới.
     text_edit: crate::text_edit_state::TextEditState,
+    /// Trang đang đọc dòng (`text.getLines`) cho chế độ Sửa chữ: (khóa bản sửa, trang).
+    text_reading: Option<(String, usize)>,
+    /// Số bản sửa đã áp tại chỗ (`Applied` không đổi `document_generation`): khóa dòng đổi theo nó.
+    text_revision: u64,
+    /// Ô nhập của khung sửa đoạn (R7.02): có IME, chọn sẵn vùng đã bôi đen (D70).
+    text_session_input: Entity<TextInput>,
+    text_session_focus_pending: bool,
+    /// Đang kéo chuột chọn chữ trong chế độ Sửa chữ.
+    text_dragging: bool,
     object_sel: Option<crate::objects::ObjectSel>,
     object_rehit: Option<(usize, [f32; 2])>,
     object_drag: Option<ObjectDrag>,
@@ -643,6 +652,15 @@ enum OperationResult {
         can_redo: bool,
         dirty: bool,
     },
+    TextLines {
+        generation: u64,
+        session_id: String,
+        page_index: usize,
+        data: serde_json::Value,
+        can_undo: bool,
+        can_redo: bool,
+        dirty: bool,
+    },
     LayersLoaded {
         generation: u64,
         doc: DocId,
@@ -763,6 +781,10 @@ enum EditOperation {
     HitObject {
         page_index: usize,
         point: [f32; 2],
+    },
+    /// `text.getLines` của một trang cho chế độ Sửa chữ (chỉ đọc, R7.02).
+    ReadTextLines {
+        page_index: usize,
     },
     SetBookmarks {
         tree: Vec<serde_json::Value>,
@@ -2064,6 +2086,10 @@ impl Viewer {
             EditOperation::HitObject { page_index, .. } => Some(*page_index),
             _ => None,
         };
+        let text_lines_read = match &operation {
+            EditOperation::ReadTextLines { page_index } => Some(*page_index),
+            _ => None,
+        };
         let refresh_notes = matches!(&operation, EditOperation::NoteMutation { .. });
         let refresh_links = matches!(&operation, EditOperation::LinkMutation { .. })
             || ((self.links_open || self.links_loaded)
@@ -2245,6 +2271,17 @@ impl Viewer {
                         "content.hitTest",
                         &session_id,
                         &crate::objects::hit_params(page_index, point),
+                        false,
+                    )
+                    .map_err(|(msg, refresh)| {
+                        refresh_required = refresh;
+                        msg
+                    })?,
+                    EditOperation::ReadTextLines { page_index } => run_session_job(
+                        sup,
+                        "text.getLines",
+                        &session_id,
+                        &serde_json::json!({ "pageIndex": page_index }),
                         false,
                     )
                     .map_err(|(msg, refresh)| {
@@ -2630,6 +2667,25 @@ impl Viewer {
                         ticket,
                         session_id,
                         tree,
+                        can_undo,
+                        can_redo,
+                        dirty,
+                    });
+                    return Ok(());
+                }
+                if let Some(page_index) = text_lines_read {
+                    let data = reply.get("data").cloned().unwrap_or_else(|| reply.clone());
+                    let state = reply.get("state").cloned().unwrap_or_else(|| reply.clone());
+                    let SessionFlags {
+                        can_undo,
+                        can_redo,
+                        dirty,
+                    } = SessionFlags::read(&state);
+                    let _ = tx.send(OperationResult::TextLines {
+                        generation,
+                        session_id,
+                        page_index,
+                        data,
                         can_undo,
                         can_redo,
                         dirty,
@@ -4340,6 +4396,37 @@ impl Viewer {
                 self.dirty = dirty;
                 self.object_sel = selection;
             }
+            OperationResult::TextLines {
+                generation,
+                session_id,
+                page_index,
+                data,
+                can_undo,
+                can_redo,
+                dirty,
+            } => {
+                if generation != self.document_generation {
+                    if let Some(supervisor) = self.supervisor.clone() {
+                        close_session_async(supervisor, session_id);
+                    }
+                    return true;
+                }
+                self.session_id = Some(session_id);
+                self.can_undo = can_undo;
+                self.can_redo = can_redo;
+                self.dirty = dirty;
+                if let Some((key, page)) = self.text_reading.take()
+                    && page == page_index
+                {
+                    self.text_edit.set_page(
+                        &key,
+                        page,
+                        crate::text_edit_model::read_lines(&data),
+                        None,
+                        Some(crate::paragraph_dialog::read_paragraphs(&data)),
+                    );
+                }
+            }
             OperationResult::NotesLoaded {
                 generation,
                 doc,
@@ -4530,6 +4617,11 @@ impl Viewer {
                 self.can_undo = can_undo;
                 self.can_redo = can_redo;
                 self.dirty = dirty;
+                // Sửa chữ: bản sửa mới có mã đoạn mới. Đọc lại dòng; khung vừa ghi đóng, vùng chọn bỏ.
+                self.text_revision = self.text_revision.wrapping_add(1);
+                self.text_edit.close_session();
+                self.text_edit.set_selection(None);
+                self.text_reading = None;
                 if let Some(notes) = notes {
                     self.notes = notes;
                 }
@@ -4818,6 +4910,14 @@ impl Viewer {
                 }
                 self.insert_image_drag = None;
                 self.object_drag = None;
+                if let Some((key, page)) = self.text_reading.take() {
+                    // Không đọc lại trang này ở bản sửa này (tránh vòng lặp khi lõi lỗi mãi).
+                    self.text_edit.set_page(&key, page, Vec::new(), None, None);
+                }
+                if let Some(session) = self.text_edit.session.as_mut() {
+                    // Ghi hỏng: giữ khung và chữ đang gõ (D64), cho ghi lại.
+                    session.committing = false;
+                }
                 self.message = Some(message);
             }
         }
@@ -4872,12 +4972,19 @@ impl Viewer {
         let redo_focus = cx.focus_handle();
         let save_focus = cx.focus_handle();
         let bookmark_title = cx.new(|cx| TextInput::new(cx, i18n::t("bookmarks.titlePlaceholder")));
+        let text_session_input = cx.new(|cx| TextInput::new(cx, ""));
+        let text_session_subscription = cx.subscribe(
+            &text_session_input,
+            |this: &mut Viewer, _, event: &TextInputEvent, cx| {
+                this.on_text_session_event(*event, cx);
+            },
+        );
         let bookmark_subscription = cx.subscribe(
             &bookmark_title,
             |this: &mut Viewer, _, event: &TextInputEvent, cx| match event {
                 TextInputEvent::Changed => cx.notify(),
                 TextInputEvent::Submit => this.apply_bookmark_rename(cx),
-                TextInputEvent::SubmitBack | TextInputEvent::Cancel => {}
+                TextInputEvent::SubmitBack | TextInputEvent::Commit | TextInputEvent::Cancel => {}
             },
         );
         let bookmark_close_focus = cx.focus_handle();
@@ -4988,6 +5095,7 @@ impl Viewer {
                 settings_subscription,
                 password_subscription,
                 bookmark_subscription,
+                text_session_subscription,
                 note_subscription,
                 note_author_subscription,
                 link_subscription,
@@ -5042,6 +5150,11 @@ impl Viewer {
             insert_image_drag: None,
             object_mode: false,
             text_edit: crate::text_edit_state::TextEditState::default(),
+            text_reading: None,
+            text_revision: 0,
+            text_session_input,
+            text_session_focus_pending: false,
+            text_dragging: false,
             object_sel: None,
             object_rehit: None,
             object_drag: None,
@@ -5656,6 +5769,11 @@ impl Viewer {
         self.find.clear();
         self.selection = None;
         self.dragging = false;
+        // Sửa chữ: bản sửa mới có mã đoạn mới. Khung vừa ghi xong thì đóng; vùng chọn và trang đang đọc bỏ.
+        self.text_edit.close_session();
+        self.text_edit.set_selection(None);
+        self.text_reading = None;
+        self.text_dragging = false;
         self.scroll_y = 0.0;
         self.fit_width = true;
         self.fit_page = false;
@@ -6390,6 +6508,10 @@ impl Viewer {
         if self.doc.is_none() {
             return;
         }
+        if self.text_edit.active && self.text_edit.session.is_some() {
+            // D64: tắt chế độ thì ghi đoạn đang sửa.
+            self.commit_text_session(cx);
+        }
         let busy = self.edit_busy();
         let outcome = crate::edit_mode::toggle(&mut self.text_edit, busy);
         if self.apply_text_edit_toggle(outcome) {
@@ -6409,20 +6531,208 @@ impl Viewer {
         }
     }
 
-    /// Enter khi có chữ đang chọn: lối vào "Sửa" (D65). Chế độ Xem thì khóa và báo (B11). Trả `true` nếu đã xử lý.
+    /// Enter khi có chữ đang chọn: lối vào "Sửa" (D65). Chế độ Xem thì khóa và báo (B11); chế độ Sửa chữ thì
+    /// mở khung sửa trên vùng bôi đen (R7.02). Trả `true` nếu đã xử lý.
     fn request_text_edit(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.selection.is_none() || self.doc.is_none() {
+        if self.doc.is_none() {
             return false;
         }
         match crate::edit_mode::require_active(&self.text_edit) {
             Err(key) => {
+                if self.selection.is_none() {
+                    return false;
+                }
                 self.message = Some(i18n::t(key));
                 cx.notify();
                 true
             }
-            // Mở phiên sửa từ vùng chọn là việc của R7.02.
-            Ok(()) => false,
+            Ok(()) => self.open_text_session(cx),
         }
+    }
+
+    /// Đọc dòng của trang nhìn thấy cho chế độ Sửa chữ: một trang mỗi lần, chỉ khi chế độ bật và viewer rảnh.
+    fn read_text_lines_if_needed(&mut self, visible: &[usize], cx: &mut Context<Self>) {
+        let key = crate::text_replace::lines_key(self.document_generation, self.text_revision);
+        self.text_edit.reset_for(&key);
+        if self
+            .text_reading
+            .as_ref()
+            .is_some_and(|(reading, _)| *reading != key)
+        {
+            self.text_reading = None;
+        }
+        let busy = self.operation_pending
+            || self.switch_rx.is_some()
+            || self.edit_blocked
+            || self.doc.is_none();
+        let Some(page) = crate::text_replace::next_page_to_read(
+            &self.text_edit,
+            visible,
+            self.text_reading.is_some(),
+            busy,
+        ) else {
+            return;
+        };
+        self.text_reading = Some((key.clone(), page));
+        self.begin_edit(EditOperation::ReadTextLines { page_index: page }, cx);
+        if !self.operation_pending {
+            // Bị từ chối (một bảng khác đang mở): không thử lại trang này ở bản sửa này.
+            self.text_reading = None;
+            self.text_edit.set_page(&key, page, Vec::new(), None, None);
+        }
+    }
+
+    /// Chuột trong chế độ Sửa chữ: bấm ra ngoài khung đang mở thì ghi (D64); nếu không, chọn chữ dưới
+    /// điểm theo dòng của lõi (nhấp đúp chọn từ, Shift kéo dài).
+    fn text_edit_mouse_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.selection = None;
+        self.dragging = false;
+        if self.text_edit.session.is_some() {
+            self.commit_text_session(cx);
+            return;
+        }
+        match self.point_to_page(ev.position) {
+            Some((page, [x, y])) => {
+                self.text_edit.select_at(
+                    page,
+                    f64::from(x),
+                    f64::from(y),
+                    ev.modifiers.shift,
+                    ev.click_count >= 2,
+                );
+                self.text_dragging = self.text_edit.selection.is_some() && ev.click_count < 2;
+            }
+            None => self.text_edit.set_selection(None),
+        }
+        cx.notify();
+    }
+
+    fn text_edit_mouse_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(page) = self.text_edit.selection.as_ref().map(|s| s.page_index) else {
+            return;
+        };
+        if let Some([x, y]) = self.point_on_page(page, ev.position) {
+            self.text_edit.drag_selection(f64::from(x), f64::from(y));
+            cx.notify();
+        }
+    }
+
+    /// Mở khung sửa trên vùng đang chọn, vùng đó được chọn sẵn trong ô nhập (D70).
+    fn open_text_session(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.text_edit.session.is_some() || self.operation_pending {
+            return self.text_edit.session.is_some();
+        }
+        let Some(open) = self
+            .text_edit
+            .session_for_selection(crate::text_replace::DOC_ID)
+        else {
+            return false;
+        };
+        let (anchor, caret) = (open.anchor.unwrap_or(0), open.caret.unwrap_or(0));
+        let text = open.original.clone();
+        self.text_edit.open_session(open);
+        self.text_session_input.update(cx, |input, cx| {
+            input.set_text_selected(&text, anchor, caret, cx)
+        });
+        self.text_session_focus_pending = true;
+        self.message = None;
+        cx.notify();
+        true
+    }
+
+    /// Ghi khung đang mở: chữ không đổi thì chỉ đóng; có đổi thì `text.editParagraph` (một bản sửa).
+    fn commit_text_session(&mut self, cx: &mut Context<Self>) {
+        if self.operation_pending || self.switch_rx.is_some() {
+            return;
+        }
+        let plan = crate::text_edit_state::plan_commit(&mut self.text_edit);
+        if let Some(params) = crate::text_replace::commit_params(&plan) {
+            self.begin_edit(
+                EditOperation::DrawShape {
+                    op_id: "text.editParagraph",
+                    params,
+                },
+                cx,
+            );
+            if !self.operation_pending
+                && let Some(session) = self.text_edit.session.as_mut()
+            {
+                session.committing = false;
+            }
+        } else {
+            self.viewer_focus_pending = true;
+        }
+        cx.notify();
+    }
+
+    /// Esc trong khung: bỏ chữ đang gõ, không ghi gì.
+    fn cancel_text_session(&mut self, cx: &mut Context<Self>) {
+        if self
+            .text_edit
+            .session
+            .as_ref()
+            .is_some_and(|s| s.committing)
+        {
+            return;
+        }
+        crate::text_edit_state::discard_pending(&mut self.text_edit);
+        self.viewer_focus_pending = true;
+        cx.notify();
+    }
+
+    fn on_text_session_event(&mut self, event: TextInputEvent, cx: &mut Context<Self>) {
+        use crate::text_replace::SessionKey;
+        match crate::text_replace::session_key(event) {
+            SessionKey::Changed => {
+                let input = self.text_session_input.read(cx);
+                let text = input.text().to_string();
+                let (anchor, caret) = input.selected_chars();
+                self.text_edit.change_session_text(&text, caret, anchor);
+                cx.notify();
+            }
+            SessionKey::Commit => self.commit_text_session(cx),
+            SessionKey::Cancel => self.cancel_text_session(cx),
+            SessionKey::Ignore => {}
+        }
+    }
+
+    /// Trạng thái chế độ Sửa chữ cho kênh debug và E2E.
+    fn text_edit_debug(&self, lines: Vec<serde_json::Value>, cx: &App) -> serde_json::Value {
+        let te = &self.text_edit;
+        let mut pages: Vec<usize> = te.lines.keys().copied().collect();
+        pages.sort_unstable();
+        let selection = te.selection.as_ref().map(|s| {
+            serde_json::json!({
+                "pageIndex": s.page_index,
+                "paragraphId": s.paragraph_id,
+                "anchor": s.anchor,
+                "caret": s.caret,
+                "text": crate::text_replace::selected_text(te),
+            })
+        });
+        let session = te.session.as_ref().map(|s| {
+            let input = self.text_session_input.read(cx);
+            let (anchor, caret) = input.selected_chars();
+            serde_json::json!({
+                "pageIndex": s.page_index,
+                "paragraphId": s.paragraph_id,
+                "original": s.original,
+                "text": s.text,
+                "committing": s.committing,
+                "inputText": input.text(),
+                "inputAnchor": anchor,
+                "inputCaret": caret,
+            })
+        });
+        serde_json::json!({
+            "active": te.active,
+            "addingText": te.adding_text,
+            "reading": self.text_reading.as_ref().map(|(_, page)| *page),
+            "linesPages": pages,
+            "selection": selection,
+            "session": session,
+            "lines": lines,
+        })
     }
 
     fn begin_object_hit(&mut self, ev_position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -6894,6 +7204,13 @@ impl Viewer {
             cx.notify();
             return;
         }
+        if self.text_edit.active || self.text_edit.session.is_some() {
+            if self.operation_pending || self.switch_rx.is_some() || self.edit_blocked {
+                return;
+            }
+            self.text_edit_mouse_down(ev, cx);
+            return;
+        }
         if self.draw_tool.is_some() {
             if self.operation_pending || self.switch_rx.is_some() || self.edit_blocked {
                 return;
@@ -6930,6 +7247,14 @@ impl Viewer {
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.text_dragging {
+            if ev.pressed_button == Some(MouseButton::Left) {
+                self.text_edit_mouse_move(ev, cx);
+            } else {
+                self.text_dragging = false;
+            }
+            return;
+        }
         if let Some(drag) = self.forms_draw_drag.as_ref() {
             if drag.generation != self.document_generation {
                 self.forms_draw_drag = None;
@@ -7032,6 +7357,11 @@ impl Viewer {
     }
 
     fn on_mouse_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text_dragging {
+            self.text_dragging = false;
+            cx.notify();
+            return;
+        }
         if let Some(mut drag) = self.forms_draw_drag.take() {
             if drag.generation != self.document_generation {
                 cx.notify();
@@ -7914,7 +8244,7 @@ impl Viewer {
                 let query = self.search.read(cx).text().to_string();
                 self.find.set_query(&query);
             }
-            TextInputEvent::Submit => self.step_find(1),
+            TextInputEvent::Submit | TextInputEvent::Commit => self.step_find(1),
             TextInputEvent::SubmitBack => self.step_find(-1),
             TextInputEvent::Cancel => {
                 self.search.update(cx, |input, cx| input.set_text("", cx));
@@ -8165,6 +8495,23 @@ impl Render for Viewer {
         // Lõi cần nạp lại hoặc tài liệu vừa được ký: chế độ Sửa chữ tự tắt, không kẹt khi nút đã bị vô hiệu.
         let busy = self.edit_busy();
         crate::edit_mode::enforce(&mut self.text_edit, busy);
+        if self.text_edit.active {
+            let vh = self.content_height();
+            let visible: Vec<usize> = match (self.spread.as_ref(), self.layout.as_ref()) {
+                (Some(spread), _) => spread.visible_pages(self.scroll_y, vh),
+                (None, Some(layout)) => layout.visible(self.scroll_y, vh).collect(),
+                _ => Vec::new(),
+            };
+            self.read_text_lines_if_needed(&visible, cx);
+        }
+        if self.text_session_focus_pending {
+            self.text_session_focus_pending = false;
+            let focus = self.text_session_input.read(cx).focus_handle(cx);
+            window.defer(cx, move |window, cx| {
+                window.focus(&focus, cx);
+                window.refresh();
+            });
+        }
         crate::debug::set_message(self.message.as_deref());
         let entity = cx.entity();
         if self.viewer_focus_pending {
@@ -11613,7 +11960,9 @@ impl Render for Viewer {
         let mut links_overlay = Vec::new();
         let mut forms_widgets_debug = Vec::new();
         let mut object_debug: Option<serde_json::Value> = None;
+        let mut text_lines_debug = Vec::new();
         let form_overlay_interactive = !self.object_mode
+            && !self.text_edit.active
             && self.draw_tool.is_none()
             && self.insert_image.is_none()
             && self.link_form_mode.is_none()
@@ -11675,6 +12024,81 @@ impl Render for Viewer {
                             );
                         }
                     }
+                }
+            }
+            // Chế độ Sửa chữ (R7.02): vùng bôi đen theo dòng của lõi và khung sửa đang mở.
+            if self.text_edit.active || self.text_edit.session.is_some() {
+                if let Some(lines) = self.text_edit.lines.get(&i) {
+                    for line in lines.iter().filter(|l| l.editable && !l.artifact) {
+                        let [l, t, r, b] = line.bbox;
+                        let (left, top, right, bottom) =
+                            self.rect_to_view(i, l as f32, t as f32, r as f32, b as f32);
+                        text_lines_debug.push(serde_json::json!({
+                            "pageIndex": i,
+                            "id": line.id,
+                            "paragraphId": line.paragraph_id,
+                            "text": line.text,
+                            "bounds": [
+                                cb_x + x + left * zoom,
+                                cb_y + y + top * zoom,
+                                (right - left) * zoom,
+                                (bottom - top) * zoom
+                            ],
+                        }));
+                    }
+                }
+                if self.text_edit.session.is_none() {
+                    for rect in crate::text_replace::selection_boxes(&self.text_edit, i) {
+                        let (left, top, right, bottom) = self.rect_to_view(
+                            i,
+                            rect.left as f32,
+                            rect.top as f32,
+                            (rect.left + rect.width) as f32,
+                            (rect.top + rect.height) as f32,
+                        );
+                        children.push(
+                            div()
+                                .absolute()
+                                .left(px(x + left * zoom))
+                                .top(px(y + top * zoom))
+                                .w(px(((right - left) * zoom).max(1.0)))
+                                .h(px(((bottom - top) * zoom).max(1.0)))
+                                .bg(rgba(palette.selection))
+                                .into_any_element(),
+                        );
+                    }
+                }
+                if let Some(session) = self
+                    .text_edit
+                    .session
+                    .as_ref()
+                    .filter(|s| s.page_index == i)
+                    && let Some([l, t, r, b]) = self.text_edit.lines.get(&i).and_then(|lines| {
+                        crate::text_replace::paragraph_bbox(lines, &session.paragraph_id)
+                    })
+                {
+                    let (left, top, right, _bottom) =
+                        self.rect_to_view(i, l as f32, t as f32, r as f32, b as f32);
+                    let font_px = (session.font_size as f32 * zoom).max(8.0);
+                    self.text_session_input
+                        .update(cx, |input, cx| input.set_font_px(Some(font_px), cx));
+                    children.push(
+                        div()
+                            .id("tedit-session")
+                            .absolute()
+                            .left(px(x + left * zoom - 4.0))
+                            .top(px(y + top * zoom - 3.0))
+                            .w(px(((right - left) * zoom + 8.0).max(120.0)))
+                            .bg(rgb(palette.surface))
+                            .border_2()
+                            .border_color(rgb(palette.accent))
+                            .rounded(px(3.0))
+                            .text_color(rgb(palette.text))
+                            // Bấm trong khung là gõ, không phải bấm ra ngoài (không ghi).
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(self.text_session_input.clone())
+                            .into_any_element(),
+                    );
                 }
             }
             // Tô sáng khớp tìm kiếm trên trang nhìn thấy; khớp đang chọn có màu đậm hơn.
@@ -12102,6 +12526,7 @@ impl Render for Viewer {
             }
         }
         crate::debug::set_links_overlay(serde_json::Value::Array(links_overlay));
+        crate::debug::set_text_edit(self.text_edit_debug(text_lines_debug, cx));
         crate::debug::set_hovered_link(self.hovered_link.as_deref());
         crate::debug::set_object_selection(object_debug);
         crate::debug::set_forms_view(self.forms_view_debug(

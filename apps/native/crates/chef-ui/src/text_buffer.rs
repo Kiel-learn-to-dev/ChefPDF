@@ -88,6 +88,39 @@ impl TextBuffer {
         }
     }
 
+    /// Byte UTF-8 của ký tự (char) thứ `index`; quá cuối thì là độ dài nội dung.
+    fn char_to_byte(&self, index: usize) -> usize {
+        self.content
+            .char_indices()
+            .nth(index)
+            .map_or(self.content.len(), |(byte, _)| byte)
+    }
+
+    /// Chọn theo chỉ số ký tự (char): neo `anchor`, con trỏ `caret` (có thể trước neo). Dùng khi vùng chọn
+    /// đến từ chỗ khác tính bằng char, như vùng bôi đen trên trang của chế độ Sửa chữ (D70).
+    pub fn select_chars(&mut self, anchor: usize, caret: usize) {
+        let (a, c) = (self.char_to_byte(anchor), self.char_to_byte(caret));
+        self.marked = None;
+        if c < a {
+            self.selected = c..a;
+            self.reversed = true;
+        } else {
+            self.selected = a..c;
+            self.reversed = false;
+        }
+    }
+
+    /// Vùng chọn tính bằng ký tự: (neo, con trỏ).
+    pub fn selected_chars(&self) -> (usize, usize) {
+        let to_chars = |byte: usize| self.content[..byte].chars().count();
+        let (start, end) = (to_chars(self.selected.start), to_chars(self.selected.end));
+        if self.reversed {
+            (end, start)
+        } else {
+            (start, end)
+        }
+    }
+
     pub fn select_all(&mut self) {
         self.selected = 0..self.content.len();
         self.reversed = false;
@@ -254,6 +287,33 @@ pub fn single_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{TextBuffer, single_line};
+
+    #[test]
+    fn select_chars_maps_char_indices_to_utf8_and_typing_replaces_the_range() {
+        // D70: Sửa opens the selected word selected; typing replaces it, nothing is appended.
+        let text = "Thanh toán trong vòng 30 ngày.";
+        let mut buffer = TextBuffer::new(text);
+        buffer.select_chars(17, 21);
+        assert_eq!(buffer.selected_text(), "vòng");
+        assert!(!buffer.selection_reversed());
+        assert_eq!(buffer.selected_chars(), (17, 21));
+        buffer.replace_text(None, "X");
+        assert_eq!(buffer.content(), "Thanh toán trong X 30 ngày.");
+        assert_eq!(buffer.selected_chars(), (18, 18));
+    }
+
+    #[test]
+    fn select_chars_keeps_direction_and_clamps() {
+        let mut buffer = TextBuffer::new("ư ớ");
+        buffer.select_chars(3, 0);
+        assert_eq!(buffer.selected_text(), "ư ớ");
+        assert!(buffer.selection_reversed());
+        assert_eq!(buffer.cursor(), 0, "the caret is at the start, not the end");
+        buffer.select_chars(1, 99);
+        assert_eq!(buffer.selected_text(), " ớ");
+        buffer.select_chars(2, 2);
+        assert_eq!(buffer.selected_range(), "ư ".len().."ư ".len());
+    }
 
     #[test]
     fn zeroize_content_clears_text_and_selection_state() {

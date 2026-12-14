@@ -282,7 +282,7 @@ impl DocumentHost {
                 })
                 .detach();
             }
-            TextInputEvent::SubmitBack | TextInputEvent::Cancel => {}
+            TextInputEvent::SubmitBack | TextInputEvent::Commit | TextInputEvent::Cancel => {}
         }
     }
 

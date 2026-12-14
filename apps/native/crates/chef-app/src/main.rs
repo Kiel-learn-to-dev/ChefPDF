@@ -165,6 +165,7 @@ mod template_studio_model;
 mod text_edit_model;
 mod text_edit_state;
 mod text_paragraph_model;
+mod text_replace;
 mod theme;
 mod update_check;
 mod verify_batch_model;
@@ -836,12 +837,13 @@ fn main() {
                                         platform: click.platform,
                                         function: false,
                                     };
+                                    let click_count = if click.double { 2 } else { 1 };
                                     window.dispatch_event(
                                         gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
                                             button,
                                             position,
                                             modifiers,
-                                            click_count: 1,
+                                            click_count,
                                             first_mouse: false,
                                         }),
                                         cx,
@@ -851,7 +853,7 @@ fn main() {
                                             button,
                                             position,
                                             modifiers,
-                                            click_count: 1,
+                                            click_count,
                                         }),
                                         cx,
                                     );

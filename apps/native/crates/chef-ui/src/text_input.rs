@@ -33,6 +33,7 @@ actions!(
         Copy,
         Submit,
         SubmitBack,
+        Commit,
         Cancel
     ]
 );
@@ -43,6 +44,8 @@ pub enum TextInputEvent {
     Changed,
     Submit,
     SubmitBack,
+    /// Ctrl+Enter: ghi (khung sửa chữ trên trang, D64).
+    Commit,
     Cancel,
 }
 
@@ -69,6 +72,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-x", Cut, Some("TextInput")),
         KeyBinding::new("enter", Submit, Some("TextInput")),
         KeyBinding::new("shift-enter", SubmitBack, Some("TextInput")),
+        KeyBinding::new("ctrl-enter", Commit, Some("TextInput")),
         KeyBinding::new("escape", Cancel, Some("TextInput")),
     ]);
 }
@@ -81,6 +85,8 @@ pub struct TextInput {
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
     secure: bool,
+    /// Cỡ chữ riêng (px), ví dụ khung sửa chữ phủ lên trang theo cỡ chữ PDF và mức thu phóng.
+    font_px: Option<f32>,
 }
 
 impl TextInput {
@@ -93,6 +99,34 @@ impl TextInput {
             last_bounds: None,
             is_selecting: false,
             secure: false,
+            font_px: None,
+        }
+    }
+
+    /// Đặt nội dung và chọn theo chỉ số ký tự (neo, con trỏ). Không phát sự kiện Changed.
+    pub fn set_text_selected(
+        &mut self,
+        text: &str,
+        anchor: usize,
+        caret: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.buffer.zeroize_content();
+        self.buffer = TextBuffer::new(text);
+        self.buffer.select_chars(anchor, caret);
+        cx.notify();
+    }
+
+    /// Vùng chọn tính bằng ký tự: (neo, con trỏ).
+    pub fn selected_chars(&self) -> (usize, usize) {
+        self.buffer.selected_chars()
+    }
+
+    /// Cỡ chữ riêng (px); `None` là cỡ mặc định của ô nhập. Chiều cao ô theo cỡ chữ.
+    pub fn set_font_px(&mut self, font_px: Option<f32>, cx: &mut Context<Self>) {
+        if self.font_px != font_px {
+            self.font_px = font_px;
+            cx.notify();
         }
     }
 
@@ -201,6 +235,10 @@ impl TextInput {
 
     fn submit_back(&mut self, _: &SubmitBack, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(TextInputEvent::SubmitBack);
+    }
+
+    fn commit(&mut self, _: &Commit, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(TextInputEvent::Commit);
     }
 
     fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
@@ -633,15 +671,20 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::submit_back))
+            .on_action(cx.listener(Self::commit))
             .on_action(cx.listener(Self::cancel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .overflow_hidden()
-            .h(px(chef_theme::shared::CONTROL_H_SM))
+            .h(px(self
+                .font_px
+                .map_or(chef_theme::shared::CONTROL_H_SM, |f| {
+                    (f * 1.4).max(8.0)
+                })))
             .rounded(px(chef_theme::shared::RADIUS_MD))
-            .text_size(px(chef_theme::shared::TEXT_MD))
+            .text_size(px(self.font_px.unwrap_or(chef_theme::shared::TEXT_MD)))
             .w_full()
             .px(px(8.))
             .items_center()
