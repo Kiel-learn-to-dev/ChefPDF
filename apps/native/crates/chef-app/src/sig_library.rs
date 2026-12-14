@@ -100,15 +100,29 @@ pub fn to_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Ảnh thu nhỏ cho danh sách: vừa khung `max_w` × `max_h`, BGRA (đúng thứ tự của RenderImage).
-/// Trả (rộng, cao, byte BGRA).
+/// Hai màu ô caro nền xem trước (ảnh trong suốt hiện rõ), cạnh ô 8 điểm ảnh.
+pub const CHECKER_LIGHT: u8 = 255;
+pub const CHECKER_DARK: u8 = 217;
+const CHECKER_TILE: u32 = 8;
+
+/// Ảnh thu nhỏ cho danh sách: vừa khung `max_w` × `max_h`, BGRA (đúng thứ tự của RenderImage), đặt lên nền
+/// caro để thấy phần trong suốt. Trả (rộng, cao, byte BGRA).
 pub fn thumbnail_bgra(png: &[u8], max_w: u32, max_h: u32) -> Result<(u32, u32, Vec<u8>), String> {
     let img = image::load_from_memory(png).map_err(|e| e.to_string())?;
     let small = img.thumbnail(max_w, max_h).to_rgba8();
     let (w, h) = small.dimensions();
     let mut raw = small.into_raw();
-    for px in raw.chunks_exact_mut(4) {
-        px.swap(0, 2);
+    for (index, px) in raw.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (index as u32 % w, index as u32 / w);
+        let back = if ((x / CHECKER_TILE) + (y / CHECKER_TILE)).is_multiple_of(2) {
+            u32::from(CHECKER_LIGHT)
+        } else {
+            u32::from(CHECKER_DARK)
+        };
+        let alpha = u32::from(px[3]);
+        let mix = |c: u8| ((u32::from(c) * alpha + back * (255 - alpha) + 127) / 255) as u8;
+        let (r, g, b) = (mix(px[0]), mix(px[1]), mix(px[2]));
+        px.copy_from_slice(&[b, g, r, 255]);
     }
     Ok((w, h, raw))
 }
@@ -390,12 +404,49 @@ mod tests {
         assert!(to_png(b"not an image").is_err());
     }
 
+    fn png_of(img: image::RgbaImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
     #[test]
     fn thumbnail_is_bgra_and_fits() {
-        let (w, h, raw) = thumbnail_bgra(&tiny_png(), 100, 50).unwrap();
+        let opaque = png_of(image::RgbaImage::from_pixel(
+            4,
+            3,
+            image::Rgba([10, 20, 30, 255]),
+        ));
+        let (w, h, raw) = thumbnail_bgra(&opaque, 100, 50).unwrap();
         assert!(w <= 100 && h <= 50);
         assert_eq!(raw.len(), (w * h * 4) as usize);
         // Điểm ảnh gốc (r=10,g=20,b=30) thành B,G,R = 30,20,10.
-        assert_eq!(&raw[..3], &[30, 20, 10]);
+        assert_eq!(&raw[..4], &[30, 20, 10, 255]);
+    }
+
+    #[test]
+    fn transparent_parts_of_a_thumbnail_show_a_checkerboard() {
+        // Ảnh 24 x 8: hai ô trái trong suốt, ô phải đỏ đục (R6.08 tiêu chí 3: xem trước trên nền caro).
+        let mut img = image::RgbaImage::from_pixel(24, 8, image::Rgba([0, 0, 0, 0]));
+        for y in 0..8 {
+            for x in 16..24 {
+                img.put_pixel(x, y, image::Rgba([200, 0, 0, 255]));
+            }
+        }
+        let (w, h, raw) = thumbnail_bgra(&png_of(img), 24, 8).unwrap();
+        assert_eq!((w, h), (24, 8));
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * w as usize + x) * 4;
+            [raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]
+        };
+        assert_eq!(px(0, 0), [CHECKER_LIGHT, CHECKER_LIGHT, CHECKER_LIGHT, 255]);
+        assert_eq!(px(8, 0), [CHECKER_DARK, CHECKER_DARK, CHECKER_DARK, 255]);
+        assert_eq!(px(16, 0), [0, 0, 200, 255]);
+        assert!(
+            raw.chunks_exact(4).all(|p| p[3] == 255),
+            "mọi điểm đều đục sau khi đặt lên nền caro"
+        );
     }
 }
