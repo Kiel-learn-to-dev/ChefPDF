@@ -1865,7 +1865,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 
 ### R5.34 · Header và footer · M
 - **Mô tả:** chữ hoặc ảnh ở đầu hoặc chân trang (trái, giữa, phải), biến `{ngay}`, `{tenfile}`, `{trang}`, `{tongtrang}`, chọn trang, lưu thành preset.
-- **Tiêu chí:** (1) từng biến điền đúng; (2) vị trí trái, giữa, phải đúng; (3) preset lưu và tải lại.
+- **Tiêu chí:** (1) từng biến điền đúng; (2) vị trí trái, giữa, phải đúng; (3) ~~preset lưu và tải lại~~ (bỏ, D103: Electron không có).
 - **Kiểm chứng:** E2E `stamps2`; test.
 - **Phụ thuộc:** R5.30
 - **File:** `apps/native/crates/chef-app/src/header_footer.rs`
@@ -1875,7 +1875,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-12-05) Phát hiện khi viết E2E `stamps2`: hộp thoại sinh từ schema chỉ hiện ô `header` và `footer` đơn (kiểu `TextZones` gồm trái/giữa/phải), phải nhập JSON thủ công và chạy bằng mặc định (cả hai trống) báo 'Thiết lập chưa hợp lệ' (không phải không dùng được, nhưng khó dùng).
 - **Ghi chú:** (2026-12-05) Hộp thoại viết tay `header_footer.rs` (lệnh 'Header/Footer'): sáu ô chữ (đầu và chân trang × trái/giữa/phải), cỡ chữ, màu, độ mờ, in đậm, bốn lề, định dạng ngày, số bắt đầu, bỏ trang đầu, đảo trái phải trang chẵn, trang áp dụng; kiểm tra (`check_header_footer`: trống, mẫu có biến lạ hoặc ngoặc lệch, lề, màu, khoảng trang) rồi `ApplyRevision` `overlay.headerFooter`. E2E `e2e-native-stamps2.ps1` PASS: nhập tiêu đề giữa, mặc định chân trang `{filename}` và `Trang {page}/{pages}`; file đã lưu có 'TIEU DE HO SO' và 'Trang 1/2' trên trang 1; ảnh chụp đã xem. **Chưa làm:** chip chèn biến, xem trước, bảng Bates (`batesPrefix`…), nhiều đoạn (`sections`), căn lề, chọn font, E2E bỏ trang đầu và đảo chẵn lẻ, ảnh ui-audit.
 - **Ghi chú:** (2026-12-14) E2E mới `scripts/e2e-native-header-footer.ps1` PASS 12/12 qua hộp thoại viết tay, đọc lại bằng pdfium từng vùng (chia trang thành ba phần trái, giữa, phải) của dải đầu và chân trang trên tài liệu 4 trang có Title "Ho so mau", Author "Nguyen An", tên file bao-cao.pdf: `{filename}` ra "bao-cao" (không đuôi) ở đầu trang trái, `{title}` ở đầu trang giữa, `{author}` ở đầu trang phải, `{date}` đúng dd/MM/yyyy ở chân trái, "Trang {page}/{pages}" ra Trang 1/4 đến 4/4 ở chân giữa, `{page_roman}` ra I, II, III, IV ở chân phải; chữ gốc nguyên vẹn (tiêu chí 1 và 2). Thêm: "Không in trang đầu" bỏ hẳn trang 1 (số bắt đầu 5 là số của trang 1 nên trang 2 đến 4 ra 6, 7, 8), và "Đảo trái phải ở trang chẵn" cho trang 1, 3 AAA trái ZZZ phải còn trang 2, 4 đảo lại. **Còn lại, cần chủ dự án chốt:** tiêu chí 3 "preset lưu và tải lại" không có cơ sở ở bản Electron (HeaderFooterDialog.tsx không có preset; `overlayPresets` trong settings chỉ nhận loại `watermark`), nên chưa làm; cần chốt là bỏ tiêu chí này, hay làm preset (tên, lưu vào `overlayPresets`, chọn lại). Chưa làm (như các ghi chú trước): chip chèn biến, xem trước, bảng Bates, nhiều đoạn (`sections`), căn lề, chọn font, ảnh ui-audit. Quan sát khi viết E2E (chưa điều tra): bấm vào ô chọn trang `hf-pages` rồi gửi Down và Enter không đổi lựa chọn mà Enter lại gạt công tắc "Không in trang đầu" đang giữ tiêu điểm; ô chọn này nhận tiêu điểm bàn phím chậm hơn các ô chọn ở hộp thoại sinh từ schema.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Chủ dự án chốt bỏ tiêu chí 3 (D103); tiêu chí 1 và 2 đã đạt bằng `e2e-native-header-footer.ps1` 12/12. Đóng ✅. Việc ngoài tiêu chí còn lại: chip chèn biến, xem trước, nhiều đoạn, ô chọn trang `hf-pages` nhận phím chậm, ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.35 · Đánh số trang · M
 - **Mô tả:** kiểu "1", "Trang 1/10", "- 1 -", số La Mã; chọn vị trí; bỏ trang đầu; bắt đầu từ số bất kỳ. Preset theo Nghị định 30/2020/NĐ-CP (giữa lề trên, không đánh số trang đầu), chọn bằng danh sách trong hộp thoại hoặc lệnh một chạm "Số trang theo Nghị định 30" (Ctrl+K).
@@ -2554,7 +2555,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 
 ### R6.21 · Tùy chọn kỹ thuật · S
 - **Mô tả:** tùy chọn SHA-256, cấp độ PAdES, máy chủ TSA (danh sách TSA Việt Nam, có dự phòng), và các thiết lập của chữ ký trong file.
-- **Tiêu chí:** (1) TSA chính lỗi thì dùng dự phòng; (2) tùy chọn lưu theo mẫu; (3) cấp độ đúng trong file.
+- **Tiêu chí:** (1) TSA chính lỗi thì dùng dự phòng; (2) ~~tùy chọn lưu theo mẫu~~ (bỏ, D103); (3) cấp độ đúng trong file.
 - **Kiểm chứng:** E2E `signflow`; đọc bằng pikepdf.
 - **Phụ thuộc:** R6.18
 - **File:** `apps/native/crates/chef-app/src/sig_options.rs`
@@ -2562,7 +2563,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** I28
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: `SignPrefs` và `clean_tsa_urls` (tối đa 5 máy chủ dấu thời gian).
 - **Ghi chú:** (2026-12-14) E2E mới `scripts/e2e-native-sign-tsa.ps1` PASS 4/4, ký bằng hộp thoại thật với máy chủ dấu thời gian RFC 3161 chạy tại máy (không gọi TSA thật; tiến trình máy chủ do script tự bật và tắt): `tsaUrls` trong cài đặt là [cổng đóng, máy chủ thật]; ký cấp B-T: file lưu ra có thuộc tính `signature_time_stamp_token` trong chữ ký và máy chủ thứ hai nhận yêu cầu (máy chủ đầu hỏng bị bỏ qua, không báo lỗi) (tiêu chí 1); ký cấp B-B với cùng cài đặt: không có dấu thời gian và không gọi máy chủ nào (tiêu chí 3). Hộp thoại chỉ có hai cấp B-B và B-T; B-LT và B-LTA chưa có trong giao diện, chưa kiểm. **Còn lại:** tiêu chí 2 "tùy chọn lưu theo mẫu": mẫu ký (`sign_template_model.rs`) chưa lưu cấp chữ ký và danh sách TSA (danh sách TSA nằm ở Cài đặt chung, cấp chữ ký chọn lại mỗi lần); cần chủ dự án chốt có đưa vào mẫu hay không. Mô tả "SHA-256" và "thiết lập chữ ký trong file" chưa có điều khiển riêng. Chưa làm: ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Chủ dự án chốt bỏ tiêu chí 2 (D103); tiêu chí 1 và 3 đã đạt bằng `e2e-native-sign-tsa.ps1` 4/4. Đóng ✅ cho phần hộp thoại hiện có (B-B, B-T); B-LT/B-LTA và ô SHA-256 chưa có trong giao diện (ngoài tiêu chí).
+- **Trạng thái:** ✅
 
 ### R6.22 · Ký chứng nhận (certify) · M
 - **Mô tả:** ký certify cho phép hoặc không cho phép sửa tiếp. Ràng buộc với mức quyền (I32).
