@@ -359,6 +359,17 @@ impl Render for CertsDialog {
             main = main.child(box_);
         }
         if let Some(message) = self.card_error.clone() {
+            chef_ui::a11y::register(chef_ui::a11y::Registered {
+                id: "certs-pfx-error".into(),
+                role: "alert",
+                name: message.clone(),
+                disabled: false,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: Some(message.clone()),
+                bounds: None,
+            });
             main = main.child(
                 div()
                     .text_size(px(small))

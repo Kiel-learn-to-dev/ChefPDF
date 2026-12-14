@@ -188,7 +188,7 @@ open(out, 'wb').write(data)
     [void](Run-Py $mkPfx @($pfxPath, 'Chef E2E Signer', 'Chef E2E Org', '-1', '10'))
     [void](Run-Py $mkPfx @($pfxExpired, 'Chef E2E Expired', 'Chef E2E Org', '-400', '-3'))
     [void](Run-Py $mkPfx @($pfxLong, 'Chef E2E Long', 'Chef E2E Org', '-1', '400', '0101234567'))
-    $env:CHEF_E2E_OPEN_PFX = "$pfxPath|$pfxPath|$pfxExpired|$pfxLong"
+    $env:CHEF_E2E_OPEN_PFX = "$pfxPath|$pfxPath|$pfxExpired|$pfxLong|$pfxPath|$pfxPath"
     $env:CHEF_E2E = '1'
     $env:CHEF_USER_DATA_DIR = $dataDir
     try {
@@ -287,6 +287,40 @@ print(f'{warn} {danger}')
     $long = Read-Pfx 'long'
     Expect 'R6.03 long-lived cert shows neither reminder nor red state' (($long.warn -le 60) -and ($long.danger -le 60)) "warn=$($long.warn) danger=$($long.danger)"
     Expect 'R6.03 long-lived cert card shows its tax code and no reminder level' (($long.card -like '*title=Chef E2E Long|*') -and ($long.card -like '*|expiry=none|*') -and ($long.card -like '*taxCode=0101234567*')) "card=$($long.card)"
+    # R6.02 tiêu chí 1 và 2: mật khẩu sai báo tiếng Việt; mật khẩu (đúng và sai) không nằm trong log hay dữ liệu người dùng
+    $wrong = 'SaiMatKhau-E2E-7731'
+    ClickControl 'certs-pick'
+    ClickControl 'certs-password'
+    Send "char $wrong" | Out-Null
+    ClickControl 'certs-read'
+    WaitFor { $e = Ctrl (State) 'certs-pfx-error'; return ($null -ne $e) } 'wrong-password error shown' 30
+    $err = [string](Ctrl (State) 'certs-pfx-error').value
+    Write-Output "INFO wrong password message: $err"
+    Expect 'R6.02 (1) a wrong password reports an error and no card' ($err.Length -gt 0 -and $null -eq (Ctrl (State) 'certs-pfx-card')) "err='$err'"
+    Expect 'R6.02 (1) the message is Vietnamese and mentions the password' (($err -match 'mật khẩu') -and ($err -cmatch '[ậắếềổờựơưđ]')) "err='$err'"
+    Expect 'R6.02 (1) the wrong password is not echoed back in the message' (-not $err.Contains($wrong)) "err='$err'"
+    $pwAfterWrong = Ctrl (State) 'certs-password'
+    Expect 'R6.02 (2) the password box is cleared after the wrong attempt' ($null -eq $pwAfterWrong.value -or [string]$pwAfterWrong.value -eq '') "value: $($pwAfterWrong.value)"
+    $ok = Read-Pfx 'again'
+    Expect 'R6.02 (1) the correct password then shows the card again' ($ok.card -like '*title=Chef E2E Signer|*') "card=$($ok.card)"
+    # (2) grep của mọi thứ app và lõi ghi ra: stderr, và mọi file dưới userData (phiên, log, cài đặt)
+    Send 'key 27' | Out-Null
+    WaitFor { return ($null -eq (Ctrl (State) 'certs-dialog')) } 'certs dialog closed'
+    Start-Sleep -Milliseconds 500
+    $needles = @($wrong, 'pw123')
+    $leaks = @()
+    $candidates = @($log) + @(Get-ChildItem -LiteralPath $dataDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($f in $candidates) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try {
+            $fs = [System.IO.File]::Open($f, 'Open', 'Read', 'ReadWrite,Delete')
+            try { $ms = [System.IO.MemoryStream]::new(); $fs.CopyTo($ms); $bytes = $ms.ToArray() } finally { $fs.Dispose() }
+        } catch { continue }
+        $text = [System.Text.Encoding]::Latin1.GetString($bytes)
+        foreach ($n in $needles) { if ($text.Contains($n)) { $leaks += "$([System.IO.Path]::GetFileName($f)) has '$n'" } }
+    }
+    Write-Output "INFO scanned $($candidates.Count) files for the passwords"
+    Expect 'R6.02 (2) neither the wrong nor the right password appears in the app log or any file under userData' ($leaks.Count -eq 0) ($leaks -join '; ')
     Send 'key 27' | Out-Null
     WaitFor { return ($null -eq (Ctrl (State) 'certs-dialog')) } 'certs dialog closed with Esc'
     Expect 'R6.01 sample file bytes untouched' ((Get-FileHash -LiteralPath $samplePdf -Algorithm SHA256).Hash -eq $sampleHash) 'sample changed'
