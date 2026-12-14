@@ -1799,6 +1799,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Đã xóa `scripts/e2e-native-scan.ps1`: nó chờ id `op-scan.rasterize` của hộp thoại schema cũ, mà hộp thoại viết tay `scan_dialog.rs` đã thay (R5.26); ba kiểm tra hạt giống R5.24 của nó nay nằm trong `e2e-native-scan-dialog.ps1` (50 PASS). Báo cáo điểm kiểm xem mục "Báo cáo chạy E2E 2026-12-14" trong NOTES.
 - **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). Tiêu chí 1: `tools5-convert` 21 PASS, `scan-dialog` 50 PASS (thay cho `scan` cũ), `tools5` 17, `images-to-pdf` 9. Không có script native cho `scan-save-reopen` và `web2pdf` (hai tên Electron). Tiêu chí 2: chưa đo RAM chuyển file 305 MB, chưa có số Electron cạnh bên.
+- **Ghi chú:** (2026-12-14) RAM bản Rust trong E2E `scan-dialog` (mẫu 20 trang ảnh, chạy raster hóa và ước lượng): đỉnh 553 MB (chef-app 131, lõi 435); `compress-dialog` đỉnh 284 MB. Chưa đo đúng kịch bản file 305 MB sang ảnh và chưa có số Electron.
 - **Trạng thái:** 🔄
 
 ### M5c Đóng dấu, đánh số, watermark
@@ -2304,6 +2305,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tiêu chí:** (1) E2E đạt hoặc khác biệt ghi rõ; (2) RAM lô ghi cạnh Electron; (3) M6–M9 xem lại.
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). Gồm `tools5` 17, `tools5-convert` 21, `tools5-docs` 35, `scan-dialog` 50, `stamps2` 27, `redact-dialog` 8, `workflow-editor` 25, `start-workflows` 5, `watch` 3, `rename` 9. Không có script native `web2pdf`. RAM lô 20 file: chưa đo, chưa có số Electron. Lỗi lùi tìm ra và đã sửa trong lượt này: `recovery` (D111), `initials` (ô chọn chừa khoảng trống).
+- **Ghi chú:** (2026-12-14) RAM bản Rust: xem R5.28 và R6.30. Chưa đo lô 20 file đúng nghĩa (các E2E dùng mẫu nhỏ) và chưa có số Electron.
 - **Trạng thái:** 🔄
 
 ---
@@ -2708,6 +2710,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tiêu chí:** (1) E2E đạt; (2) MAN-2 có kết quả; (3) RAM lúc ký ghi cạnh Electron.
 - **Tính năng:** —
 - **Ghi chú:** (2026-12-14) Chạy 2026-12-14 qua `scripts` từng cái một (không dùng `e2e-native-all`, bỏ `token-diag` và hai `perf-*`), 115 script, 1293 PASS; số PASS của từng script ở mục "Báo cáo chạy E2E 2026-12-14" trong NOTES. Còn thiếu MAN-5 (chủ dự án xem ảnh và chốt). `certs-dialog` 18 PASS, `sig-studio` 15, `sign-flow` 6, `sign-dialog` 11, `sign-place` 9, `sign-certify` 30, `verify-states` 11. MAN-2 (R6.18, R6.19) chưa làm (cần token thật, D108). RAM lúc ký: chưa đo.
+- **Ghi chú:** (2026-12-14) RAM lúc ký, chỉ số bản Rust (`scripts/measure-native-ram.ps1` lấy mẫu mỗi 200 ms: chef-app cộng chef-core và tiến trình con): `sign-flow` đỉnh 277 MB (chef-app 119, lõi 162), `sign-dialog` đỉnh 281 MB (chef-app 121, lõi 160), tài liệu mẫu nhỏ. Chưa có số Electron cùng kịch bản nên tiêu chí 3 chưa đóng.
 - **Trạng thái:** 🔄
 
 ---
