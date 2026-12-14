@@ -330,7 +330,7 @@ pub struct Viewer {
     /// Số bản sửa đã áp tại chỗ (`Applied` không đổi `document_generation`): khóa dòng đổi theo nó.
     text_revision: u64,
     /// Ô nhập của khung sửa đoạn (R7.02): có IME, chọn sẵn vùng đã bôi đen (D70).
-    text_session_input: Entity<TextInput>,
+    text_session_input: Entity<chef_ui::text_area::TextArea>,
     text_session_focus_pending: bool,
     /// Đang kéo chuột chọn chữ trong chế độ Sửa chữ.
     text_dragging: bool,
@@ -5000,9 +5000,9 @@ impl Viewer {
         let save_focus = cx.focus_handle();
         let bookmark_title = cx.new(|cx| TextInput::new(cx, i18n::t("bookmarks.titlePlaceholder")));
         let text_session_input = cx.new(|cx| {
-            let mut input = TextInput::new(cx, "");
-            input.set_blink(true);
-            input
+            let mut area = chef_ui::text_area::TextArea::new(cx);
+            area.set_blink(true);
+            area
         });
         let text_session_subscription = cx.subscribe(
             &text_session_input,
@@ -6800,6 +6800,7 @@ impl Viewer {
                 "inputText": input.text(),
                 "inputAnchor": anchor,
                 "inputCaret": caret,
+                "inputRows": input.rows(),
             })
         });
         serde_json::json!({
@@ -11340,6 +11341,11 @@ impl Render for Viewer {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &ActivateFormWidget, window, cx| {
+                    if this.text_edit.session.is_some() {
+                        // Khung sửa đang mở: phím cách là chữ gõ vào khung, không phải lệnh của viewer.
+                        cx.propagate();
+                        return;
+                    }
                     if this.activate_focused_form_widget(window, cx) || this.request_text_edit(cx) {
                         cx.stop_propagation();
                     } else {
@@ -12197,21 +12203,25 @@ impl Render for Viewer {
                     let (left, top, right, _bottom) =
                         self.rect_to_view(i, l as f32, t as f32, r as f32, b as f32);
                     let font_px = (session.font_size as f32 * zoom).max(8.0);
+                    let frame_w = ((right - left) * zoom + 8.0).max(120.0);
+                    // Chữ dàn theo bề rộng đoạn trên trang (trừ viền 2 px mỗi bên), Enter xuống dòng cứng.
+                    let wrap_w = frame_w - 4.0;
+                    self.text_session_input
+                        .update(cx, |area, cx| area.set_metrics(font_px, Some(wrap_w), cx));
+                    let rows = self.text_session_input.read(cx).rows() as f32;
                     text_frame_debug = Some([
                         cb_x + x + left * zoom - 4.0,
                         cb_y + y + top * zoom - 3.0,
-                        ((right - left) * zoom + 8.0).max(120.0),
-                        font_px * 1.4 + 6.0,
+                        frame_w,
+                        rows * (font_px * 1.3).max(8.0) + 4.0,
                     ]);
-                    self.text_session_input
-                        .update(cx, |input, cx| input.set_font_px(Some(font_px), cx));
                     children.push(
                         div()
                             .id("tedit-session")
                             .absolute()
                             .left(px(x + left * zoom - 4.0))
                             .top(px(y + top * zoom - 3.0))
-                            .w(px(((right - left) * zoom + 8.0).max(120.0)))
+                            .w(px(frame_w))
                             .bg(rgb(palette.surface))
                             .border_2()
                             .border_color(rgb(palette.accent))

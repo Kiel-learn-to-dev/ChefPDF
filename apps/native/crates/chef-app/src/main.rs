@@ -619,6 +619,7 @@ fn main() {
             #[cfg(windows)]
             let mut instance_server = instance_server;
             chef_ui::text_input::bind_keys(cx);
+            chef_ui::text_area::bind_keys(cx);
             chef_ui::button::bind_keys(cx);
             chef_ui::dialog::bind_keys(cx);
             chef_ui::choice::bind_keys(cx);

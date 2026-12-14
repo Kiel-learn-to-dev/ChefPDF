@@ -15,6 +15,8 @@ pub mod schema_form;
 pub mod select;
 pub mod tabs;
 pub mod task_dialog;
+pub mod text_area;
+pub mod text_area_layout;
 pub mod text_buffer;
 pub mod text_input;
 pub mod thumbnail;
