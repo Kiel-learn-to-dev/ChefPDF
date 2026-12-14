@@ -70,6 +70,7 @@ mod export_model;
 #[cfg(windows)]
 mod file_assoc;
 mod find;
+mod find_replace_dialog;
 mod find_replace_model;
 mod font_fallback;
 mod format_bar;

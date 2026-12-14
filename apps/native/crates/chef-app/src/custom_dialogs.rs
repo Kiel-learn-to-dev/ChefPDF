@@ -426,7 +426,7 @@ pub static CUSTOM: &[CustomSpec] = &[
         DOC_EDIT,
         &["text.findReplace"],
         false,
-        crate::doc_tools_dialogs::open,
+        crate::find_replace_dialog::open,
     ),
     spec(
         C::EditParagraph,

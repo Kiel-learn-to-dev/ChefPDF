@@ -182,6 +182,39 @@ pub fn summarize(d: &Data) -> Summary {
     }
 }
 
+/// Lời báo sau "Thay tất cả" (bản sửa đã áp): "Đã thay N chỗ trên P trang." và các dòng đã đổi font. `None`
+/// khi `data` không phải câu trả lời của một lần thay thật.
+pub fn applied_note(data: &Value) -> Option<String> {
+    use chef_ui::i18n::{t, t_with};
+    if data.get("preview").and_then(Value::as_bool) != Some(false) || data.get("replaced").is_none()
+    {
+        return None;
+    }
+    let d = parse_data(data);
+    if d.replaced == 0 {
+        return Some(t("findReplace.none"));
+    }
+    let s = summarize(&d);
+    let mut note = t_with(
+        "findReplace.done",
+        &[
+            ("count", &s.replaced.to_string()),
+            ("pages", &s.pages.len().to_string()),
+        ],
+    );
+    if s.substitutions > 0 {
+        note.push(' ');
+        note.push_str(&t_with(
+            "findReplace.substituted",
+            &[
+                ("count", &s.substitutions.to_string()),
+                ("fonts", &s.fonts.join(", ")),
+            ],
+        ));
+    }
+    Some(note)
+}
+
 /// Khung tô sáng của các chỗ khớp xem trước: (trang, hình chữ nhật).
 pub fn highlights(matches: &[Match]) -> Vec<(u64, [f64; 4])> {
     matches.iter().map(|m| (m.page_index, m.rect)).collect()
@@ -313,5 +346,27 @@ mod tests {
         assert_eq!(s.skipped_by_reason["locked"], 1);
         assert_eq!(highlights(&d.matches)[0], (2, [1.0, 2.0, 3.0, 4.0]));
         assert!(d.preview);
+    }
+
+    #[test]
+    fn the_applied_note_counts_places_and_pages() {
+        use chef_ui::i18n::{t, t_with};
+        let done = json!({
+            "preview": false, "replaced": 6,
+            "matches": [
+                {"pageIndex":0,"lineId":"a","before":"x","after":"y","rect":[1,2,3,4]},
+                {"pageIndex":1,"lineId":"b","before":"x","after":"y","rect":[1,2,3,4]},
+                {"pageIndex":3,"lineId":"c","before":"x","after":"y","rect":[1,2,3,4]}
+            ],
+            "fontSubstitutions": [], "skipped": []
+        });
+        assert_eq!(
+            applied_note(&done).as_deref(),
+            Some(t_with("findReplace.done", &[("count", "6"), ("pages", "3")]).as_str())
+        );
+        let none = json!({"preview": false, "replaced": 0, "matches": []});
+        assert_eq!(applied_note(&none), Some(t("findReplace.none")));
+        assert_eq!(applied_note(&json!({"preview": true, "replaced": 0})), None);
+        assert_eq!(applied_note(&json!({"paragraphId": "P0"})), None);
     }
 }

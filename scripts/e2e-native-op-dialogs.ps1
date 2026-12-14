@@ -266,21 +266,25 @@ pdf.save(sys.argv[1])
     # 6. OpMode::Revision - text.findReplace + Undo (R7.10)
     # -----------------------------------------------------------------------
     $rev0 = Get-CurrentRevisionIndex
-    Open-Command 'tim thay' 'Tìm và thay thế' 'op-text.findReplace'
-    ClickControl 'schema-TextFindReplaceParams-find'
+    # Hộp thoại viết tay (find_replace_dialog.rs); e2e-native-find-replace.ps1 kiểm phần còn lại.
+    Open-Command 'tim thay' 'Tìm và thay thế' 'fr-find'
+    ClickControl 'fr-find'
     Send 'char page' | Out-Null
-    ClickControl 'schema-TextFindReplaceParams-replace'
+    ClickControl 'fr-replace'
     Send 'char Sheet' | Out-Null
-    ClickControl 'op-text.findReplace-run'
+    # Chỉ các trang đã chọn: khoảng trang điền sẵn trang đang xem.
+    ClickControl 'fr-pages'
+    WaitFor { $c = Ctrl (State) 'fr-range'; $null -ne $c -and $c.value -eq '1' } 'page range holds the current page'
+    ClickControl 'find-replace-dialog-run'
     WaitFor {
         $s = State
         $undo = Ctrl $s 'viewer-undo'
-        return ($null -eq (Ctrl $s 'op-text.findReplace') -and (Get-CurrentRevisionIndex) -gt $rev0 -and $null -ne $undo -and (-not $undo.disabled))
+        return ($null -eq (Ctrl $s 'fr-find') -and (Get-CurrentRevisionIndex) -gt $rev0 -and $null -ne $undo -and (-not $undo.disabled))
     } 'text.findReplace applied and reloaded' 60
     Expect 'R7.10 text.findReplace created a revision' ((Get-CurrentRevisionIndex) -gt $rev0) "got rev $((Get-CurrentRevisionIndex))"
     $latest = Get-ChildItem -LiteralPath (Join-Path $dataDir 'sessions') -Recurse -Filter '*.pdf' | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
     $texts = Run-Py 'import pypdfium2 as p,sys; d=p.PdfDocument(sys.argv[1]); print(" | ".join(d[i].get_textpage().get_text_range().strip() for i in range(len(d))))' @($latest.FullName)
-    # Mặc định chỉ trang đang xem (trường pages điền sẵn): trang 1 đổi, trang 2 giữ nguyên.
+    # Chỉ trang đang xem: trang 1 đổi, trang 2 giữ nguyên.
     Expect 'R7.10 current page changed to Sheet, other page untouched' ($texts -match 'Hello Sheet 1' -and $texts -match 'Hello Page 2' -and $texts -notmatch 'Hello Page 1') "got '$texts'"
     Send 'action undoedit' | Out-Null
     WaitFor { (Get-CurrentRevisionIndex) -eq $rev0 } 'text.findReplace undone'

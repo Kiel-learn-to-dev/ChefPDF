@@ -105,6 +105,7 @@ actions!(
         UndoEdit,
         RedoEdit,
         SaveEdit,
+        OpenFindReplace,
         SaveEditAs,
         RetryRevisionReload,
         SetTwoPage,
@@ -154,6 +155,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-z", UndoEdit, Some("Viewer")),
         KeyBinding::new("ctrl-y", RedoEdit, Some("Viewer")),
         KeyBinding::new("ctrl-s", SaveEdit, Some("Viewer")),
+        KeyBinding::new("ctrl-h", OpenFindReplace, Some("Viewer")),
         KeyBinding::new("ctrl-shift-r", RetryRevisionReload, Some("Viewer")),
         KeyBinding::new("delete", ObjectDelete, Some("ObjectSelected")),
         KeyBinding::new("left", ObjectNudgeLeft, Some("ObjectSelected")),
@@ -3166,6 +3168,8 @@ impl Viewer {
                             .map(|lines| crate::op_dialog::joined_note(&lines))
                             // Thay font, ký tự thiếu, chữ tràn của một đoạn vừa ghi: báo một lần (R7.06).
                             .or_else(|| crate::font_fallback::applied_note(data))
+                            // Tìm và thay: số chỗ đã thay trên bao nhiêu trang (R7.10).
+                            .or_else(|| crate::find_replace_model::applied_note(data))
                     }),
                 };
                 if let Err(std::sync::mpsc::SendError(OperationResult::Applied { doc, .. })) =
@@ -4766,6 +4770,11 @@ impl Viewer {
                     self.text_reselect = Some(re);
                 }
                 self.text_revision = self.text_revision.wrapping_add(1);
+                // Khung vừa ghi biến mất cùng tiêu điểm của nó: trả tiêu điểm về trang để Ctrl+S, Ctrl+Z, Ctrl+H
+                // dùng được ngay (trước đây phải bấm chuột lại).
+                if self.text_edit.session.is_some() {
+                    self.viewer_focus_pending = true;
+                }
                 self.text_edit.close_session();
                 if std::mem::take(&mut self.text_draft_committing) {
                     self.text_edit.close_draft();
@@ -13110,6 +13119,14 @@ impl Render for Viewer {
                 }))
                 .on_action(cx.listener(|this, _: &SaveEdit, _window, cx| {
                     this.request_save(crate::paragraph_session::SaveKind::Save, cx)
+                }))
+                .on_action(cx.listener(|this, _: &OpenFindReplace, window, cx| {
+                    if let Some(index) = crate::custom_dialogs::CUSTOM
+                        .iter()
+                        .position(|spec| spec.kind == crate::custom_dialogs::Custom::FindReplace)
+                    {
+                        this.open_process(ProcessKind::Custom(index), window, cx);
+                    }
                 }))
                 .on_action(cx.listener(|this, _: &SaveEditAs, _window, cx| {
                     this.request_save(crate::paragraph_session::SaveKind::SaveAs, cx)
