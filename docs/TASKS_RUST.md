@@ -64,7 +64,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.03, R8.05, R8.06, R8.10, R8.11, R8.13, R8.14 ✅ 2026-12-15; R8.12, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.03, R8.05, R8.06, R8.10, R8.11, R8.13, R8.14, R8.16 ✅ 2026-12-15; R8.12, R8.17); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
 
 ## Tổng quan
 
@@ -3099,7 +3099,8 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **File:** `apps/native/crates/chef-app/src/autocrop.rs`
 - **E2E:** `crop-review`
 - **Tính năng:** L15
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15, ✅) Thuật toán là của lõi (mô tả nói "dùng `pageimg` của lõi"), không có `autocrop.rs`: `detect_page_quad` cổ điển (vùng sáng Otsu và tứ giác từ Hough, chấm theo cạnh, tương phản trong và ngoài, góc vuông; hạ điểm khi mơ hồ, tương phản yếu, cạnh nằm trên khung ảnh) cộng mô hình L20 qua `_best_quad`, dùng chung cho `pageimg.detectQuad`, `quadPreview`, `autoCrop`. Kiểm: (1) `test_photo_quad_corners_within_tolerance` (6 cảnh, kể cả phối cảnh 18° và 22°) và máy quét dưới `SCANNER_TOL`; (2) và (3) pytest mới `test_the_page_detector_scores_fingers_and_white_desks_as_r8_16_asks` qua đúng bộ dò của Operation: ngón tay đè mép dưới vẫn ra góc thật (sai dưới `PHOTO_TOL`) với điểm 0,888 (không tin hoàn toàn, dưới điểm 1,0 của cảnh sạch), giấy trên bàn gần cùng màu dưới 0,5 ở ba mẫu (0; 0,288; 0,008). Giao diện dùng bộ dò này ở R8.03 (`perspective`) và R8.17.
+- **Trạng thái:** ✅
 
 ### R8.17 · Dò viền: giao diện và điểm tin cậy · M
 - **Mô tả:** tự dò mọi trang, hiện lưới thumbnail có khung đè lên, trang dò kém được đánh dấu để chỉ sửa tay vài trang. Hoặc một khung cắt cho mọi trang, riêng trang chẵn và lẻ (khi chụp sách).

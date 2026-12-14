@@ -505,6 +505,32 @@ def _page_mask(quad: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     return page > 0
 
 
+def test_the_page_detector_scores_fingers_and_white_desks_as_r8_16_asks() -> None:
+    """R8.16 through the detector the operations use (classical plus the bundled L20 model):
+    a finger straddling the bottom edge still gives the true corners, with a score that is
+    not full trust; a sheet on a desk of nearly its own colour scores low."""
+    from chef_core.ops import pageimg as pageimg_ops
+
+    size = (1600, 1200)
+    covered = pageimg_ops._best_quad(_finger_over_the_bottom_edge(_SHEET, size))
+    assert quad_error(covered.corners, _SHEET, size) < PHOTO_TOL
+    assert 0.6 <= covered.confidence < 0.95
+    clean = pageimg_ops._best_quad(
+        photo_scene(size=size, quad=_SHEET, background="plain", noise=0.0).rgb
+    )
+    assert clean.confidence > covered.confidence
+    for seed in (0, 1, 2):
+        desk = photo_scene(
+            size=size,
+            background="plain",
+            bg_colour=(192, 190, 182),
+            paper_colour=(199, 197, 189),
+            noise=1.0,
+            seed=seed,
+        )
+        assert pageimg_ops._best_quad(desk.rgb).confidence < 0.5, seed
+
+
 def test_finger_fill_stays_on_the_sheet_and_leaves_the_desk_alone() -> None:
     """(a) The paper colour used for a finger must not be painted on the desk outside the sheet,
     which made a white bulge outside the page."""
