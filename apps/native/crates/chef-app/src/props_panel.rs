@@ -144,7 +144,11 @@ pub fn opacity_change(o: &PageObject, opacity: f64) -> Value {
 
 /// `content.duplicate`, lệch `DUPLICATE_OFFSET` xuống dưới bên phải.
 pub fn duplicate_change(o: &PageObject) -> Value {
-    duplicate_params(std::slice::from_ref(&o.id), DUPLICATE_OFFSET, DUPLICATE_OFFSET)
+    duplicate_params(
+        std::slice::from_ref(&o.id),
+        DUPLICATE_OFFSET,
+        DUPLICATE_OFFSET,
+    )
 }
 
 /// Màu đang có của một kênh (`#rrggbb` chữ thường), nếu lõi cho biết.
