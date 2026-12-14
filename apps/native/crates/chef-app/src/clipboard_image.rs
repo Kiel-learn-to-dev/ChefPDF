@@ -69,8 +69,31 @@ pub fn save_png(bytes: &[u8], dir: &Path) -> Result<PathBuf, ClipboardImageError
     Ok(path)
 }
 
+/// Cửa ngách cho E2E (chỉ khi `CHEF_E2E=1`): thay clipboard thật bằng biến `CHEF_E2E_CLIPBOARD_IMAGE`, để test
+/// không ghi vào clipboard của người dùng. Giá trị `none` là clipboard không có ảnh; giá trị khác là đường
+/// dẫn file ảnh. `None`: không áp dụng, đọc clipboard thật.
+fn e2e_override(
+    e2e: Option<&str>,
+    value: Option<&str>,
+) -> Option<Result<Vec<u8>, ClipboardImageError>> {
+    if e2e != Some("1") {
+        return None;
+    }
+    let value = value?;
+    if value == "none" {
+        return Some(Err(ClipboardImageError::Empty));
+    }
+    Some(std::fs::read(value).map_err(|_| ClipboardImageError::Invalid))
+}
+
 /// Lấy ảnh đầu tiên trên clipboard (nếu có) và lưu vào `dir`.
 pub fn capture_from_clipboard(cx: &gpui::App, dir: &Path) -> Result<PathBuf, ClipboardImageError> {
+    if let Some(result) = e2e_override(
+        std::env::var("CHEF_E2E").ok().as_deref(),
+        std::env::var("CHEF_E2E_CLIPBOARD_IMAGE").ok().as_deref(),
+    ) {
+        return save_png(&result?, dir);
+    }
     let item = cx.read_from_clipboard().ok_or(ClipboardImageError::Empty)?;
     let image = item
         .entries()
@@ -98,6 +121,31 @@ mod tests {
 
     fn temp(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!("chef-clip-{tag}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn e2e_clipboard_override_only_applies_in_e2e_mode() {
+        let dir = temp("override");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("in.png");
+        std::fs::write(&file, tiny_png()).unwrap();
+        let path = file.to_str().unwrap();
+        // Không ở chế độ E2E thì bỏ qua cửa ngách (clipboard thật được đọc).
+        assert!(e2e_override(None, Some(path)).is_none());
+        assert!(e2e_override(Some("0"), Some(path)).is_none());
+        assert!(e2e_override(Some("1"), None).is_none());
+        // "none" giả lập clipboard không có ảnh.
+        assert_eq!(
+            e2e_override(Some("1"), Some("none")),
+            Some(Err(ClipboardImageError::Empty))
+        );
+        // Đường dẫn file ảnh: trả byte của file.
+        assert_eq!(e2e_override(Some("1"), Some(path)), Some(Ok(tiny_png())));
+        // File không đọc được là ảnh hỏng, không phải "không có ảnh".
+        assert_eq!(
+            e2e_override(Some("1"), Some("Z:/khong/co/file.png")),
+            Some(Err(ClipboardImageError::Invalid))
+        );
     }
 
     #[test]
