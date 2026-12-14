@@ -20,21 +20,26 @@ pub struct WorkflowTile {
     pub flow: Value,
 }
 
-/// `workflow.samples` trả `{"samples": [{"name", "workflow"}]}`; mục thiếu tên hoặc quy trình bị bỏ.
-pub fn tiles_from_samples(data: &Value) -> Vec<WorkflowTile> {
-    data.get("samples")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|s| {
-                    let flow = s.get("workflow")?.clone();
-                    let name = s.get("name")?.as_str()?.to_string();
-                    Some(WorkflowTile { name, flow })
-                })
-                .collect()
+/// Quy trình mẫu của lõi (`core/chef_core/resources/workflows`), nhúng lúc build để màn hình Start hiện ô ngay
+/// mà không khởi động chef-core (R3.03: lõi chỉ chạy khi cần). Danh sách và thứ tự giống `workflow.samples`.
+const EMBEDDED_SAMPLES: [&str; 5] = [
+    include_str!("../../../../../core/chef_core/resources/workflows/01-nop-ho-so-online.json"),
+    include_str!("../../../../../core/chef_core/resources/workflows/02-phat-hanh-van-ban.json"),
+    include_str!("../../../../../core/chef_core/resources/workflows/03-chup-sach.json"),
+    include_str!("../../../../../core/chef_core/resources/workflows/04-gui-ban-sao-gon.json"),
+    include_str!("../../../../../core/chef_core/resources/workflows/05-ra-word.json"),
+];
+
+/// Ô quy trình mẫu cho màn hình Start, đọc từ bản nhúng; `workflow.run` kiểm lại quy trình khi chạy.
+pub fn embedded_tiles() -> Vec<WorkflowTile> {
+    EMBEDDED_SAMPLES
+        .iter()
+        .filter_map(|raw| {
+            let flow: Value = serde_json::from_str(raw).ok()?;
+            let name = flow.get("name")?.as_str()?.to_string();
+            Some(WorkflowTile { name, flow })
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 /// Kết quả lọc các đường dẫn được thả: `params` là tham số `workflow.run`, `rejected` là lý do bỏ.
@@ -129,6 +134,28 @@ pub fn summary(name: &str, report: &RunReport) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn embedded_samples_cover_every_core_sample_file() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../core/chef_core/resources/workflows");
+        let files = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .count();
+        let tiles = super::embedded_tiles();
+        assert_eq!(
+            tiles.len(),
+            files,
+            "thêm mẫu mới thì thêm vào EMBEDDED_SAMPLES"
+        );
+        assert!(
+            tiles
+                .iter()
+                .all(|t| !t.name.is_empty() && t.flow.get("steps").is_some())
+        );
+    }
+
     use super::*;
     use crate::workflow_model::read_run_report;
 
@@ -137,19 +164,6 @@ mod tests {
             name: "Nhẹ".into(),
             flow: json!({"id": "w", "steps": []}),
         }
-    }
-
-    #[test]
-    fn samples_without_name_or_workflow_are_dropped() {
-        let data = json!({"samples": [
-            {"name": "A", "workflow": {"id": "a"}},
-            {"workflow": {"id": "b"}},
-            {"name": "C"},
-        ]});
-        let tiles = tiles_from_samples(&data);
-        assert_eq!(tiles.len(), 1);
-        assert_eq!(tiles[0].name, "A");
-        assert!(tiles_from_samples(&json!({})).is_empty());
     }
 
     #[test]

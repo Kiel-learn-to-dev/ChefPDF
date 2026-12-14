@@ -1418,36 +1418,14 @@ impl DocumentHost {
         )
     }
 
-    /// Nạp quy trình mẫu cho màn hình Start (một lần).
-    fn request_start_workflows(&mut self, cx: &mut Context<Self>) {
+    /// Nạp quy trình mẫu cho màn hình Start (một lần), từ bản nhúng: không khởi động chef-core (R3.03).
+    fn request_start_workflows(&mut self) {
         if self.start_workflows_requested {
             return;
         }
-        let Some(supervisor) = self.supervisor.clone() else {
-            return;
-        };
         self.start_workflows_requested = true;
-        let task = cx.background_executor().spawn(async move {
-            let slot = crate::process::JobSlot::default();
-            crate::process::run_blocking(
-                &supervisor,
-                &crate::process::Target::None,
-                "workflow.samples",
-                &serde_json::json!({}),
-                &slot,
-            )
-        });
-        cx.spawn(async move |this, cx| {
-            let outcome = task.await;
-            let _ = this.update(cx, |host, cx| {
-                if let Ok(ok) = outcome {
-                    host.start_workflows = crate::drop_workflow::tiles_from_samples(&ok.data);
-                }
-                host.publish_start_workflows();
-                cx.notify();
-            });
-        })
-        .detach();
+        self.start_workflows = crate::drop_workflow::embedded_tiles();
+        self.publish_start_workflows();
     }
 
     fn run_debug_workflow_drop(
@@ -2045,7 +2023,7 @@ impl Render for DocumentHost {
             panes.into_any_element()
         } else {
             crate::debug::set_theme_dark(dark);
-            self.request_start_workflows(cx);
+            self.request_start_workflows();
             crate::start::build(
                 cx.entity(),
                 &recent_files,

@@ -2290,6 +2290,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** O8
 - **Ghi chú:** (2026-12-05) Màn hình Start có mục 'Quy trình mẫu' (`start.rs`, nạp `workflow.samples` một lần); thả file lên thẻ chạy `workflow.validate` rồi `workflow.run` trên luồng nền (`drop_workflow.rs`, `tabs_host.rs`), một file hay nhiều file một lô, file không phải PDF bị bỏ riêng, quy trình ghép thiếu file hoặc cần xem lại thì báo thay vì chạy (như Electron). 4 test `drop_workflow`; E2E `scripts/e2e-native-start-workflows.ps1` PASS 5/5, dùng lệnh debug `workflowdrop` giả lập thả (chưa thử kéo chuột thật từ Explorer). **Chưa làm:** bấm thẻ để mở trình tạo quy trình với mẫu đó, nút 'Xem kết quả', toast thay cho dòng thông báo, ảnh ui-audit, E2E kéo thả thật.
 - **Ghi chú:** (2026-12-10) Rà theo tiêu chí: chỉ còn duyệt hình (MAN-5) và kéo thả thật từ Explorer (kiểm thủ công, tạm đạt theo quy tắc dự án).
+- **Ghi chú:** (2026-12-14) Sửa lỗi lùi: màn hình Start gọi `workflow.samples` ngay khi mở nên khởi động chef-core, làm `recovery` hỏng ở kiểm tra "clean startup không khởi động chef-core" (R3.03). Nay ô quy trình mẫu đọc từ bản nhúng lúc build (`drop_workflow::embedded_tiles`, `include_str!` năm file của lõi; test đếm đủ file trong thư mục lõi nên thêm mẫu mới mà quên nhúng sẽ báo). `recovery` 9 PASS, `start-workflows` 5 PASS, `workflow-editor` 16 PASS.
 - **Trạng thái:** ✅
 
 ### R5.69 · Điểm kiểm M5 · —
