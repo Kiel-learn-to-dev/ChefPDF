@@ -2268,7 +2268,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `start-workflows`
 - **Tính năng:** O7
 - **Ghi chú:** (2026-12-05) Trình tạo quy trình (`workflow_editor.rs`) có nút 'Dùng quy trình mẫu': gọi `workflow.samples` của lõi, hiện danh sách mẫu, bấm một mẫu thì nạp vào trình sửa (giữ nguyên mọi trường). E2E `e2e-native-workflow-editor.ps1` PASS 5/5, trong đó mẫu đầu lưu ra khớp id và danh sách bước của lõi. **Chưa làm:** ô mẫu trên màn hình Start (`start.rs`), chạy mẫu trên file mẫu (cần hộp thoại lô R5.62), so từng mẫu với bản Electron, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Theo D105: tiêu chí 2: `e2e-native-workflow-editor.ps1` PASS thêm 6 kiểm, nạp từng mẫu trong số năm mẫu của lõi (`nop-ho-so-online`, `phat-hanh-van-ban`, `chup-sach`, `gui-ban-sao-gon`, `ra-word`) vào trình sửa rồi lưu: id và dãy thao tác khớp `workflow.samples` của lõi, nguồn chung với Electron. Tiêu chí 1: `core/tests/test_workflow_samples.py` (10 test đạt) chạy cả năm mẫu từ đầu đến cuối trên file mẫu, hai mẫu có bước ký (`nop-ho-so-online`, `phat-hanh-van-ban`) ký bằng PFX thử của bộ test, không đụng token; trình chạy lô của giao diện đã kiểm ở R5.62. Lưu ý: Mô tả liệt kê tên khác (Nhẹ, Chuẩn, Nét, Văn bản hành chính…) với năm mẫu thật của lõi; Nhẹ/Chuẩn/Nét là mức nén chứ không phải quy trình, chưa có mẫu "Văn bản hành chính", nên Mô tả cần sửa theo chủ dự án. Ô mẫu trên màn hình Start không thuộc tiêu chí, chưa làm. Chưa làm: ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.68 · Kéo thả file lên quy trình · S
 - **Mô tả:** kéo file vào một quy trình ở màn hình Start là chạy.

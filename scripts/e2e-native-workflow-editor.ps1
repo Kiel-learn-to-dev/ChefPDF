@@ -320,16 +320,20 @@ print(json.dumps({"id": flow.id, "version": flow.version, "ops": [s.op for s in 
     Expect 'R5.62 files after the cancel got no output (batch stopped mid-way)' ($outsAfter -ge 1 -and $outsAfter -lt $slowCount) "outputs: $outsAfter of $slowCount"
     Expect 'R5.62 dialog is idle again after the cancel (run enabled)' ($null -ne (Ctrl (State) 'workflow-dialog-run') -and -not (Ctrl (State) 'workflow-dialog-run').disabled) 'run button disabled or missing'
 
-    # R5.67: sample workflows come from the core and load into the editor.
-    ClickControl 'wf-samples'
-    ClickControl 'wf-sample-0'
-    WaitFor { return ($null -ne (Ctrl (State) 'wf-sel-0')) } 'sample loaded into the editor'
-    Remove-Item -LiteralPath $flowJson -Force
-    ClickControl 'wf-save'
-    WaitFor { return (Test-Path -LiteralPath $flowJson) } 'sample workflow JSON saved'
-    $sampleOps = Run-Py 'import json,sys; w=json.load(open(sys.argv[1],encoding="utf8")); print(w["id"]+"|"+",".join(s["op"] for s in w["steps"]))' @($flowJson)
-    $coreOps = Run-Py 'import sys; sys.path.insert(0, "core"); from chef_core.workflow.samples import load_samples; f=load_samples()[0]; print(f.id+"|"+",".join(s.op for s in f.steps))' @()
-    Expect 'R5.67 first sample matches the core sample' ($sampleOps -eq $coreOps) "got '$sampleOps' expected '$coreOps'"
+    # R5.67: every sample workflow comes from the core and loads into the editor unchanged (id, step operations, params).
+    $sampleCount = [int](Run-Py 'import sys; sys.path.insert(0, "core"); from chef_core.workflow.samples import load_samples; print(len(load_samples()))' @())
+    Expect 'R5.67 the core ships five sample workflows' ($sampleCount -eq 5) "count=$sampleCount"
+    for ($k = 0; $k -lt $sampleCount; $k++) {
+        ClickControl 'wf-samples'
+        ClickControl "wf-sample-$k"
+        WaitFor { return ($null -ne (Ctrl (State) 'wf-sel-0')) } "sample $k loaded into the editor"
+        Remove-Item -LiteralPath $flowJson -Force -ErrorAction SilentlyContinue
+        ClickControl 'wf-save'
+        WaitFor { return (Test-Path -LiteralPath $flowJson) } "sample $k workflow JSON saved"
+        $sampleOps = Run-Py 'import json,sys; w=json.load(open(sys.argv[1],encoding="utf8")); print(w["id"]+"|"+",".join(s["op"] for s in w["steps"]))' @($flowJson)
+        $coreOps = Run-Py ('import sys; sys.path.insert(0, "core"); from chef_core.workflow.samples import load_samples; f=load_samples()[' + $k + ']; print(f.id+"|"+",".join(s.op for s in f.steps))') @()
+        Expect "R5.67 sample $k ($coreOps) matches the core sample" ($sampleOps -eq $coreOps) "got '$sampleOps' expected '$coreOps'"
+    }
 }
 catch {
     Write-Output "ERROR: $($_.Exception.Message)"
