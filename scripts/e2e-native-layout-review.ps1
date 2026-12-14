@@ -136,7 +136,7 @@ function In-List([string]$Id) {
         $scale = [double]$st.controls.scale
         $c = Ctrl $st $Id
         $l = Ctrl $st 'review-blocks'
-        if ($null -eq $c -or $null -eq $c.bounds -or $null -eq $l) { throw "no bounds for $Id or the block list" }
+        if ($null -eq $c -or $null -eq $c.bounds -or $null -eq $l) { Start-Sleep -Milliseconds 300; continue }
         $cTop = [double]$c.bounds[1]; $cBottom = $cTop + [double]$c.bounds[3]
         $top = [double]$l.bounds[1] + 4; $bottom = [double]$l.bounds[1] + [double]$l.bounds[3] - 4
         if ($cTop -ge $top -and $cBottom -le $bottom) { return }
@@ -332,6 +332,10 @@ c.save()
     Expect 'R5.54 (1) the original wording of the edited paragraph is gone from the export' ($md -notlike '*Doanh thu quy nay tang truong*') 'old text still in export'
     ClickControl 'export-dialog-close'
     WaitFor { $null -eq (Ctrl (State) 'export-dialog') } 'export dialog closed'
+    Expect 'R5.54 the stashed copy of the reviewed model (document text) is deleted when the export dialog closes' (-not (Test-Path -LiteralPath $script:modelFile)) "still there: $script:modelFile"
+    # The "Rã tài liệu" command opens the same review screen.
+    Open-Command 'ra tai lieu' 'Rã tài liệu' 'review-dialog'
+    Expect 'R5.53 the "Rã tài liệu" command opens the review screen too' ($null -ne (Ctrl (State) 'review-analyze')) 'no review screen'
     Send 'quit' | Out-Null
     [void]$proc.WaitForExit(5000)
 }

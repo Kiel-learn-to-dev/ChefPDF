@@ -57,6 +57,15 @@ pub struct ExportDialog {
 
 impl EventEmitter<ProcessEvent> for ExportDialog {}
 
+impl Drop for ExportDialog {
+    /// Mô hình bố cục đã kiểm tra là bản chép tạm chứa chữ của tài liệu: xóa khi hộp thoại Xuất đóng.
+    fn drop(&mut self) {
+        if let Some(path) = &self.ctx.model_path {
+            crate::review_view::remove_stashed_model(path);
+        }
+    }
+}
+
 impl ProcessView for ExportDialog {
     fn runner(&self) -> &Runner {
         &self.runner

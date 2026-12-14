@@ -122,11 +122,24 @@ fn stash_model(path: &str) -> Result<String, String> {
     let name = source
         .file_name()
         .ok_or_else(|| "model path has no file name".to_string())?;
-    let dir = std::env::temp_dir().join("chef-pdf-review");
+    let dir = stash_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = dir.join(name);
     std::fs::copy(source, &target).map_err(|e| e.to_string())?;
     Ok(target.display().to_string())
+}
+
+/// Thư mục tạm chứa mô hình đã chép (`stash_model`).
+fn stash_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("chef-pdf-review")
+}
+
+/// Xóa bản chép mô hình, chỉ khi nó nằm trong thư mục chép tạm (không bao giờ xóa file ngoài đó).
+pub(crate) fn remove_stashed_model(path: &str) {
+    let path = std::path::Path::new(path);
+    if path.parent() == Some(stash_dir().as_path()) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 fn change_json(c: &Change) -> Value {
@@ -915,4 +928,25 @@ pub fn open(
         return None;
     }
     custom_dialogs::mount(window, cx, |cx| ReviewDialog::new(ctx, return_to, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stashed_models_are_removed_but_other_files_never() {
+        let source = std::env::temp_dir().join(format!("chef-review-src-{}", std::process::id()));
+        std::fs::create_dir_all(&source).unwrap();
+        let model = source.join("model-abc.json");
+        std::fs::write(&model, "{}").unwrap();
+        let stashed = stash_model(&model.display().to_string()).unwrap();
+        assert!(std::path::Path::new(&stashed).is_file());
+        remove_stashed_model(&stashed);
+        assert!(!std::path::Path::new(&stashed).exists());
+        // Ngoài thư mục chép tạm: giữ nguyên.
+        remove_stashed_model(&model.display().to_string());
+        assert!(model.is_file());
+        let _ = std::fs::remove_dir_all(&source);
+    }
 }
