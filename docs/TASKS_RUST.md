@@ -2561,6 +2561,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `signflow`
 - **Tính năng:** I28
 - **Ghi chú:** (2026-11-24, phiên cloud) `sign_request.rs`: `SignPrefs` và `clean_tsa_urls` (tối đa 5 máy chủ dấu thời gian).
+- **Ghi chú:** (2026-12-14) E2E mới `scripts/e2e-native-sign-tsa.ps1` PASS 4/4, ký bằng hộp thoại thật với máy chủ dấu thời gian RFC 3161 chạy tại máy (không gọi TSA thật; tiến trình máy chủ do script tự bật và tắt): `tsaUrls` trong cài đặt là [cổng đóng, máy chủ thật]; ký cấp B-T: file lưu ra có thuộc tính `signature_time_stamp_token` trong chữ ký và máy chủ thứ hai nhận yêu cầu (máy chủ đầu hỏng bị bỏ qua, không báo lỗi) (tiêu chí 1); ký cấp B-B với cùng cài đặt: không có dấu thời gian và không gọi máy chủ nào (tiêu chí 3). Hộp thoại chỉ có hai cấp B-B và B-T; B-LT và B-LTA chưa có trong giao diện, chưa kiểm. **Còn lại:** tiêu chí 2 "tùy chọn lưu theo mẫu": mẫu ký (`sign_template_model.rs`) chưa lưu cấp chữ ký và danh sách TSA (danh sách TSA nằm ở Cài đặt chung, cấp chữ ký chọn lại mỗi lần); cần chủ dự án chốt có đưa vào mẫu hay không. Mô tả "SHA-256" và "thiết lập chữ ký trong file" chưa có điều khiển riêng. Chưa làm: ảnh ui-audit.
 - **Trạng thái:** 🔄
 
 ### R6.22 · Ký chứng nhận (certify) · M
