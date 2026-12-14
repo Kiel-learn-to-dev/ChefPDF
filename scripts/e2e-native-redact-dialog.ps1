@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   Windows E2E for schema-driven OpDialog (Revision, Output, Standalone modes) and PickerDialog
@@ -148,11 +148,11 @@ pdf = pikepdf.new()
 font = pdf.make_indirect(pikepdf.Dictionary(
     Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica
 ))
-for label in ["CCCD 012345678901 lien he 0912345678 end", "Trang hai khong co gi"]:
+for label, extra in [("CCCD 012345678901 lien he 0912345678 end", "ngay 14/12/2026 ma 98765"), ("Trang hai khong co gi", "")]:
     pdf.add_blank_page(page_size=(612, 792))
     pg = pdf.pages[-1]
     pg.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
-    pg.Contents = pdf.make_stream(f"BT /F1 24 Tf 72 700 Td ({label}) Tj ET".encode())
+    pg.Contents = pdf.make_stream(f"BT /F1 24 Tf 72 700 Td ({label}) Tj ET BT /F1 24 Tf 72 650 Td ({extra}) Tj ET".encode())
 pdf.save(sys.argv[1])
 '@
     [void](Run-Py $mkSample @($samplePdf))
@@ -203,6 +203,64 @@ txt="".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
 print(("CCCD" in txt),("012345678901" in txt),("0912345678" in txt),("hai" in txt))'
     $res = Run-Py $probe @((Join-Path $dataDir 'sessions'))
     Expect 'R5.49 labels and other text kept, secrets gone from extracted text' ($res -eq 'True False False True') "got: $res"
+    # Criterion 1 with pikepdf too: the secrets are in no content stream and nowhere in the raw bytes of the new revision.
+    $probeRaw = @'
+import pikepdf, sys, glob, os
+files = sorted(glob.glob(sys.argv[1] + "/**/*.pdf", recursive=True), key=os.path.getmtime)
+path = files[-1]
+secrets = [b"012345678901", b"0912345678"]
+raw = open(path, "rb").read()
+found_raw = any(sec in raw for sec in secrets)
+found_stream = False
+with pikepdf.open(path) as pdf:
+    for obj in pdf.objects:
+        if isinstance(obj, pikepdf.Stream):
+            try:
+                data = obj.read_bytes()
+            except Exception:
+                continue
+            if any(sec in data for sec in secrets):
+                found_stream = True
+    pages = len(pdf.pages)
+print(found_raw, found_stream, pages)
+'@
+    $resRaw = Run-Py $probeRaw @((Join-Path $dataDir 'sessions'))
+    Expect 'R5.49 (1) pikepdf: the secrets are in no decoded stream and not in the raw file bytes' ($resRaw -eq 'False False 2') "got: $resRaw"
+    # Criterion 3: the black boxes sit exactly where the secrets were (boxes taken from the ORIGINAL file, pixels from the redacted one).
+    $probeBox = @'
+import sys, glob, os, numpy as np, pypdfium2 as pdfium
+original, sessions = sys.argv[1], sys.argv[2]
+files = sorted(glob.glob(sessions + "/**/*.pdf", recursive=True), key=os.path.getmtime)
+src = pdfium.PdfDocument(original)[0]
+tp = src.get_textpage()
+text = tp.get_text_range()
+H = src.get_height()
+red = pdfium.PdfDocument(files[-1])[0]
+sc = 3
+img = np.array(red.render(scale=sc).to_pil().convert("L")).astype(int)
+out = []
+for secret in ("012345678901", "0912345678", "CCCD"):
+    start = text.index(secret)
+    boxes = [tp.get_charbox(start + k) for k in range(len(secret))]
+    l = min(b[0] for b in boxes); r = max(b[2] for b in boxes)
+    b_ = min(b[1] for b in boxes); t_ = max(b[3] for b in boxes)
+    x0, x1 = int(l * sc), int(r * sc)
+    y0, y1 = int((H - t_) * sc), int((H - b_) * sc)
+    region = img[y0:y1, x0:x1]
+    out.append(round(float((region < 40).mean()), 2))
+print(*out)
+'@
+    $fr = (Run-Py $probeBox @($samplePdf, (Join-Path $dataDir 'sessions'))) -split '\s+'
+    Write-Host "INFO black fraction in the boxes (CCCD number, phone, label CCCD): $($fr -join ' ')"
+    Expect 'R5.49 (3) the black boxes cover the ID number and the phone number (>= 90% black pixels)' ([double]$fr[0] -ge 0.9 -and [double]$fr[1] -ge 0.9) "fractions: $($fr -join ' ')"
+    Expect 'R5.49 (3) the label that was not redacted is not boxed (< 50% black)' ([double]$fr[2] -lt 0.5) "fractions: $($fr -join ' ')"
+    $probeNeg = 'import pypdfium2 as p,sys,glob,os
+files=sorted(glob.glob(sys.argv[1]+"/**/*.pdf",recursive=True),key=os.path.getmtime)
+doc=p.PdfDocument(files[-1])
+txt=doc[0].get_textpage().get_text_range()
+print(("14/12/2026" in txt),("98765" in txt))'
+    $resNeg = Run-Py $probeNeg @((Join-Path $dataDir 'sessions'))
+    Expect 'R5.49 (2) a date and a five-digit number are not mistaken for an ID or a phone number and stay readable' ($resNeg -eq 'True True') "got: $resNeg"
     Send 'action undoedit' | Out-Null
     WaitFor { return ((Get-CurrentRevisionIndex) -eq 0) } 'redaction undone'
 }
