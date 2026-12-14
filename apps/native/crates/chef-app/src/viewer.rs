@@ -340,6 +340,8 @@ pub struct Viewer {
     source_password: Option<zeroize::Zeroizing<String>>,
     /// `modelPath` của bố cục đã kiểm tra, chỉ có trong lúc mở hộp thoại Xuất từ màn hình kiểm tra.
     export_model: Option<String>,
+    /// Khung ký đã kéo: (thế hệ tài liệu, trang từ 0, rect PDF). Hết hiệu lực khi tài liệu đổi (R6.17).
+    sign_box: Option<(u64, usize, [f64; 4])>,
     session_id: Option<String>,
     operation_rx: Option<Receiver<OperationResult>>,
     switch_rx: Option<Receiver<Result<PathBuf, String>>>,
@@ -1569,6 +1571,10 @@ impl Viewer {
             settings: Some(self.settings.clone()),
             render: self.doc.map(|doc| (self.handle.clone(), doc)),
             model_path: self.export_model.clone(),
+            placed_box: self
+                .sign_box
+                .filter(|(generation, ..)| *generation == self.document_generation)
+                .map(|(_, page, rect)| (page, rect)),
         }
     }
 
@@ -1765,6 +1771,22 @@ impl Viewer {
                 {
                     self.open_process(ProcessKind::Custom(index), window, cx);
                 }
+            }
+            ProcessEvent::PlaceSignBox => {
+                self.close_process(window, cx);
+                self.insert_image = Some(crate::insert_image::ImagePlacement::for_signature());
+                self.insert_image_drag = None;
+                self.object_mode = false;
+                self.object_sel = None;
+                self.object_rehit = None;
+                self.object_drag = None;
+                self.draw_tool = None;
+                self.draw_gesture = None;
+                self.forms_drawing = false;
+                self.forms_draw_drag = None;
+                self.selection = None;
+                self.message = Some(i18n::t("signDoc.dragHint"));
+                cx.notify();
             }
             ProcessEvent::OpenExport(model_path) => {
                 self.close_process(window, cx);
@@ -5026,6 +5048,7 @@ impl Viewer {
             source_fingerprint: None,
             source_password: None,
             export_model: None,
+            sign_box: None,
             session_id: None,
             operation_rx: None,
             switch_rx: None,
@@ -6917,7 +6940,7 @@ impl Viewer {
         }
     }
 
-    fn on_mouse_up(&mut self, ev: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(mut drag) = self.forms_draw_drag.take() {
             if drag.generation != self.document_generation {
                 cx.notify();
@@ -6949,6 +6972,28 @@ impl Viewer {
             }
             if let Some(point) = self.point_on_page(drag.page_index, ev.position) {
                 drag.cur = point;
+            }
+            if placement.as_ref().is_some_and(|p| p.for_signature) {
+                let height = self
+                    .page_sizes
+                    .get(drag.page_index)
+                    .map_or(0.0, |size| f64::from(size.1));
+                let rect = crate::insert_image::normalized_rect(drag.start, drag.cur, None);
+                match crate::sign_dialogs::dragged_user_rect(rect, height) {
+                    Some(user) => {
+                        self.sign_box = Some((self.document_generation, drag.page_index, user));
+                        self.message = None;
+                        if let Some(index) = crate::custom_dialogs::CUSTOM
+                            .iter()
+                            .position(|spec| spec.kind == crate::custom_dialogs::Custom::SignDoc)
+                        {
+                            self.open_process(ProcessKind::Custom(index), window, cx);
+                        }
+                    }
+                    None => self.message = Some(i18n::t("signDoc.boxTooSmall")),
+                }
+                cx.notify();
+                return;
             }
             if let Some(placement) = placement {
                 let rect = crate::insert_image::normalized_rect(

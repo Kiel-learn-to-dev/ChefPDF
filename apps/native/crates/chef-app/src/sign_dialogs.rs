@@ -282,6 +282,27 @@ pub fn bottom_right_rect(width: f64, height: f64) -> [f64; 4] {
     [x2 - bw, y1, x2, y1 + bh]
 }
 
+/// Khung ký nhỏ nhất kéo được (pt, mỗi chiều).
+const MIN_DRAG_PT: f64 = 12.0;
+
+/// Đổi khung người dùng kéo trên trang (pt, gốc trên trái, `[x0, y0, x1, y1]`) sang rect PDF (gốc dưới trái)
+/// cho `sign.pades`. `None` khi khung nhỏ hơn 12 pt mỗi chiều hoặc không hợp lệ (R6.17).
+pub fn dragged_user_rect(rect: [f32; 4], page_height: f64) -> Option<[f64; 4]> {
+    if rect.iter().any(|v| !v.is_finite()) || page_height <= 0.0 {
+        return None;
+    }
+    let [x0, y0, x1, y1] = rect.map(f64::from);
+    if x1 - x0 < MIN_DRAG_PT || y1 - y0 < MIN_DRAG_PT {
+        return None;
+    }
+    Some([
+        x0.max(0.0),
+        (page_height - y1).max(0.0),
+        x1,
+        page_height - y0,
+    ])
+}
+
 /// Địa chỉ TSA từ giá trị `tsaUrls` của cài đặt (mảng chuỗi); bỏ phần không phải chuỗi hay rỗng.
 pub fn tsa_urls_of(value: &Value) -> Vec<String> {
     value
@@ -354,6 +375,7 @@ pub struct SignDocDialog {
     error: Option<String>,
     pick_focus: FocusHandle,
     add_field_focus: FocusHandle,
+    drag_box_focus: FocusHandle,
     /// Tên ô ký rỗng có sẵn sẽ ký vào (lõi vẽ khung ngay trong ô đó; không gửi page/rect).
     pending_field: Option<String>,
     /// Ô ký của tài liệu (R6.23), đọc khi chọn "Ô ký có sẵn"; None khi chưa đọc.
@@ -421,6 +443,7 @@ impl SignDocDialog {
         return_to: FocusHandle,
         cx: &mut Context<Self>,
     ) -> Self {
+        let has_box = ctx.placed_box.is_some();
         let mut me = Self {
             reason_focus: (0..REASON_CHIPS).map(|_| cx.focus_handle()).collect(),
             reasons,
@@ -444,7 +467,7 @@ impl SignDocDialog {
                 }
                 input
             }),
-            placement: 0,
+            placement: if has_box { 4 } else { 0 },
             anchor: cx.new(|cx| TextInput::new(cx, t("signDoc.anchor"))),
             anchor_pos: 0,
             anchor_which: 0,
@@ -468,6 +491,7 @@ impl SignDocDialog {
             error: None,
             pick_focus: cx.focus_handle(),
             add_field_focus: cx.focus_handle(),
+            drag_box_focus: cx.focus_handle(),
             pending_field: None,
             fields: None,
             field_choice: 0,
@@ -980,6 +1004,20 @@ impl SignDocDialog {
                 };
                 self.finish(&signer, &options, Some(&placement), cx);
             }
+            4 => match self.ctx.placed_box {
+                Some((page, rect)) => {
+                    let placement = ResolvedPlacement {
+                        page: page as u64,
+                        rect,
+                        field_name: None,
+                    };
+                    self.finish(&signer, &options, Some(&placement), cx);
+                }
+                None => {
+                    self.error = Some(t("signDoc.noBoxError"));
+                    cx.notify();
+                }
+            },
             2 => self.resolve_anchor(signer, options, cx),
             3 => self.resolve_field(signer, options, cx),
             _ => self.finish(&signer, &options, None, cx),
@@ -1537,6 +1575,7 @@ impl Render for SignDocDialog {
         let add_field_entity = entity.clone();
         let pick_entity = entity.clone();
         let placement_entity = entity.clone();
+        let drag_box_entity = entity.clone();
         let level_entity = entity.clone();
         let anchor_input = self.anchor.clone();
         let certify_entity = entity.clone();
@@ -1547,6 +1586,7 @@ impl Render for SignDocDialog {
             "signDoc.bottomRight",
             "signDoc.byAnchor",
             "signDoc.byField",
+            "signDoc.byDrag",
         ]
         .iter()
         .map(|key| t(key).into())
@@ -1724,6 +1764,31 @@ impl Render for SignDocDialog {
                     }),
                 dark,
             ))
+            .when(self.placement == 4, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            Button::new("sign-drag-box", self.drag_box_focus.clone())
+                                .label(t("signDoc.dragBox"))
+                                .size(Size::Sm)
+                                .dark(dark)
+                                .on_click(move |_, _, cx| {
+                                    drag_box_entity.update(cx, |_, cx| {
+                                        cx.emit(ProcessEvent::PlaceSignBox);
+                                    });
+                                }),
+                        )
+                        .child(div().text_size(px(small)).child(match self.ctx.placed_box {
+                            Some((page, _)) => {
+                                t_with("signDoc.boxPlaced", &[("page", &(page + 1).to_string())])
+                            }
+                            None => t("signDoc.boxNone"),
+                        })),
+                )
+            })
             .when(self.placement == 2, |d| {
                 d.child(TextField::new("sign-anchor", t("signDoc.anchor"), anchor_input).dark(dark))
                     .child(self.anchor_section(dark, colors, small, cx))
@@ -2078,6 +2143,9 @@ impl Render for SignDocDialog {
         order.extend(self.reason_focus.iter().take(self.reasons.len()).cloned());
         order.push(self.location.read(cx).focus_handle(cx));
         order.push(select::trigger_focus("sign-placement", window, cx));
+        if self.placement == 4 {
+            order.push(self.drag_box_focus.clone());
+        }
         order.push(self.add_field_focus.clone());
         if self.placement == 2 {
             order.push(self.anchor.read(cx).focus_handle(cx));
@@ -2191,6 +2259,19 @@ pub fn open(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dragged_box_flips_to_pdf_space_and_rejects_tiny_boxes() {
+        // Trang cao 800 pt; khung kéo từ (100, 50) tới (300, 130) theo gốc trên trái.
+        let rect = super::dragged_user_rect([100.0, 50.0, 300.0, 130.0], 800.0).unwrap();
+        assert_eq!(rect, [100.0, 670.0, 300.0, 750.0]);
+        assert!(super::dragged_user_rect([10.0, 10.0, 20.0, 80.0], 800.0).is_none());
+        assert!(super::dragged_user_rect([f32::NAN, 0.0, 50.0, 50.0], 800.0).is_none());
+        assert!(super::dragged_user_rect([0.0, 0.0, 50.0, 50.0], 0.0).is_none());
+        // Khung kéo ra ngoài mép trái/dưới thì kẹp vào trang.
+        let clamped = super::dragged_user_rect([-5.0, 700.0, 60.0, 820.0], 800.0).unwrap();
+        assert_eq!((clamped[0], clamped[1]), (0.0, 0.0));
+    }
+
     use super::*;
     use serde_json::json;
 

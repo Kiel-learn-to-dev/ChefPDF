@@ -436,6 +436,7 @@ mod tests {
             settings: None,
             render: None,
             model_path: None,
+            placed_box: None,
         };
         assert_eq!(
             ExportDialog::default_output(&ctx, "docx"),

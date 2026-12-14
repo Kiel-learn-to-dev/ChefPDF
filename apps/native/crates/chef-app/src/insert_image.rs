@@ -8,6 +8,18 @@ use serde_json::{Value, json};
 pub struct ImagePlacement {
     pub path: PathBuf,
     pub natural_size: Option<(u32, u32)>,
+    /// Kéo khung để đặt chữ ký (R6.17), không phải chèn ảnh.
+    pub for_signature: bool,
+}
+
+impl ImagePlacement {
+    pub fn for_signature() -> Self {
+        Self {
+            path: PathBuf::new(),
+            natural_size: None,
+            for_signature: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +44,11 @@ pub fn load_placement(path: PathBuf) -> Result<ImagePlacement, String> {
         return Err("Only PNG and JPEG images are supported.".to_string());
     }
     let natural_size = image::image_dimensions(&path).ok();
-    Ok(ImagePlacement { path, natural_size })
+    Ok(ImagePlacement {
+        path,
+        natural_size,
+        for_signature: false,
+    })
 }
 
 /// Normalize start/cur into `[x0, y0, x1, y1]`, fitting `natural_size` proportionally inside

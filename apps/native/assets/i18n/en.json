@@ -4979,6 +4979,13 @@
     "defaultApps": "Set Chef PDF as default…"
   },
   "signDoc": {
+    "byDrag": "Box dragged on the page",
+    "dragBox": "Drag a box on the page…",
+    "boxPlaced": "Box placed on page {{page}}.",
+    "boxNone": "No box placed yet.",
+    "dragHint": "Drag a box on the page to place the signature (Esc to cancel).",
+    "boxTooSmall": "The box is too small: drag a box larger than 12 pt on each side.",
+    "noBoxError": "No signature box yet: click \"Drag a box on the page…\" to place one.",
     "byField": "Existing field",
     "addField": "Add an empty signature field for someone else",
     "noEmptyField": "The document has no empty signature field. Use “Add an empty signature field” first.",

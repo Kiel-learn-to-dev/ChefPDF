@@ -62,6 +62,8 @@ pub struct ProcessContext {
     pub render: Option<(chef_pdf::render::RenderHandle, chef_pdf::render::DocId)>,
     /// Mô hình bố cục đã kiểm tra (`modelPath`), để hộp thoại Xuất dùng thay cho phân tích lại.
     pub model_path: Option<String>,
+    /// Khung ký người dùng đã kéo trên trang (R6.17): (trang từ 0, [x0, y0, x1, y1] theo PDF, gốc dưới trái).
+    pub placed_box: Option<(usize, [f64; 4])>,
 }
 
 impl ProcessContext {
@@ -119,6 +121,8 @@ pub enum ProcessEvent {
     OpenCustom(crate::custom_dialogs::Custom),
     /// Đóng hộp thoại này rồi mở hộp thoại Xuất với mô hình bố cục đã kiểm tra (`modelPath`).
     OpenExport(String),
+    /// Đóng hộp thoại ký để người dùng kéo khung ký trên trang; xong thì mở lại hộp thoại ký (R6.17).
+    PlaceSignBox,
 }
 
 /// Kết quả một job đã xong.
@@ -782,6 +786,7 @@ mod tests {
             settings: None,
             render: None,
             model_path: None,
+            placed_box: None,
         };
         assert_eq!(ctx.bookmark_starts(1), Some(vec![1, 5]));
         assert_eq!(ctx.bookmark_starts(2), Some(vec![2, 6]));
