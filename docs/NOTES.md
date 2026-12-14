@@ -596,3 +596,5 @@ Các thay đổi ngày 2026-11-14 được viết trên Mac và chưa từng ch�
 - R1.12 chuyển ✅. `cargo fmt --all -- --check` và `cargo build -p chef-app` đạt. Script test một lần ở `%LOCALAPPDATA%\ChefPDF\e2e-native-system-theme-once.ps1`; không đưa vào repo vì nó thao tác registry Windows người dùng.
 
 - **2026-12-08 (R9.13, một phần):** Đo bản phát hành đóng gói: thư mục giải nén 335 MB, zip 139 MB; RAM với `pages1000.pdf` chỉ xem 84–95 MB, có lõi 87–99 MB cộng lõi 150 MB. Số liệu đầy đủ ở BLUEPRINT_RUST §11. Chưa có bộ cài NSIS và chưa đo lại Electron cùng kịch bản.
+
+- **2026-12-14 (D102):** Chủ dự án chốt bốn quyết định mô tả tính năng khi duyệt hàng đợi M5: bỏ Flate khỏi K3/R5.23, XLSX "chỉ bảng" nghĩa là bảng tách khỏi chữ thường (N4/R5.55), bảng không kẻ "không dò thành bảng" không thêm cảnh báo (N2/R5.52), và làm lệnh một chạm Số trang theo Nghị định 30 kèm danh sách chọn preset (F8/R5.35, đã làm trong `597df5c`). Ba mục đầu chỉ sửa tài liệu, E2E và docstring `xlsx.py`; lõi và Electron 1.3 không đổi. Ghi ở `docs/FEATURES.md` mục "Thay đổi sau khi chốt".

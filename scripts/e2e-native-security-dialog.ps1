@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   Windows E2E for schema-driven OpDialog (Revision, Output, Standalone modes) and PickerDialog
@@ -234,6 +234,8 @@ with pikepdf.open(sys.argv[1], password="Abc12345") as p: print("pages", len(p.p
     ClickControl 'sec-remove-run'
     Start-Sleep -Seconds 3
     $dbg = State
+    Write-Output "INFO wrong-password message: '$($dbg.message)'"
+    Expect 'R5.45 wrong password shows a Vietnamese error, not a silent close' ([string]$dbg.message -eq 'Mật khẩu không đúng.') "message='$($dbg.message)'"
     Expect 'R5.45 wrong password leaves the tab clean' (-not [bool](@($dbg.tabs)[0].dirty)) 'tab became dirty'
     Expect 'R5.45 wrong password is not retried automatically' ($null -eq (Ctrl $dbg 'security-dialog')) 'dialog state unexpected'
     Expect 'R5.45 wrong password makes no revision' ((Get-CurrentRevisionIndex) -eq $revBefore) "rev $((Get-CurrentRevisionIndex)) vs $revBefore"

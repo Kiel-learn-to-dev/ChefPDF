@@ -1998,7 +1998,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Ghi chú:** (2026-12-04) Nút 'Gỡ bảo vệ' có trong hộp thoại viết tay `security_dialogs.rs` (gửi `security.decrypt`, dùng mật khẩu gõ vào hoặc mật khẩu đã mở file); chưa có E2E riêng (đúng/sai mật khẩu, mở lại không cần mật khẩu) và chưa kiểm hiển thị lỗi sai mật khẩu ngay trong hộp thoại như Electron.
 - **Ghi chú:** (2026-12-05) `scripts/e2e-native-security-dialog.ps1` mở rộng: sau khi đặt mật khẩu và lưu, mở lại hộp thoại, gõ mật khẩu hiện tại vào ô gỡ, bấm 'Gỡ bảo vệ', lưu: file mở được không cần mật khẩu (pikepdf). PASS. Lưu ý: tab vừa đặt mật khẩu chưa có mật khẩu trong phiên nên phải gõ vào ô gỡ. **Chưa làm:** sai mật khẩu hiện lỗi ngay trong hộp thoại, ảnh ui-audit.
 - **Ghi chú:** (2026-12-10) E2E: gõ mật khẩu sai vào ô gỡ: không tạo revision, tab không dirty, hộp thoại đóng, không tự thử lại; mở lại gỡ bằng mật khẩu đúng thì file lưu mở được không cần mật khẩu. **Chưa làm:** khẳng định thông báo lỗi tiếng Việt hiện ra (lỗi đi qua đường lỗi chung của viewer, chưa có control để kiểm), ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) `e2e-native-security-dialog.ps1` đọc `(State).message` của viewer ngay sau khi gỡ bằng mật khẩu sai: đúng câu "Mật khẩu không đúng." (tiếng Việt, không đóng im lặng), không có revision, tab không dirty, hộp thoại đóng, không tự thử lại (tiêu chí 2); gỡ bằng mật khẩu đúng thì file lưu mở được không cần mật khẩu (tiêu chí 1 và 3). PASS, FAILS 0 (chạy sau `cargo build -p chef-app`). Chưa làm: ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.46 · Gỡ dữ liệu ẩn · S
 - **Mô tả:** xóa metadata, JavaScript, file đính kèm, lớp ẩn, ghi chú, lịch sử sửa. Operation `security.scrub`.
