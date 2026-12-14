@@ -1277,6 +1277,11 @@
       "unsupported": "Chưa hỗ trợ nhập {{field}} trong biểu mẫu này."
     },
     "options": {
+      "OverlayPageNumbersParams": {
+        "preset": {
+          "nd30": "Theo Nghị định 30/2020/NĐ-CP"
+        }
+      },
       "ExportBatchParams": {
         "format": {
           "md": "Markdown",

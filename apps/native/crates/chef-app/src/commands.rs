@@ -43,6 +43,9 @@ pub enum CommandAction {
     SmartSplitFile,
     /// Hộp thoại sinh từ schema, chỉ số trong `op_dialog::OPS`.
     Op(usize),
+    /// Như `Op` nhưng đặt sẵn một trường: (chỉ số trong `op_dialog::OPS`, tên trường, giá trị chữ). Lệnh một chạm,
+    /// ví dụ "Số trang theo Nghị định 30" mở Đánh số trang với `preset` đã chọn nd30.
+    OpWith(usize, &'static str, &'static str),
     /// Hộp thoại danh sách chọn, chỉ số trong `picker::PICKERS`.
     Picker(usize),
     /// Hộp thoại viết tay, chỉ số trong `custom_dialogs::CUSTOM`.
@@ -95,7 +98,7 @@ impl CommandAction {
             Self::RemoveBlankPages => Box::new(v::OpenRemoveBlank),
             Self::GridSplitPages => Box::new(v::OpenGridSplit),
             Self::SmartSplitFile => Box::new(v::OpenSmartSplit),
-            Self::Op(_) => Box::new(v::OpenOpDialog),
+            Self::Op(_) | Self::OpWith(..) => Box::new(v::OpenOpDialog),
             Self::Picker(_) => Box::new(v::OpenPickerDialog),
             Self::Custom(_) => Box::new(v::OpenCustomDialog),
             Self::SelectAllPages => Box::new(v::SelectAllPages),
@@ -570,15 +573,23 @@ pub fn viewer_commands(t: impl Fn(&str) -> String) -> CommandRegistry {
             A::Unavailable,
         )
         .keywords(["ky so", "sign pdf", "token"]),
-        Command::new(
-            "pages.decree30",
-            t("commands.decree30"),
-            t("palette.group.soon"),
-            A::Unavailable,
-        )
-        .keywords(["nghi dinh", "nghi dinh 30", "page number", "so trang"]),
     ] {
         commands.register(command);
+    }
+    // Lệnh một chạm: Đánh số trang với mẫu Nghị định 30/2020/NĐ-CP chọn sẵn (R5.35).
+    if let Some(index) = crate::op_dialog::OPS
+        .iter()
+        .position(|spec| spec.id == "overlay.pageNumbers")
+    {
+        commands.register(
+            Command::new(
+                "pages.decree30",
+                t("commands.decree30"),
+                t("palette.group.pages"),
+                A::OpWith(index, "preset", "nd30"),
+            )
+            .keywords(["nghi dinh", "nghi dinh 30", "page number", "so trang"]),
+        );
     }
     for (index, spec) in crate::op_dialog::OPS.iter().enumerate() {
         commands.register(
@@ -635,6 +646,29 @@ mod tests {
             assert_eq!(found.action, CommandAction::Op(index));
             assert!(found.is_available());
         }
+    }
+
+    #[test]
+    fn decree30_is_a_one_touch_command_that_preselects_the_preset_in_page_numbers() {
+        let registry = viewer_commands(|key| key.to_string());
+        let command = registry
+            .all()
+            .iter()
+            .find(|c| c.id == "pages.decree30")
+            .expect("lệnh Nghị định 30");
+        let index = crate::op_dialog::OPS
+            .iter()
+            .position(|s| s.id == "overlay.pageNumbers")
+            .expect("Đánh số trang là hộp thoại sinh từ schema");
+        assert_eq!(
+            command.action,
+            CommandAction::OpWith(index, "preset", "nd30")
+        );
+        assert!(command.is_available(), "lệnh không còn nằm ở nhóm 'sắp có'");
+        assert_eq!(command.group, "palette.group.pages");
+        // Trường và giá trị phải có thật trong hộp thoại, nếu không lệnh mở ra hộp thoại trống.
+        let spec = &crate::op_dialog::OPS[index];
+        assert!(spec.choice_fields().contains(&("preset", &["nd30"][..])));
     }
 
     fn commands() -> CommandRegistry {

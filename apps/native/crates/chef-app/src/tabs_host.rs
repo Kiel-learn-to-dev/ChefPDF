@@ -343,7 +343,10 @@ impl DocumentHost {
             return;
         };
         match command.action {
-            commands::CommandAction::Op(index) => cx.set_global(viewer::PendingOp(index)),
+            commands::CommandAction::Op(index) => cx.set_global(viewer::PendingOp(index, None)),
+            commands::CommandAction::OpWith(index, field, value) => cx.set_global(
+                viewer::PendingOp(index, Some(serde_json::json!({ field: value }))),
+            ),
             commands::CommandAction::Picker(index) => cx.set_global(viewer::PendingPicker(index)),
             commands::CommandAction::Custom(index) => cx.set_global(viewer::PendingCustom(index)),
             _ => {}

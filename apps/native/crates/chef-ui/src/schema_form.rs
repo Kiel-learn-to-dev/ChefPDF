@@ -330,6 +330,19 @@ impl FormSchema {
         }
     }
 
+    /// Đổi các ô chữ (kiểu `Literal` một giá trị của lõi, schema ghi `const`) thành danh sách chọn:
+    /// mỗi phần tử là (tên trường, các giá trị chọn được). Trường tùy chọn tự có mục "Không chọn".
+    /// Tên lạ hoặc trường không phải ô chữ bị bỏ qua.
+    pub fn expose_choices(&mut self, choices: &[(&str, &[&str])]) {
+        for (name, values) in choices {
+            if let Some(field) = self.fields.iter_mut().find(|f| f.name == *name)
+                && matches!(field.kind, FieldKind::Text { .. })
+            {
+                field.kind = FieldKind::Choice(values.iter().map(|v| Value::from(*v)).collect());
+            }
+        }
+    }
+
     /// Giá trị ban đầu cho mọi trường.
     pub fn initial_inputs(&self) -> BTreeMap<String, FieldInput> {
         self.fields
@@ -696,19 +709,22 @@ impl SchemaForm {
         dark: bool,
         cx: &mut Context<Self>,
     ) -> Result<Self, SchemaError> {
-        Self::new_with_json(root, def_name, dark, &[], cx)
+        Self::new_with_json(root, def_name, dark, &[], &[], cx)
     }
 
-    /// Như [`Self::new`], thêm ô JSON cho các trường lồng nhau có tên trong `json_fields`.
+    /// Như [`Self::new`], thêm ô JSON cho các trường lồng nhau có tên trong `json_fields` và danh sách chọn
+    /// cho các ô chữ có tên trong `choices` (xem [`FormSchema::expose_choices`]).
     pub fn new_with_json(
         root: &Value,
         def_name: &str,
         dark: bool,
         json_fields: &[&str],
+        choices: &[(&str, &[&str])],
         cx: &mut Context<Self>,
     ) -> Result<Self, SchemaError> {
         let mut schema = FormSchema::from_definition(root, def_name)?;
         schema.expose_json(json_fields);
+        schema.expose_choices(choices);
         let inputs = schema.initial_inputs();
         let mut texts = BTreeMap::new();
         let mut focus = BTreeMap::new();
@@ -1426,6 +1442,44 @@ mod tests {
             hand * 5 <= required,
             "quá nhiều trường bắt buộc không sinh được: {hand}/{required}"
         );
+    }
+
+    #[test]
+    fn a_single_value_field_can_be_exposed_as_an_optional_choice() {
+        // `preset` của Đánh số trang là `Literal["nd30"] | None`: mặc định là ô chữ, nên phải đổi sang danh sách chọn.
+        let mut schema = form("OverlayPageNumbersParams");
+        assert!(matches!(
+            field(&schema, "preset").kind,
+            FieldKind::Text { .. }
+        ));
+        schema.expose_choices(&[("preset", &["nd30"])]);
+        assert_eq!(
+            field(&schema, "preset").kind,
+            FieldKind::Choice(vec![json!("nd30")])
+        );
+        assert!(!field(&schema, "preset").required);
+        // Không chọn: khóa vắng mặt, lõi dùng giá trị tự đặt.
+        let mut inputs = schema.initial_inputs();
+        assert_eq!(inputs.get("preset"), Some(&FieldInput::Choice(None)));
+        inputs.insert("pages".into(), text("1-3"));
+        let none = schema.build(&inputs).expect("hợp lệ");
+        assert!(
+            none.get("preset").is_none(),
+            "không chọn thì không gửi preset: {none}"
+        );
+        // Chọn mục đầu: đúng dạng dây `preset: "nd30"`, struct sinh từ lõi đọc được.
+        inputs.insert("preset".into(), FieldInput::Choice(Some(0)));
+        let picked = schema.build(&inputs).expect("hợp lệ");
+        assert_eq!(picked["preset"], json!("nd30"));
+        let typed: chef_contracts::ops_types::OverlayPageNumbersParams =
+            serde_json::from_value(picked).expect("struct sinh đọc được");
+        assert_eq!(typed.preset.as_deref(), Some("nd30"));
+        // Tên không có trong biểu mẫu hoặc không phải ô chữ thì bỏ qua, không hỏng.
+        schema.expose_choices(&[("khongCo", &["x"]), ("startNumber", &["1"])]);
+        assert!(matches!(
+            field(&schema, "startNumber").kind,
+            FieldKind::Integer { .. }
+        ));
     }
 
     #[test]

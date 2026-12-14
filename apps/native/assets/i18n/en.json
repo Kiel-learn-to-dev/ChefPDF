@@ -1284,6 +1284,11 @@
       "unsupported": "{{field}} cannot be entered in this form yet."
     },
     "options": {
+      "OverlayPageNumbersParams": {
+        "preset": {
+          "nd30": "Per Decree 30/2020/ND-CP"
+        }
+      },
       "ExportBatchParams": {
         "format": {
           "md": "Markdown",

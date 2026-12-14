@@ -509,6 +509,7 @@ fn build_dialog_params(id: &str, pairs: &[(&str, &str)]) -> Value {
         .unwrap_or_else(|| panic!("không có {id}"));
     let mut schema = FormSchema::from_definition(&chef_contracts::ops_schema(), spec.def).unwrap();
     schema.expose_json(spec.json_fields());
+    schema.expose_choices(spec.choice_fields());
     let mut inputs = schema.initial_inputs();
     for (name, text) in pairs {
         let field = schema

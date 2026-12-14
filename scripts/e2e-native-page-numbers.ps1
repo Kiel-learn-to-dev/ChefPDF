@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
   Windows E2E for page numbering (overlay.pageNumbers, R5.35): number formats, Nghi dinh 30 preset, start number.
@@ -233,11 +233,25 @@ for i in range(len(doc)):
     out.append({"top": top, "bottom": bottom, "all": tp.get_text_range().strip(), "cx": cx, "w": w})
 print(json.dumps(out, ensure_ascii=False))
 '@
-    function Apply-PageNumbers([hashtable]$Fields) {
+    # The decree preset is a drop-down: row 0 is "Không chọn", row 1 is the Decree 30 template.
+    $nd30Label = 'Theo Nghị định 30/2020/NĐ-CP'
+    function Pick-Preset() {
+        $id = $prefix + 'preset'
+        Ensure-Visible $id
+        ClickControl $id
+        Start-Sleep -Milliseconds 150
+        Send 'key 40' | Out-Null
+        Start-Sleep -Milliseconds 100
+        Send 'key 13' | Out-Null
+        WaitFor { (Ctrl (State) $id).value -eq $nd30Label } "preset shows '$nd30Label' (now '$((Ctrl (State) $id).value)')"
+    }
+    function Apply-PageNumbers([hashtable]$Fields, [string]$Query = 'danh so trang', [string]$Title = 'Đánh số trang') {
         # -1 until the first operation creates the session metadata; revision 0 is the opened file.
         $rev0 = [math]::Max(0, (Get-CurrentRevisionIndex))
-        Open-Command 'danh so trang' 'Đánh số trang' $dialogId
-        foreach ($name in $Fields.Keys) { Set-Field $name ([string]$Fields[$name]) }
+        Open-Command $Query $Title $dialogId
+        foreach ($name in $Fields.Keys) {
+            if ($name -eq 'preset') { Pick-Preset } else { Set-Field $name ([string]$Fields[$name]) }
+        }
         Ensure-Visible "$dialogId-run"
         ClickControl "$dialogId-run"
         WaitFor {
@@ -278,6 +292,22 @@ print(json.dumps(out, ensure_ascii=False))
     Expect 'R5.35 nd30: page 2 shows 2 and page 3 shows 3 at the top' ($p[1].top -eq '2' -and $p[2].top -eq '3') "tops '$($p[1].top)' '$($p[2].top)'"
     Expect 'R5.35 nd30: nothing at the bottom, number centred on the page' ((Bottoms $p) -eq '||' -and $null -ne $p[1].cx -and [math]::Abs([double]$p[1].cx - [double]$p[1].w / 2) -lt 8) "bottoms '$(Bottoms $p)' cx=$($p[1].cx) w=$($p[1].w)"
     Expect 'R5.35 nd30: other pages keep their text' ($p[1].all -match 'Body Beta' -and $p[2].all -match 'Body Gamma') "texts '$($p[1].all)' '$($p[2].all)'"
+
+    # (4) One-touch command 'Số trang theo Nghị định 30' (Ctrl+K): opens Page numbers with the preset already chosen.
+    $rev0 = [math]::Max(0, (Get-CurrentRevisionIndex))
+    Open-Command 'nghi dinh' 'Số trang theo Nghị định 30' $dialogId
+    $shown = [string](Ctrl (State) ($prefix + 'preset')).value
+    Expect 'R5.35 the Decree 30 command opens Page numbers with the preset already chosen' ($shown -eq $nd30Label) "preset shows '$shown'"
+    ClickControl "$dialogId-cancel"
+    WaitFor { $null -eq (Ctrl (State) $dialogId) } 'dialog closed'
+    $p = Apply-PageNumbers ([ordered]@{ pages = '1-3' }) 'nghi dinh' 'Số trang theo Nghị định 30'
+    Expect 'R5.35 one-touch command: first page has no number, pages 2 and 3 show 2 and 3 at the top centre' (($p[0].all -eq 'Body Alpha') -and ($p[1].top -eq '2') -and ($p[2].top -eq '3') -and ((Bottoms $p) -eq '||')) "tops '$($p[1].top)' '$($p[2].top)' bottoms '$(Bottoms $p)' first '$($p[0].all)'"
+    # The plain command afterwards must start without the preset (the pre-selection belongs to the one-touch command only).
+    Open-Command 'danh so trang' 'Đánh số trang' $dialogId
+    $plain = [string](Ctrl (State) ($prefix + 'preset')).value
+    Expect 'R5.35 the plain Page numbers command starts with no preset' ($plain -ne $nd30Label) "preset shows '$plain'"
+    ClickControl "$dialogId-cancel"
+    WaitFor { $null -eq (Ctrl (State) $dialogId) } 'dialog closed'
 
     Send 'quit' | Out-Null
     [void]$proc.WaitForExit(5000)

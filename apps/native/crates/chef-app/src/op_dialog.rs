@@ -1019,6 +1019,16 @@ pub static OPS: &[OpSpec] = &[
 ];
 
 impl OpSpec {
+    /// Ô chữ chỉ nhận vài giá trị cố định của lõi (`Literal` một giá trị, schema ghi `const`) mà hộp thoại
+    /// phải hiện thành danh sách chọn: (tên trường, các giá trị).
+    pub fn choice_fields(&self) -> &'static [(&'static str, &'static [&'static str])] {
+        match self.id {
+            // Mẫu Nghị định 30/2020/NĐ-CP (R5.35); nhãn ở `schemaForm.options.*.preset.nd30`.
+            "overlay.pageNumbers" => &[("preset", &["nd30"])],
+            _ => &[],
+        }
+    }
+
     /// Trường lồng nhau nhập dạng JSON (ngoài các trường bắt buộc, tự thành ô JSON).
     pub fn json_fields(&self) -> &'static [&'static str] {
         match self.id {
@@ -1184,6 +1194,7 @@ impl OpDialog {
         spec: &'static OpSpec,
         ctx: ProcessContext,
         return_to: FocusHandle,
+        initial: Option<Value>,
         cx: &mut Context<Self>,
     ) -> Self {
         let root = chef_contracts::ops_schema();
@@ -1192,8 +1203,15 @@ impl OpDialog {
             .is_ok()
             .then(|| {
                 cx.new(|cx| {
-                    SchemaForm::new_with_json(&root, spec.def, dark, spec.json_fields(), cx)
-                        .unwrap_or_else(|_| unreachable!("đã kiểm schema ở trên"))
+                    SchemaForm::new_with_json(
+                        &root,
+                        spec.def,
+                        dark,
+                        spec.json_fields(),
+                        spec.choice_fields(),
+                        cx,
+                    )
+                    .unwrap_or_else(|_| unreachable!("đã kiểm schema ở trên"))
                 })
             });
         // Thân hộp thoại co theo nội dung nên ô nhập phải có chiều rộng rõ: Md trừ viền và lề 2 x SPACE_8.
@@ -1223,6 +1241,10 @@ impl OpDialog {
                 if matches!(spec.def, "OverlayQrCodeParams" | "OverlayBarcodeParams") {
                     form.set_text("x", "15", cx);
                     form.set_text("y", "15", cx);
+                }
+                // Giá trị lệnh một chạm đặt sẵn (ví dụ `preset: nd30`), áp sau cùng; khóa lạ bị bỏ qua.
+                if let Some(values) = &initial {
+                    form.apply_values(&[], values, cx);
                 }
             });
         }
@@ -1597,6 +1619,7 @@ mod tests {
         for spec in OPS {
             let mut schema = FormSchema::from_definition(&root, spec.def).unwrap();
             schema.expose_json(spec.json_fields());
+            schema.expose_choices(spec.choice_fields());
             for f in schema.unsupported_fields() {
                 if f.required {
                     missing.push(format!("{}.{} ({:?})", spec.id, f.name, f.kind));

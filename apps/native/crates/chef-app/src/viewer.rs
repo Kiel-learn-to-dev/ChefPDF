@@ -455,6 +455,8 @@ pub struct Viewer {
     page_context_root: Rc<Cell<Option<ContentBounds>>>,
     page_context_focus: Vec<FocusHandle>,
     pending_open_tabs: Vec<PathBuf>,
+    /// Giá trị đặt sẵn của hộp thoại sinh từ schema sắp mở (từ `PendingOp`); `open_process` lấy đi.
+    pending_op_values: Option<serde_json::Value>,
     /// Hộp thoại xử lý M5 đang mở (ghép, tách, cắt lề…), nếu có.
     process_host: Option<ProcessHost>,
     thumbnail_cache: HashMap<usize, Arc<RenderImage>>,
@@ -505,8 +507,9 @@ enum FormControlState {
     },
 }
 
-/// Chỉ số hộp thoại sinh từ schema mà lệnh vừa chọn muốn mở; bảng lệnh đặt trước khi gửi `OpenOpDialog`.
-pub struct PendingOp(pub usize);
+/// Chỉ số hộp thoại sinh từ schema mà lệnh vừa chọn muốn mở, kèm giá trị đặt sẵn cho các trường (lệnh một chạm);
+/// bảng lệnh đặt trước khi gửi `OpenOpDialog`.
+pub struct PendingOp(pub usize, pub Option<serde_json::Value>);
 
 impl gpui::Global for PendingOp {}
 
@@ -1680,6 +1683,7 @@ impl Viewer {
                 (entity.into(), sub)
             }
             ProcessKind::Op(_) => {
+                let initial = self.pending_op_values.take();
                 let Some(spec) = op_spec else {
                     return;
                 };
@@ -1689,8 +1693,9 @@ impl Viewer {
                 {
                     opened
                 } else {
-                    let entity =
-                        cx.new(|cx| crate::op_dialog::OpDialog::new(spec, ctx, return_to, cx));
+                    let entity = cx.new(|cx| {
+                        crate::op_dialog::OpDialog::new(spec, ctx, return_to, initial, cx)
+                    });
                     let sub = cx.subscribe_in(&entity, window, Self::on_process_event);
                     (entity.into(), sub)
                 }
@@ -5107,6 +5112,7 @@ impl Viewer {
             page_context_root: Rc::new(Cell::new(None)),
             page_context_focus: (0..23).map(|_| cx.focus_handle()).collect(),
             pending_open_tabs: Vec::new(),
+            pending_op_values: None,
             process_host: None,
             thumbnail_cache: HashMap::new(),
             thumbnail_pending: HashMap::new(),
@@ -10923,8 +10929,9 @@ impl Render for Viewer {
                     this.open_process(ProcessKind::GridSplit, window, cx)
                 }))
                 .on_action(cx.listener(|this, _: &OpenOpDialog, window, cx| {
-                    let index = cx.try_global::<PendingOp>().map(|p| p.0);
-                    if let Some(index) = index {
+                    let pending = cx.try_global::<PendingOp>().map(|p| (p.0, p.1.clone()));
+                    if let Some((index, values)) = pending {
+                        this.pending_op_values = values;
                         this.open_process(ProcessKind::Op(index), window, cx);
                     }
                 }))
