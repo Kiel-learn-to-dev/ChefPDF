@@ -53,6 +53,7 @@ pub enum Custom {
     // M8
     PageAdjust,
     Deskew,
+    Dewarp,
     Erase,
     Stains,
     Toc,
@@ -462,6 +463,22 @@ pub static CUSTOM: &[CustomSpec] = &[
         &["pageimg.deskew"],
         false,
         crate::deskew_dialog::open,
+    ),
+    spec(
+        C::Dewarp,
+        "dlg.dewarp",
+        "pageimg.dewarp.title",
+        "pages",
+        &[
+            "lam phang trang cong",
+            "dewarp",
+            "trang cong",
+            "do dong chu",
+        ],
+        DOC_EDIT,
+        &["pageimg.dewarp"],
+        false,
+        crate::dewarp_dialog::open,
     ),
     spec(
         C::Erase,

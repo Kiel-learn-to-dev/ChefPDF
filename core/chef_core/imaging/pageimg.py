@@ -228,28 +228,50 @@ def deskew(img: np.ndarray, *, max_angle: float = MAX_SKEW) -> tuple[np.ndarray,
     return corrected, angle, round(confidence, 3)
 
 
-def dewarp(img: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """Flatten gentle page curl using the shared curvature of long text lines.
+@dataclass(frozen=True)
+class DewarpFit:
+    """What :func:`dewarp_fit` found on a page (L13).
 
-    Returns ``(image, confidence, correction_px)``. Long, horizontally connected ink groups are
-    treated as text lines. Their local vertical centres are detrended, combined into a smooth
-    shared displacement field, and remapped vertically. Blank pages, short lines, and pages with
-    too little line evidence are returned unchanged with zero confidence. This classical method
-    handles cylindrical curl across the page width; it is not suitable for severe folds, arbitrary
-    perspective, or pages without several long text lines.
+    ``grid_x`` are fractions (0..1) of the image width; ``shift`` the vertical displacement at
+    each, in full-resolution pixels, mean 0: a positive shift means the text there sits lower than
+    a straight line and is moved up. ``lines`` are the detected text line centres, each a list of
+    (x, y) fractions of the image. ``reason`` says why nothing would be done (``NO_TEXT``,
+    ``FEW_LINES``, ``FLAT``, ``TOO_CURVED``), with zero confidence; None when a correction exists.
+    """
+
+    confidence: float
+    correction: float
+    grid_x: tuple[float, ...]
+    shift: tuple[float, ...]
+    lines: tuple[tuple[tuple[float, float], ...], ...]
+    reason: str | None
+
+
+def _no_fit(reason: str, lines: tuple[tuple[tuple[float, float], ...], ...] = ()) -> DewarpFit:
+    return DewarpFit(0.0, 0.0, (), (), lines, reason)
+
+
+def dewarp_fit(img: np.ndarray) -> DewarpFit:
+    """Find the shared curvature of the long text lines of a page (L13, the detection half).
+
+    Long, horizontally connected ink groups are treated as text lines. Their local vertical
+    centres are detrended and combined into one smooth displacement profile across the width.
+    Blank pages, short lines, and pages with too little line evidence give zero confidence and a
+    ``reason``. This classical method handles cylindrical curl across the page width; it is not
+    suitable for severe folds, arbitrary perspective, or pages without several long text lines.
     """
     cv2 = _cv2()
     gray = to_gray(img)
     h, w = gray.shape
     if min(h, w) < 80:
-        return img.copy(), 0.0, 0.0
+        return _no_fit("NO_TEXT")
 
     # Work at a bounded size, then scale the displacement back to the original image.
     small, scale = _fit(img, 1000)
     sh, sw = small.shape[:2]
     ink = _ink_mask(to_gray(small))
     if float(ink.mean()) / 255 < 0.002 or float(ink.mean()) / 255 > 0.35:
-        return img.copy(), 0.0, 0.0
+        return _no_fit("NO_TEXT")
 
     # Join letters within a line without joining adjacent rows of text.
     kw = max(9, sw // 24) | 1
@@ -258,6 +280,8 @@ def dewarp(img: np.ndarray) -> tuple[np.ndarray, float, float]:
     )
     count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, 8)
     curves: list[tuple[np.ndarray, np.ndarray]] = []
+    raw: list[tuple[np.ndarray, np.ndarray]] = []
+    found: list[tuple[tuple[float, float], ...]] = []
     bins = max(12, min(48, sw // 24))
     for label in range(1, count):
         x, y, cw, ch, area = (int(v) for v in stats[label])
@@ -280,12 +304,20 @@ def dewarp(img: np.ndarray) -> tuple[np.ndarray, float, float]:
             continue
         cx = np.asarray(centers)
         cy = np.asarray(values)
+        found.append(
+            tuple(
+                (round(float(a / sw), 4), round(float(b / sh), 4))
+                for a, b in zip(cx, cy, strict=True)
+            )
+        )
+        raw.append((cx / sw, cy))
         # Remove line tilt so only the common page curvature remains.
         slope, intercept = np.polyfit(cx, cy, 1)
         curves.append((cx / sw, cy - (slope * cx + intercept)))
+    lines = tuple(found)
 
     if len(curves) < 3:
-        return img.copy(), 0.0, 0.0
+        return _no_fit("FEW_LINES", lines)
 
     grid = np.linspace(0.08, 0.92, bins)
     residuals = np.full((len(curves), bins), np.nan, dtype=np.float32)
@@ -301,24 +333,76 @@ def dewarp(img: np.ndarray) -> tuple[np.ndarray, float, float]:
     )
     valid = np.isfinite(profile)
     if valid.sum() < bins * 0.6:
-        return img.copy(), 0.0, 0.0
-    profile = np.interp(np.arange(bins), np.flatnonzero(valid), profile[valid])
-    # Smooth the profile and remove its mean: a constant vertical offset has no effect.
-    profile = cv2.GaussianBlur(profile.astype(np.float32).reshape(1, -1), (0, 0), bins / 10).ravel()
+        return _no_fit("FEW_LINES", lines)
+    profile = _shared_curl(raw, grid).astype(np.float32)
     profile -= float(np.mean(profile))
     amplitude = float(np.percentile(profile, 95) - np.percentile(profile, 5)) / 2
-    if amplitude < 1.5 or amplitude > sh * 0.12:
-        return img.copy(), 0.0, 0.0
+    if amplitude < 1.5:
+        return _no_fit("FLAT", lines)
+    if amplitude > sh * 0.12:
+        return _no_fit("TOO_CURVED", lines)
 
-    x_grid = np.linspace(0, sw - 1, bins, dtype=np.float32)
-    dx = np.arange(sw, dtype=np.float32)
-    displacement = np.interp(dx, x_grid, profile).astype(np.float32)
-    # Convert the estimated small-image curve to full-resolution coordinates.
+    deviations = []
+    for column in residuals.T:
+        finite = column[np.isfinite(column)]
+        if finite.size:
+            deviations.extend(np.abs(finite - np.median(finite)).tolist())
+    residual = float(np.median(deviations)) if deviations else 5.0
+    confidence = float(np.clip((len(curves) - 2) / 5, 0.0, 1.0) * np.clip(1 - residual / 5, 0, 1))
     _sx, sy = scale
-    displacement *= float(sy)
+    grid_x = grid  # the profile was measured at these fractions of the width
+    return DewarpFit(
+        confidence=round(confidence, 3),
+        # Peak to peak (5th to 95th percentile) of the curve, in full-resolution pixels.
+        correction=round(amplitude * 2 * float(sy), 1),
+        grid_x=tuple(round(float(v), 5) for v in grid_x),
+        # The small-image curve in full-resolution pixels.
+        shift=tuple(round(float(v) * float(sy), 3) for v in profile),
+        lines=lines,
+        reason=None,
+    )
+
+
+def _shared_curl(lines: list[tuple[np.ndarray, np.ndarray]], grid: np.ndarray) -> np.ndarray:
+    """The curve all text lines share, at ``grid`` (fractions of the width), clamped to the text.
+
+    One least-squares fit over every line at once: each line has its own height and tilt, and all
+    share one smooth curve (the u^2, u^3 and u^4 terms, u = 2x - 1). Unlike detrending each line on
+    its own span and taking medians, lines of different lengths agree on one curve. Points far off
+    the first fit (descenders, joined marks) are dropped and the fit is repeated once."""
+    n = len(lines)
+    xs = np.concatenate([x for x, _ in lines])
+    ys = np.concatenate([y for _, y in lines])
+    owner = np.concatenate([np.full(len(x), i) for i, (x, _) in enumerate(lines)])
+    u = 2 * xs - 1
+    design = np.zeros((len(xs), 2 * n + 3))
+    design[np.arange(len(xs)), owner] = 1.0
+    design[np.arange(len(xs)), n + owner] = u
+    design[:, 2 * n :] = np.stack([u**2, u**3, u**4], axis=1)
+    keep = np.ones(len(xs), bool)
+    coeffs = np.zeros(2 * n + 3)
+    for _ in range(2):
+        coeffs = np.linalg.lstsq(design[keep], ys[keep], rcond=None)[0]
+        residual = ys - design @ coeffs
+        mad = float(np.median(np.abs(residual[keep])))
+        keep = np.abs(residual) <= max(3 * 1.4826 * mad, 1.0)
+    g = 2 * np.clip(grid, float(xs.min()), float(xs.max())) - 1
+    c2, c3, c4 = coeffs[2 * n :]
+    return np.asarray(c2 * g**2 + c3 * g**3 + c4 * g**4)
+
+
+def dewarp_apply(
+    img: np.ndarray, grid_x: tuple[float, ...] | list[float], shift: tuple[float, ...] | list[float]
+) -> np.ndarray:
+    """Move each column of the page vertically by the profile ``shift`` (full-resolution pixels at
+    the ``grid_x`` fractions of the width, linearly interpolated): the half of L13 that changes
+    pixels, shared by the detected and the hand-edited grid."""
+    cv2 = _cv2()
+    h, w = img.shape[:2]
+    xs = np.asarray(grid_x, np.float64) * (w - 1)
+    displacement = np.interp(np.arange(w), xs, np.asarray(shift, np.float64)).astype(np.float32)
     map_x = np.broadcast_to(np.arange(w, dtype=np.float32), (h, w)).copy()
     map_y = np.broadcast_to(np.arange(h, dtype=np.float32)[:, None], (h, w)).copy()
-    displacement = np.interp(np.arange(w), np.linspace(0, w - 1, sw), displacement)
     # remap maps each output pixel to its source coordinate, hence the inverse sign.
     map_y += displacement[None, :]
     out = cv2.remap(
@@ -329,14 +413,19 @@ def dewarp(img: np.ndarray) -> tuple[np.ndarray, float, float]:
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=_colour_tuple(paper_colour(img), img.ndim),
     )
-    deviations = []
-    for column in residuals.T:
-        finite = column[np.isfinite(column)]
-        if finite.size:
-            deviations.extend(np.abs(finite - np.median(finite)).tolist())
-    residual = float(np.median(deviations)) if deviations else 5.0
-    confidence = float(np.clip((len(curves) - 2) / 5, 0.0, 1.0) * np.clip(1 - residual / 5, 0, 1))
-    return np.asarray(out), round(confidence, 3), round(amplitude * 2, 1)
+    return np.asarray(out)
+
+
+def dewarp(img: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """Flatten gentle page curl using the shared curvature of long text lines.
+
+    Returns ``(image, confidence, correction_px)``: :func:`dewarp_fit` then :func:`dewarp_apply`.
+    Pages without a usable fit are returned unchanged with zero confidence.
+    """
+    fit = dewarp_fit(img)
+    if fit.reason is not None:
+        return img.copy(), 0.0, 0.0
+    return dewarp_apply(img, fit.grid_x, fit.shift), fit.confidence, fit.correction
 
 
 # -- illumination, denoise, tone (L3, L4, L12) ------------------------------------------------
@@ -1219,6 +1308,7 @@ def remove_color_stains(
 
 __all__ = [
     "A_RATIO",
+    "DewarpFit",
     "PageQuad",
     "SplitResult",
     "adjust_levels",
@@ -1229,6 +1319,8 @@ __all__ = [
     "detect_page_quad",
     "detect_paper_size",
     "dewarp",
+    "dewarp_apply",
+    "dewarp_fit",
     "erase_region",
     "find_skin_regions",
     "invert",

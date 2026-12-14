@@ -53,6 +53,7 @@ mod debug;
 #[path = "debug_stub.rs"]
 mod debug;
 mod deskew_dialog;
+mod dewarp_dialog;
 mod diag_model;
 mod diagnose;
 #[cfg(windows)]

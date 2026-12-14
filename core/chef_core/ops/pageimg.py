@@ -413,12 +413,35 @@ class DeskewParams(WireModel):
     jpeg_quality: Quality = 80
 
 
+class DewarpGrid(WireModel):
+    """A hand-checked flattening profile (R8.13, R8.14): vertical shift at points across the page.
+
+    ``x`` are increasing fractions (0..1) of the image width; ``shift`` the displacement there as a
+    fraction of the image height (positive: the text sits lower and is moved up), as
+    ``pageimg.dewarpDetect`` reports it."""
+
+    x: list[Unit] = Field(min_length=2, max_length=64)
+    # Detection rejects line groups taller than 0.12 of the page, so a detected profile stays far
+    # inside this bound (about 0.03 at the steepest curl it still finds); the margin is for edits.
+    shift: list[Annotated[float, Field(ge=-0.25, le=0.25)]] = Field(min_length=2, max_length=64)
+
+
+def _grid_px(grid: DewarpGrid, height: int) -> tuple[list[float], list[float]]:
+    if len(grid.x) != len(grid.shift) or any(b <= a for a, b in itertools.pairwise(grid.x)):
+        raise invalid_params("INVALID_GRID", {"points": len(grid.x)})
+    return list(grid.x), [v * height for v in grid.shift]
+
+
 class DewarpParams(WireModel):
     """Flatten gently curved text lines on scanned pages (L13)."""
 
     pages: list[PageIndex] | None = Field(default=None, description="0-based; default all.")
     min_confidence: float = Field(
         default=0.35, ge=0, le=1, description="Below this confidence the page is only reported."
+    )
+    grid: DewarpGrid | None = Field(
+        default=None,
+        description="Apply this profile instead of detecting one (the same on every page chosen).",
     )
     jpeg_quality: Quality = 88
 
@@ -550,7 +573,14 @@ def dewarp(ctx: OpContext, p: DewarpParams) -> OpOutput:
             if isinstance(dom, str):
                 rows.append({"pageIndex": index, "status": "skipped", "reason": dom})
                 continue
-            out, confidence, correction = pi.dewarp(_pixels(dom))
+            rgb = _pixels(dom)
+            if p.grid is not None:
+                xs, shift = _grid_px(p.grid, rgb.shape[0])
+                _replace_in_place(pdf, index, dom, pi.dewarp_apply(rgb, xs, shift), p.jpeg_quality)
+                changed.append(index)
+                rows.append({"pageIndex": index, "status": "done", "grid": True})
+                continue
+            out, confidence, correction = pi.dewarp(rgb)
             if confidence < p.min_confidence:
                 rows.append(
                     {
@@ -592,6 +622,9 @@ class DewarpPreviewParams(WireModel):
     """Read-only before/after previews for up to three pages."""
 
     pages: list[PageIndex] = Field(min_length=1, max_length=3)
+    grid: DewarpGrid | None = Field(
+        default=None, description="Preview this profile instead of the detected one."
+    )
 
 
 @operation(
@@ -616,7 +649,11 @@ def dewarp_preview(ctx: OpContext, p: DewarpPreviewParams) -> OpOutput:
                 rows.append({"pageIndex": index, "status": "skipped", "reason": dom})
                 continue
             original = _pixels(dom)
-            result, confidence, correction = pi.dewarp(original)
+            if p.grid is not None:
+                xs, shift = _grid_px(p.grid, original.shape[0])
+                result, confidence, correction = pi.dewarp_apply(original, xs, shift), 1.0, 0.0
+            else:
+                result, confidence, correction = pi.dewarp(original)
             stem = f"{ctx.job_id[:8]}-p{index}"
             original_path = out_dir / f"{stem}-original.png"
             result_path = out_dir / f"{stem}-result.png"
@@ -633,6 +670,59 @@ def dewarp_preview(ctx: OpContext, p: DewarpPreviewParams) -> OpOutput:
                 }
             )
     return OpOutput(changed_pages=[], data={"pages": rows})
+
+
+class DewarpDetectParams(WireModel):
+    """Detect the text lines and the flattening profile of one page; nothing changes (R8.13)."""
+
+    page_index: PageIndex
+    min_confidence: float = Field(default=0.35, ge=0, le=1)
+
+
+@operation(
+    id="pageimg.dewarpDetect",
+    title="Detect curved text lines",
+    group="pageimg",
+    params=DewarpDetectParams,
+)
+def dewarp_detect(ctx: OpContext, p: DewarpDetectParams) -> OpOutput:
+    """Report the detected text lines and the profile ``pageimg.dewarp`` would apply.
+
+    ``lines`` are polylines of (x, y) fractions of the image; ``grid`` is the profile in the form
+    ``pageimg.dewarp`` takes back (``grid``), so a checked or edited profile can be applied as is.
+    Status ``done``, ``review`` (``LOW_CONFIDENCE``) or ``skipped`` with ``NO_TEXT``,
+    ``FEW_LINES``, ``FLAT`` or ``TOO_CURVED``."""
+    with ctx.open_input() as pdf:
+        if p.page_index >= len(pdf.pages):
+            raise invalid_params("PAGE_OUT_OF_RANGE", {"pageIndex": p.page_index})
+        dom = _dominant(pdf, p.page_index)
+        if isinstance(dom, str):
+            return OpOutput(
+                changed_pages=[],
+                data={"pageIndex": p.page_index, "status": "skipped", "reason": dom},
+            )
+        rgb = _pixels(dom)
+    fit = pi.dewarp_fit(rgb)
+    height = rgb.shape[0]
+    row: dict[str, Any] = {
+        "pageIndex": p.page_index,
+        "confidence": fit.confidence,
+        "correctionPx": fit.correction,
+        "lines": [[list(point) for point in line] for line in fit.lines],
+        "pixelSize": [rgb.shape[1], height],
+    }
+    if fit.reason is not None:
+        row.update(status="skipped", reason=fit.reason)
+    else:
+        row["grid"] = {
+            "x": list(fit.grid_x),
+            "shift": [round(v / height, 5) for v in fit.shift],
+        }
+        if fit.confidence < p.min_confidence:
+            row.update(status="review", reason="LOW_CONFIDENCE")
+        else:
+            row["status"] = "done"
+    return OpOutput(changed_pages=[], data=row)
 
 
 # -- pageimg.enhance ------------------------------------------------------------------------

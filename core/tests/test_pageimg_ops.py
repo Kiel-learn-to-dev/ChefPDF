@@ -255,6 +255,89 @@ def test_dewarp_preview_is_rpc_read_only_and_returns_before_after_images(
     )
 
 
+def test_dewarp_detect_finds_the_true_lines_and_profile(harness: Harness, tmp_path: Path) -> None:
+    src = _image_pdf(tmp_path / "detect.pdf", [_curved_text_page()])
+    sid = _sid(harness, src)
+    before = _revision(harness, sid).read_bytes()
+    row = harness.op("pageimg.dewarpDetect", {"pageIndex": 0}, sid)["data"]
+    assert row["status"] == "done" and row["confidence"] >= 0.35
+    assert _revision(harness, sid).read_bytes() == before
+    h = row["pixelSize"][1]
+    # Nine rows of marks, each centred on base_y + 3 + 28 xn^2 (+1 on odd rows): compare.
+    assert len(row["lines"]) == 9
+    bases = list(range(120, 790, 82))
+    errors = []
+    for line in row["lines"]:
+        ys = [y * 900 for _, y in line]
+        base = min(bases, key=lambda b: abs(b + 3 - np.median(ys)))
+        odd = bases.index(base) % 2
+        for fx, fy in line:
+            xn = (fx * 700 - 350) / 350
+            errors.append(abs(fy * 900 - (base + 2.5 + odd * 2 + 28 * xn * xn)))
+    assert float(np.median(errors)) < 3.0
+    # The profile is the curve minus its mean: shift grows towards the edges by about 28 px.
+    xs = np.asarray(row["grid"]["x"])
+    shift = np.asarray(row["grid"]["shift"]) * h
+    truth = 28 * ((xs * 700 - 350) / 350) ** 2
+    truth -= truth.mean()
+    inner = (xs > 0.12) & (xs < 0.88)
+    assert float(np.corrcoef(shift[inner], truth[inner])[0, 1]) > 0.95
+    assert 0.85 < float(np.ptp(shift[inner]) / np.ptp(truth[inner])) < 1.15
+
+
+def test_the_steepest_detected_grid_goes_back_into_dewarp(harness: Harness, tmp_path: Path) -> None:
+    page = np.full((900, 700, 3), 248, np.uint8)
+    for base_y in range(40, 790, 82):  # 100 px of curl: about the most the line finder accepts
+        for x in range(75, 630, 12):
+            y = int(base_y + 100 * ((x - 350) / 350) ** 2)
+            if y + 5 < 900:
+                cv2.rectangle(page, (x, y), (x + 7, y + 5), (30, 30, 30), -1)
+    sid = _sid(harness, _image_pdf(tmp_path / "steep.pdf", [page]))
+    row = harness.op("pageimg.dewarpDetect", {"pageIndex": 0}, sid)["data"]
+    assert row["status"] == "done"
+    rows = _pages(harness.op("pageimg.dewarp", {"pages": [0], "grid": row["grid"]}, sid))
+    assert rows[0]["status"] == "done"
+
+
+def test_dewarp_detect_says_why_a_page_cannot_be_flattened(
+    harness: Harness, tmp_path: Path
+) -> None:
+    two = np.full((900, 700, 3), 250, np.uint8)
+    for base_y in (300, 420):  # two long lines: not enough to trust a page curve
+        for x in range(75, 630, 12):
+            cv2.rectangle(two, (x, base_y), (x + 7, base_y + 5), (30, 30, 30), -1)
+    src = _image_pdf(tmp_path / "nothing.pdf", [np.full((900, 700, 3), 250, np.uint8), two])
+    sid = _sid(harness, src)
+    blank = harness.op("pageimg.dewarpDetect", {"pageIndex": 0}, sid)["data"]
+    assert blank["status"] == "skipped" and blank["reason"] == "NO_TEXT" and "grid" not in blank
+    few = harness.op("pageimg.dewarpDetect", {"pageIndex": 1}, sid)["data"]
+    assert few["status"] == "skipped" and few["reason"] == "FEW_LINES"
+    assert len(few["lines"]) == 2  # the lines found are still reported
+
+
+def test_a_detected_grid_applies_like_auto_and_previews_like_it_applies(
+    harness: Harness, tmp_path: Path
+) -> None:
+    auto_src = _image_pdf(tmp_path / "auto.pdf", [_curved_text_page()])
+    auto_sid = _sid(harness, auto_src)
+    harness.op("pageimg.dewarp", {}, auto_sid)
+    auto = _rgb(_revision(harness, auto_sid)).astype(np.float64)
+
+    src = _image_pdf(tmp_path / "grid.pdf", [_curved_text_page()])
+    sid = _sid(harness, src)
+    grid = harness.op("pageimg.dewarpDetect", {"pageIndex": 0}, sid)["data"]["grid"]
+    preview = _pages(harness.op("pageimg.dewarpPreview", {"pages": [0], "grid": grid}, sid))[0]
+    rows = _pages(harness.op("pageimg.dewarp", {"pages": [0], "grid": grid}, sid))
+    assert rows[0]["status"] == "done"
+    applied = _rgb(_revision(harness, sid)).astype(np.float64)
+    assert float(np.abs(applied - auto).mean()) < 1.5  # the same profile, so the same page
+    with Image.open(preview["resultPath"]) as img:
+        shown = np.asarray(img.convert("RGB").resize((applied.shape[1], applied.shape[0])))
+    assert float(np.abs(shown.astype(np.float64) - applied).mean()) < 3.0
+    with pytest.raises(RpcFailure):
+        harness.op("pageimg.dewarp", {"grid": {"x": [0.5, 0.2], "shift": [0, 0]}}, sid)
+
+
 # -- deskew (L1) ------------------------------------------------------------------------------
 
 

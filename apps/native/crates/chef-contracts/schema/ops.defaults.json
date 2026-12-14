@@ -550,6 +550,9 @@
     "angle": 0.0,
     "minConfidence": 0.5
   },
+  "PageimgDewarpDetectParams": {
+    "minConfidence": 0.35
+  },
   "PageimgDewarpParams": {
     "minConfidence": 0.35,
     "jpegQuality": 88

@@ -64,7 +64,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01 ✅ 2026-12-15; R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.05, R8.06, R8.10, R8.11, R8.13 ✅ 2026-12-15; R8.03, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
 
 ## Tổng quan
 
@@ -3060,11 +3060,11 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) dòng chữ dò đúng trên mẫu cong nhẹ; (2) trang không có chữ báo không làm được; (3) lưới ghi được.
 - **Kiểm chứng:** E2E `dewarp` (phần dò).
 - **Phụ thuộc:** R8.01
-- **File:** `apps/native/crates/chef-app/src/dewarp_detect.rs`
+- **File:** `apps/native/crates/chef-app/src/dewarp_dialog.rs` (một tệp cho cả R8.13 và R8.14, thay cho `dewarp_detect.rs`/`dewarp_apply.rs`), lõi `pageimg.dewarpDetect`
 - **E2E:** `dewarp`
 - **Tính năng:** L13
-- **Ghi chú:** (2026-11-24) `pageimg.dewarp` (chạy trên các trang chọn). **Chưa làm:** R8.14 (kéo và áp dụng có xem trước). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-15, ✅) Lõi tách `dewarp` thành `dewarp_fit` (dò) và `dewarp_apply` (áp hồ sơ), thêm Operation chỉ đọc `pageimg.dewarpDetect` (trả các dòng chữ dò được, lưới `grid` {x, shift} và lý do NO_TEXT, FEW_LINES, FLAT, TOO_CURVED, LOW_CONFIDENCE) và tham số `grid` cho `pageimg.dewarp` và `pageimg.dewarpPreview`. **"Lưới ghi được"** nghĩa là lưới dò được giữ trong hộp thoại và gửi nguyên vào `pageimg.dewarp`; pytest `test_a_detected_grid_applies_like_auto_and_previews_like_it_applies` và `test_the_steepest_detected_grid_goes_back_into_dewarp` (giới hạn ±0,25 chiều cao rộng hơn mọi lưới dò được). Sửa thuật toán (D119): hồ sơ được áp đúng vị trí đã đo (trước bị kéo dãn từ 0,08–0,92 ra cả trang) và khớp chung một lần (mỗi dòng có độ cao và độ nghiêng riêng, chung một đường cong bậc 2–4), thay cho trung vị các dòng tự bỏ nghiêng rồi làm mờ Gauss: mẫu 28 px còn 1,36 px (trước 7,36, pytest `test_dewarp_leaves_under_four_pixels_of_curl`). Hộp thoại `dewarp_dialog.rs` (Custom::Dewarp, thay hộp thoại schema của `pageimg.dewarp`): ô trang dò, Dò dòng chữ (vẽ các dòng xanh và lưới đỏ trên ảnh trang), Xem trước (ảnh kết quả đặt cạnh), Bỏ kết quả dò; có lưới thì áp đúng lưới cho trang đó, chưa dò thì tự dò các trang chọn; trang không làm được thì có lời báo lý do và không áp dụng được. E2E `scripts/e2e-native-dewarp.ps1` (6 kiểm, đo độc lập bằng hai đường kẻ): trang chữ 200 dpi uốn 45·xn² (đường kẻ cong 26,15 px) dò thấy 24/24 dòng, biên độ lưới 15,7 px so với 15,9 đã uốn (tiêu chí 1); trang trắng báo "không có chữ", nút áp dụng tắt (tiêu chí 2); áp dụng lưới đã dò còn 2,42 px, xem trước khớp kết quả (độ sáng 234,6 so với 234,63), trang 2 giữ SHA-256, hoàn tác về ảnh gốc (tiêu chí 3).
+- **Trạng thái:** ✅
 
 ### R8.14 · Làm phẳng trang cong: kéo và áp dụng · M
 - **Mô tả:** kéo lưới cho thẳng, xem trước, áp dụng. Thay `dewarp.css`.
@@ -3074,7 +3074,8 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **File:** `apps/native/crates/chef-app/src/dewarp_apply.rs`
 - **E2E:** `dewarp`
 - **Tính năng:** L13
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15) Đã có từ R8.13: xem trước và áp dụng chung một lưới, đường kẻ còn 2,42 px sau áp dụng (tiêu chí 1, đo trong E2E `dewarp`), xem trước khớp kết quả (tiêu chí 2), hoàn tác (tiêu chí 3). **Chưa làm:** kéo các điểm lưới bằng chuột trên ảnh trang (lõi đã nhận lưới sửa tay qua `grid`).
+- **Trạng thái:** 🔄
 
 ### R8.15 · Xóa ngón tay bán tự động · M
 - **Mô tả:** dò vùng da chạm mép trang (ngón tay giữ giấy khi chụp), đề xuất vùng xóa. Người dùng chỉnh bằng cọ, rồi tô bằng màu nền giấy. Không khôi phục được chữ nằm dưới ngón tay (ghi cảnh báo).

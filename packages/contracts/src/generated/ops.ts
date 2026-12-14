@@ -194,6 +194,18 @@ export interface CurvePoint {
   output: number;
 }
 
+/**
+ * A hand-checked flattening profile (R8.13, R8.14): vertical shift at points across the page.
+ *
+ * `x` are increasing fractions (0..1) of the image width; `shift` the displacement there as a
+ * fraction of the image height (positive: the text sits lower and is moved up), as
+ * `pageimg.dewarpDetect` reports it.
+ */
+export interface DewarpGrid {
+  x: number[];
+  shift: number[];
+}
+
 /** Options shared by the exporters. Defaults give a plain, complete export of the body. */
 export interface ExportOptions {
   /**
@@ -2947,13 +2959,24 @@ export interface PageimgDewarpParams {
    * @default 0.35
    */
   minConfidence?: number;
+  /** Apply this profile instead of detecting one (the same on every page chosen). */
+  grid?: DewarpGrid;
   /** @default 88 */
   jpegQuality?: number;
+}
+
+/** Detect the text lines and the flattening profile of one page; nothing changes (R8.13). */
+export interface PageimgDewarpDetectParams {
+  pageIndex: number;
+  /** @default 0.35 */
+  minConfidence?: number;
 }
 
 /** Read-only before/after previews for up to three pages. */
 export interface PageimgDewarpPreviewParams {
   pages: number[];
+  /** Preview this profile instead of the detected one. */
+  grid?: DewarpGrid;
 }
 
 /** Clean up scanned pages: background, specks, levels, colour, resolution (L3, L4, L12). */
@@ -4460,6 +4483,7 @@ export interface OpParams {
   'pageimg.deskewPreview': PageimgDeskewPreviewParams;
   'pageimg.detectQuad': PageimgDetectQuadParams;
   'pageimg.dewarp': PageimgDewarpParams;
+  'pageimg.dewarpDetect': PageimgDewarpDetectParams;
   'pageimg.dewarpPreview': PageimgDewarpPreviewParams;
   'pageimg.enhance': PageimgEnhanceParams;
   'pageimg.enhancePreview': PageimgEnhancePreviewParams;
@@ -4659,6 +4683,7 @@ export const OP_IDS = [
   'pageimg.deskewPreview',
   'pageimg.detectQuad',
   'pageimg.dewarp',
+  'pageimg.dewarpDetect',
   'pageimg.dewarpPreview',
   'pageimg.enhance',
   'pageimg.enhancePreview',

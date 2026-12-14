@@ -73,6 +73,30 @@ def test_dewarp_flattens_shared_curvature_across_text_lines() -> None:
     assert after < before * 0.6
 
 
+def _detrended_row_span(page: np.ndarray) -> float:
+    """Median, over the text rows, of the curl left after removing each row's straight tilt (px)."""
+    gray = _gray(page)
+    spans = []
+    for base in range(120, 790, 82):
+        ys = []
+        for x in range(79, 630, 12):  # the middle column of each mark
+            dark = np.nonzero(gray[base - 30 : base + 70, x] < 100)[0]
+            if len(dark):
+                ys.append(float(dark.mean()))
+        y = np.asarray(ys)
+        k = np.arange(len(y))
+        residual = y - np.polyval(np.polyfit(k, y, 1), k)
+        spans.append(float(residual.max() - residual.min()))
+    return float(np.median(spans))
+
+
+def test_dewarp_leaves_under_four_pixels_of_curl() -> None:
+    page = _curved_text_page()
+    assert _detrended_row_span(page) > 15  # 28 xn^2 over the text: about 17 px of curl per row
+    flattened, _, _ = pi.dewarp(page)
+    assert _detrended_row_span(flattened) < 4
+
+
 def _curvature_span(page: np.ndarray) -> float:
     gray = _gray(page)
     spans = []
