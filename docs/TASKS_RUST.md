@@ -2966,20 +2966,22 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) chỉnh sáng đúng chiều; (2) khử nhiễu không làm mờ chữ ở 200 dpi; (3) có xem trước.
 - **Kiểm chứng:** E2E `adjust`; so ảnh.
 - **Phụ thuộc:** R8.01
-- **File:** `apps/native/crates/chef-app/src/denoise.rs`
-- **E2E:** `adjust`
+- **File:** `apps/native/crates/chef-app/src/page_adjust_dialog.rs` (ô Khử nhiễu, Độ sáng, Tương phản trong hộp thoại Chỉnh ảnh trang của R8.01); lõi `pageimg.enhance`
+- **E2E:** `scripts/e2e-native-adjust.ps1`
 - **Tính năng:** L4
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15) E2E: độ sáng +40 làm sáng (xám 125 thành 227), -40 làm tối (125 thành 23); xem trước trước/sau sáng hơn (trung bình 206,8 thành 241,4). Trang chữ Arial ở 200 dpi có 4000 chấm bẩn một điểm ảnh: khử nhiễu mức 100 còn 0 chấm, lượng mực 0,974 và độ sắc cạnh 1,16 so với chữ sạch (không mờ). Lưu ý trung thực: mức mặc định 50% chỉ làm nhạt chấm bẩn (trộn nửa ảnh gốc), muốn xóa hết phải kéo mức lên.
+- **Trạng thái:** ✅ 2026-12-15
 
 ### R8.06 · Levels, Curves, đảo màu, đổi DPI · M
 - **Mô tả:** Levels và Curves, đảo màu (âm bản), đổi độ phân giải (giảm hoặc tăng DPI).
 - **Tiêu chí:** (1) Levels đổi đúng điểm đen và trắng; (2) đảo màu hai lần trả về ảnh cũ; (3) đổi DPI đúng kích thước pixel.
 - **Kiểm chứng:** E2E `adjust`; test.
 - **Phụ thuộc:** R8.01
-- **File:** `apps/native/crates/chef-app/src/levels.rs`
-- **E2E:** `adjust`
+- **File:** `apps/native/crates/chef-app/src/page_adjust_dialog.rs` (ô Mức, Đường cong, Đảo màu, DPI), mô hình `page_image_tools.rs`; lõi `pageimg.enhance`
+- **E2E:** `scripts/e2e-native-adjust.ps1`; test đơn vị `page_adjust_dialog::tests`, `page_image_tools::tests`
 - **Tính năng:** L12
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15) E2E: mức đen 50, trắng 200 đưa ô xám 40/125/210 về 0/128/255, các trang khác giữ SHA-256; đảo màu hai lần trả về ảnh cũ với sai khác trung bình 0,02 (không trùng từng byte vì mỗi lần áp mã hóa lại JPEG chất lượng 80); DPI 100 thành 200 cho 1700x2200 điểm ảnh và giữ khổ trang. Sàn DPI của form là 72 như lõi.
+- **Trạng thái:** ✅ 2026-12-15
 
 ### M8.1 Chụp bằng điện thoại
 
