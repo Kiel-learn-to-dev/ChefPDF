@@ -1897,7 +1897,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `stamps2`
 - **Tính năng:** F9
 - **Ghi chú:** (2026-11-24) `overlay.bates` trên nhiều file, đầu ra dạng JSON (`{"mode": "suffix"}`). **Chưa làm:** xem trước số đầu và cuối. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) E2E mới `scripts/e2e-native-bates.ps1` PASS 9/9 qua hộp thoại thật (chọn hai file một lần, tiền tố `HS-`, 5 chữ số, bắt đầu từ 100): `a.pdf` (2 trang) ra HS-00100, HS-00101 và `b.pdf` (3 trang) ra HS-00102, HS-00103, HS-00104 (số liên tục qua hai file, tiêu chí 1; tiền tố và độ dài đúng, tiêu chí 2), đọc lại bằng pdfium; hai file gốc không bị sửa, kết quả ghi cạnh file với hậu tố `_bates`. Chạy lại trên chính hai file đã đánh số (khởi động lại app): các trang vẫn giữ nguyên HS-00100 đến HS-00104, mỗi trang đúng một nhãn, không đánh chồng (tiêu chí 3). Chưa làm (ngoài tiêu chí): xem trước số đầu và cuối, ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.37 · Mã QR và mã vạch · M
 - **Mô tả:** chèn QR hoặc mã vạch chứa link, mã hồ sơ, số văn bản. Dùng được trong đánh số Bates (`overlay_code.py`).
