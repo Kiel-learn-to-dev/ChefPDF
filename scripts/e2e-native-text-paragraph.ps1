@@ -180,6 +180,15 @@ try {
     $rowsBefore = (TE).session.inputRows
     Send 'action end' | Out-Null
     WaitFor { $t = (TE).session; $t.inputCaret -eq $t.inputText.Length -and $t.inputAnchor -eq $t.inputCaret } 'caret at the end of the paragraph'
+    # Phím cách thật (WM_KEYDOWN, đường của bộ gõ): trước R7.04, Viewer nuốt phím cách khi khung mở.
+    $len0 = (TE).session.inputText.Length
+    Send 'key 32' | Out-Null
+    WaitFor { $t = (TE).session.inputText; $t.Length -eq $len0 + 1 -and $t.EndsWith(' ') } 'a real Space keypress types a space into the box'
+    Send 'key 65' | Out-Null
+    WaitFor { (TE).session.inputText.Length -eq $len0 + 2 } 'a real letter keypress types into the box'
+    Send 'action backspace' | Out-Null
+    Send 'action backspace' | Out-Null
+    WaitFor { (TE).session.inputText.Length -eq $len0 } 'the two test characters are removed'
     Send 'keystroke enter' | Out-Null
     WaitFor { (TE).session.inputText.EndsWith("`n") } 'Enter adds a newline at the caret'
     Send 'char Hard break line.' | Out-Null
