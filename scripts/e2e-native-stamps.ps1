@@ -316,6 +316,36 @@ print(json.dumps({"red": at(225, 250), "t1": at(275, 250), "t2": at(290, 300), "
     Expect 'R5.30 (2) the block outside the stamp is unchanged and the page stays white' ((@($px.blockOutside | Where-Object { $_ -lt 90 }).Count -eq 3) -and (@($px.page | Where-Object { $_ -gt 245 }).Count -eq 3)) "block=$($px.blockOutside -join ',') page=$($px.page -join ',')"
     Undo-To $rev0
 
+
+    # 3. Preset catalogue (D103): choose "Mật" and "Đã nhận" in the preset select; the fields are filled and the text is stamped.
+    function Pick-Preset([int]$Index) {
+        ClickControl 'op-stamp-preset'
+        WaitFor { $null -ne (Ctrl (State) "op-stamp-preset-opt-$Index") } "preset option $Index" 20
+        ClickControl "op-stamp-preset-opt-$Index"
+    }
+    $script:dialogId = 'op-stamp.text'
+    $script:prefix = 'schema-StampTextParams-'
+    $rev0 = [math]::Max(0, (Get-CurrentRevisionIndex))
+    Open-By-Id 'con dau chu' 'stamp.text' 'op-stamp.text'
+    Expect 'R5.30 (3) the text-stamp dialog offers a preset select' ($null -ne (Ctrl (State) 'op-stamp-preset')) 'no op-stamp-preset'
+    Pick-Preset 7
+    $st = State
+    $textField = Ctrl $st 'schema-StampTextParams-text'
+    Expect 'R5.30 (3) choosing "Mật" fills the text with MẬT, red, bold' (([string]$textField.value -eq 'MẬT') -and ([string](Ctrl $st 'schema-StampTextParams-color').value -eq '#C00000') -and ((Ctrl $st 'schema-StampTextParams-bold').checked -eq $true)) "text='$($textField.value)' color='$((Ctrl $st 'schema-StampTextParams-color').value)'"
+    Pick-Preset 3
+    Expect 'R5.30 (3) choosing "Bản sao" replaces the text and turns the colour blue' (([string](Ctrl (State) 'schema-StampTextParams-text').value -eq 'BẢN SAO') -and ([string](Ctrl (State) 'schema-StampTextParams-color').value -eq '#1F4E9A')) "text='$((Ctrl (State) 'schema-StampTextParams-text').value)'"
+    Set-Field 'x' '300'
+    Set-Field 'y' '600'
+    ClickControl 'op-stamp.text-run'
+    WaitFor {
+        $st = State
+        $undo = Ctrl $st 'viewer-undo'
+        return ($null -eq (Ctrl $st 'op-stamp.text') -and (Get-CurrentRevisionIndex) -gt $rev0 -and $null -ne $undo -and (-not $undo.disabled))
+    } 'preset stamp applied' 60
+    $r = (Run-Py $readText @((Latest-Pdf))) | ConvertFrom-Json
+    Expect 'R5.30 (3) the page carries the text of the chosen preset' ($r.text.Contains('BẢN SAO')) "text='$($r.text)'"
+    Undo-To $rev0
+
     Send 'quit' | Out-Null
     [void]$proc.WaitForExit(5000)
 }

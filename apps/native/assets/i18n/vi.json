@@ -829,6 +829,8 @@
     "done": "Đã xong",
     "doneFiles": "Đã tạo {{count}} file.",
     "clearList": "Xóa danh sách",
+    "stampPreset": "Mẫu có sẵn",
+    "stampPresetCustom": "Tùy chỉnh",
     "untitled": "tai-lieu",
     "compress_pdf": {
       "title": "Nén PDF",

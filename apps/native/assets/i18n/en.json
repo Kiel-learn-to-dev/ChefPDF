@@ -836,6 +836,8 @@
     "done": "Done",
     "doneFiles": "Created {{count}} files.",
     "clearList": "Clear list",
+    "stampPreset": "Preset",
+    "stampPresetCustom": "Custom",
     "untitled": "document",
     "compress_pdf": {
       "title": "Compress PDF",

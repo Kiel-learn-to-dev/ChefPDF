@@ -19,6 +19,7 @@ use chef_ui::button::{Button, Size};
 use chef_ui::dialog::Width;
 use chef_ui::i18n::{t, t_with};
 use chef_ui::schema_form::{FormSchema, SchemaForm, SchemaFormEvent};
+use chef_ui::select::Select;
 use chef_ui::task_dialog::{TaskDialog, TaskResult, display_basename};
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, Subscription,
@@ -29,7 +30,7 @@ use serde_json::Value;
 use crate::page_range::format_page_ranges;
 use crate::process::{
     Colors, JobFail, JobOk, ProcessContext, ProcessEvent, ProcessView, Runner, Target, file_stem,
-    parent_dir, spawn_jobs, wire,
+    parent_dir, select_field, spawn_jobs, wire,
 };
 
 // ---------------------------------------------------------------------------
@@ -1170,6 +1171,9 @@ pub struct OpDialog {
     return_to: FocusHandle,
     runner: Runner,
     outputs: Vec<String>,
+    /// Mẫu con dấu dựng sẵn (chỉ `stamp.text`) và mẫu đang chọn (0 = tùy chỉnh) (R5.30).
+    stamp_presets: Vec<crate::stamp_model::StampPreset>,
+    preset_choice: usize,
     _subs: Vec<Subscription>,
 }
 
@@ -1263,8 +1267,27 @@ impl OpDialog {
             return_to,
             runner: Runner::default(),
             outputs: Vec::new(),
+            stamp_presets: if spec.op_id == "stamp.text" {
+                crate::stamp_model::bundled_stamp_presets()
+            } else {
+                Vec::new()
+            },
+            preset_choice: 0,
             _subs: subs,
         }
+    }
+
+    /// Chọn mẫu con dấu: điền chữ, màu, viền, đậm, cỡ chữ; "Tùy chỉnh" (0) giữ nguyên các ô (R5.30).
+    fn choose_stamp_preset(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.preset_choice = index;
+        if let (Some(form), Some(preset)) = (
+            self.form.clone(),
+            index.checked_sub(1).and_then(|i| self.stamp_presets.get(i)),
+        ) {
+            let values = crate::stamp_model::preset_form_values(preset);
+            form.update(cx, |f, cx| f.apply_values(&[], &values, cx));
+        }
+        cx.notify();
     }
 
     fn browse(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -1512,6 +1535,25 @@ impl Render for OpDialog {
                 );
             }
             main = main.child(row);
+        }
+        if !self.stamp_presets.is_empty() {
+            let mut options: Vec<gpui::SharedString> = vec![t("opDialog.stampPresetCustom").into()];
+            options.extend(
+                self.stamp_presets
+                    .iter()
+                    .map(|p| gpui::SharedString::from(p.title.clone())),
+            );
+            let preset_entity = entity.clone();
+            main = main.child(select_field(
+                t("opDialog.stampPreset"),
+                Select::new("op-stamp-preset", t("opDialog.stampPreset"), options)
+                    .selected(self.preset_choice)
+                    .dark(dark)
+                    .on_change(move |i, _, cx| {
+                        preset_entity.update(cx, |me, cx| me.choose_stamp_preset(i, cx));
+                    }),
+                dark,
+            ));
         }
         // Nút chọn file nằm trên cùng để luôn thấy được khi form dài; ô nhập tùy chọn ở dưới.
         if let Some(el) = form_el {

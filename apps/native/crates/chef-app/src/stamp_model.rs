@@ -46,6 +46,25 @@ pub fn read_stamp_presets(data: &Value) -> Vec<StampPreset> {
         .collect()
 }
 
+/// Mẫu con dấu dựng sẵn của lõi (`core/chef_core/resources/stamps.json`, cùng nguồn với `stamp.presets`).
+pub fn bundled_stamp_presets() -> Vec<StampPreset> {
+    const RAW: &str = include_str!("../../../../../core/chef_core/resources/stamps.json");
+    serde_json::from_str::<Value>(RAW)
+        .map(|v| read_stamp_presets(&v))
+        .unwrap_or_default()
+}
+
+/// Giá trị điền vào hộp thoại `stamp.text` khi chọn một mẫu (khóa là tên trường của schema).
+pub fn preset_form_values(p: &StampPreset) -> Value {
+    json!({
+        "text": p.text,
+        "color": p.color,
+        "borderWidth": p.border_width,
+        "bold": p.bold,
+        "fontSize": p.font_size,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextStampForm {
     pub text: String,
@@ -427,6 +446,30 @@ mod tests {
             day: 3,
             hour: 8,
             minute: 5,
+        }
+    }
+
+    #[test]
+    fn bundled_presets_cover_the_vietnamese_catalogue_and_fit_the_text_stamp_form() {
+        let presets = bundled_stamp_presets();
+        let titles: Vec<&str> = presets.iter().map(|p| p.title.as_str()).collect();
+        for want in ["Đã duyệt", "Mật", "Khẩn", "Bản sao"] {
+            assert!(titles.contains(&want), "thiếu mẫu {want}: {titles:?}");
+        }
+        assert!(presets.iter().any(|p| p.text.starts_with("ĐÃ NHẬN")));
+        // Mọi khóa điền sẵn phải là trường có thật của hộp thoại stamp.text.
+        let root = chef_contracts::ops_schema();
+        let schema = chef_ui::schema_form::FormSchema::from_definition(&root, "StampTextParams")
+            .expect("schema StampTextParams");
+        let names: Vec<&str> = schema.fields.iter().map(|f| f.name.as_str()).collect();
+        for p in &presets {
+            let values = preset_form_values(p);
+            for key in values.as_object().unwrap().keys() {
+                assert!(
+                    names.contains(&key.as_str()),
+                    "{key} không có trong {names:?}"
+                );
+            }
         }
     }
 

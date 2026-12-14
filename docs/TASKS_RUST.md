@@ -1817,7 +1817,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 
 ### R5.30 · Con dấu chữ và con dấu ảnh · M
 - **Mô tả:** con dấu chữ với font tiếng Việt đóng gói, viền, nền trong suốt; con dấu ảnh kéo thả đổi cỡ, xoay. Thư viện mẫu (ĐÃ DUYỆT, MẬT, KHẨN, BẢN SAO, ĐÃ NHẬN…).
-- **Tiêu chí:** (1) chữ tiếng Việt đúng dấu trong con dấu; (2) ảnh có nền trong suốt; (3) thư viện mẫu tạo và xóa được.
+- **Tiêu chí:** (1) chữ tiếng Việt đúng dấu trong con dấu; (2) ảnh có nền trong suốt; (3) thư viện mẫu có sẵn chọn được và điền đúng các ô; ~~tạo và xóa mẫu riêng~~ lùi sau 1.0 (D103).
 - **Kiểm chứng:** E2E `stamps2`; screenshot.
 - **Phụ thuộc:** R5.29
 - **File:** `apps/native/crates/chef-app/src/stamps.rs`
@@ -1825,7 +1825,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** F2, F3
 - **Ghi chú:** (2026-11-24) `stamp.text` và `stamp.image` (vị trí, neo, xoay, độ đậm, hòa màu nhân). **Chưa làm:** mẫu con dấu có sẵn (`stamp.presets`) và xem trước. Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-14) E2E mới `scripts/e2e-native-stamps.ps1` PASS 4/4 qua hai hộp thoại sinh từ schema (Con dấu chữ, Con dấu ảnh): chữ "ĐÃ DUYỆT - Nguyễn Thị Hương" đọc lại bằng pdfium giữ đủ dấu (tiêu chí 1); PNG RGBA nửa trái đỏ đục, nửa phải trong suốt đặt lên khối xám đậm: nửa đục ra đỏ (255,0,0), nửa trong suốt để lộ khối xám (51,51,51) chứ không trắng, khối ngoài con dấu và nền trang không đổi (tiêu chí 2). **Còn lại:** tiêu chí 3 và Mô tả "Thư viện mẫu (ĐÃ DUYỆT, MẬT, KHẨN, BẢN SAO, ĐÃ NHẬN…)": hộp thoại con dấu hiện chưa có danh sách mẫu có sẵn (`stamp.presets`, `stamp_model.rs` đã có `read_stamp_presets` nhưng chưa nối vào giao diện) và chưa chọn ảnh từ thư viện chữ ký; thư viện ảnh (`sig_library_dialog.rs`, loại `stamp` có trong `KINDS`) thêm và xóa mục đã có E2E ở `e2e-native-sig-library.ps1` (R6.07), nhưng "mẫu con dấu tạo và xóa được" của riêng hộp thoại con dấu thì chưa. Việc cần làm: ô chọn mẫu trong hộp thoại con dấu chữ (điền sẵn chữ, màu, viền từ mẫu) và chọn ảnh từ thư viện. Chưa làm: xem trước, ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Làm theo D103: hộp thoại Con dấu chữ có ô chọn "Mẫu có sẵn" (Tùy chỉnh + 13 mẫu đọc từ chính `core/chef_core/resources/stamps.json`, cùng nguồn `stamp.presets`), chọn mẫu điền chữ, màu, viền, đậm, cỡ chữ (`stamp_model::bundled_stamp_presets`, `preset_form_values`, test khóa mọi khóa điền sẵn phải có trong schema `StampTextParams`). `e2e-native-stamps.ps1` PASS 8/8: chọn "Mật" ra MẬT đỏ đậm, chọn "Bản sao" đổi chữ và màu xanh, chạy thì trang có chữ BẢN SAO. fmt, clippy -D warnings, `cargo test --workspace` (chef-app 694) đạt. Chưa làm: xem trước, ảnh ui-audit, chọn ảnh từ thư viện cho con dấu ảnh.
+- **Trạng thái:** ✅
 
 ### R5.31 · Dấu giáp lai · M
 - **Mô tả:** dấu giáp lai trên mép các trang chọn, theo kiểu văn bản hành chính Việt Nam: chọn trang, vị trí dọc, số phần cắt. Dùng cho bước "Phát hành văn bản".
