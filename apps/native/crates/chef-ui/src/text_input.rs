@@ -34,6 +34,8 @@ actions!(
         Submit,
         SubmitBack,
         Commit,
+        /// Ctrl+S trong khung sửa chữ: ghi khung rồi lưu tài liệu (D116).
+        SaveDocument,
         Cancel
     ]
 );
@@ -46,6 +48,8 @@ pub enum TextInputEvent {
     SubmitBack,
     /// Ctrl+Enter: ghi (khung sửa chữ trên trang, D64).
     Commit,
+    /// Ctrl+S trong khung sửa chữ: ghi khung rồi lưu tài liệu (D116).
+    Save,
     Cancel,
 }
 

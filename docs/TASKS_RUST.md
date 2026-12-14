@@ -2875,7 +2875,8 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **E2E:** `paragraph-session`
 - **Tính năng:** D9
 - **Ghi chú:** (2026-11-24, phiên cloud) `text_edit_state.rs`: `JobQueue` (lệnh ghi và đổi kiểu chạy tuần tự, lỗi không chặn lệnh sau), `plan_commit` (không ghi hai lần), `check_before_close`/`close_action` (D64), `preview_notes`, `change_session_text` với `seq` bỏ câu trả lời cũ; 14 test. Còn nối `text.editParagraph` thật.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-15) D116. Lỗi thật ở bản Rust: Lưu lúc khung mở bị từ chối (D64), Lưu lúc đoạn đang ghi bị `begin_edit` bỏ không một lời (lệnh khác đang chạy). `paragraph_session.rs` (4 test): `save_plan` (lưu ngay / ghi đoạn rồi lưu / ghi khung chữ mới rồi lưu / chờ) và `queued_save_ready`. Viewer: mọi lối lưu (Ctrl+S, nút Lưu, Lưu thành, Ctrl+S trong khung) qua `request_save`; lưu chờ chạy trong vòng poll khi khung đã đóng và không lệnh nào chạy, trước lần đọc lại dòng; ghi hỏng thì bỏ lưu. `TextArea` có sự kiện `Save` riêng cho Ctrl+S. Debug `textEdit.savesDeferred`, `saveQueued`. E2E `e2e-native-paragraph-session.ps1` (167 bước): 20 lần sửa đoạn rồi lưu theo ba cách xoay vòng (Ctrl+Enter rồi Ctrl+S ngay; Ctrl+S trong khung; nút Lưu khi khung mở), mỗi lần tệp đã lưu có đúng chữ của lần đó, 20/20 lần lưu đã phải chờ ghi (tiêu chí 1, 2). Tắt phần sửa thì E2E hỏng ngay lần 1. Tiêu chí 3: chữ thêm bằng Thêm văn bản (Ctrl+S trong khung: ghi rồi lưu) có trong `list_overlays` của lõi, sửa nó như đoạn rồi lưu thì vẫn còn (1 mục) và tệp có bản đã sửa. Lõi không phải sửa. E2E liên quan PASS: integration, remove-similar, text-add, text-format, text-paragraph, text-replace, text-line, text-mode, font-fallback, object-panel.
+- **Trạng thái:** ✅
 
 ### R7.13 · Điểm kiểm M7 · —
 - **Mô tả:** E2E `text-merged`, `textedit`, `paragraph-session`, `format-row`, `demo-v07`, `demo-v11`; MAN-1 đã làm (R7.08, R7.09); đo RAM khi sửa đoạn trong file 300 trang.

@@ -88,6 +88,8 @@ pub enum SessionKey {
     Changed,
     /// Ctrl+Enter: ghi đoạn.
     Commit,
+    /// Ctrl+S: ghi đoạn rồi lưu tài liệu (D116).
+    Save,
     /// Esc: bỏ phiên, không ghi.
     Cancel,
     /// Enter và Shift+Enter: không ghi (D62: Enter là xuống dòng trong đoạn, làm ở R7.04).
@@ -99,6 +101,7 @@ pub fn session_key(event: chef_ui::text_input::TextInputEvent) -> SessionKey {
     match event {
         E::Changed => SessionKey::Changed,
         E::Commit => SessionKey::Commit,
+        E::Save => SessionKey::Save,
         E::Cancel => SessionKey::Cancel,
         E::Submit | E::SubmitBack => SessionKey::Ignore,
     }

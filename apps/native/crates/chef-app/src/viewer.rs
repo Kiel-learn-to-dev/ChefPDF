@@ -353,6 +353,10 @@ pub struct Viewer {
     format_inputs: [Entity<TextInput>; 4],
     /// Ô của bảng thuộc tính đối tượng (R7.11): 0 màu tô, 1 màu viền, 2 độ mờ (%).
     props_inputs: [Entity<TextInput>; 3],
+    /// Lưu chờ khung sửa chữ ghi xong hay lệnh đang chạy xong (R7.12, D116).
+    save_queued: Option<crate::paragraph_session::SaveKind>,
+    /// Số lần Lưu đã phải chờ (kênh debug: E2E biết lần lặp có rơi vào lúc đang ghi).
+    saves_deferred: u32,
     object_sel: Option<crate::objects::ObjectSel>,
     object_rehit: Option<(usize, [f32; 2])>,
     object_drag: Option<ObjectDrag>,
@@ -1094,7 +1098,9 @@ impl Viewer {
                 dispatch.update(cx, |this, cx| {
                     this.toolbar_more_at = None;
                     match id.as_str() {
-                        "toolbar-more-save-as" => this.begin_save_as(cx),
+                        "toolbar-more-save-as" => {
+                            this.request_save(crate::paragraph_session::SaveKind::SaveAs, cx)
+                        }
                         "toolbar-more-forms" => this.open_forms_dialog(None, cx),
                         "toolbar-more-insert-image" => this.toggle_insert_image(cx),
                         "toolbar-more-links" => this.open_links_editor(cx),
@@ -1428,6 +1434,70 @@ impl Viewer {
             }
         });
         cx.notify();
+    }
+
+    /// Xin lưu (R7.12, D116): khung sửa chữ đang mở thì ghi nó trước; khung đang ghi hay lệnh khác đang chạy
+    /// thì lưu chờ xong (trước đây lưu bị bỏ không một lời).
+    fn request_save(&mut self, kind: crate::paragraph_session::SaveKind, cx: &mut Context<Self>) {
+        use crate::paragraph_session::{SavePlan, save_plan};
+        match save_plan(
+            &self.text_edit,
+            self.text_draft_committing,
+            self.operation_pending,
+        ) {
+            SavePlan::SaveNow => self.run_save(kind, cx),
+            SavePlan::Wait => {
+                self.save_queued = Some(kind);
+                self.saves_deferred = self.saves_deferred.wrapping_add(1);
+            }
+            SavePlan::CommitParagraph => {
+                self.save_queued = Some(kind);
+                self.saves_deferred = self.saves_deferred.wrapping_add(1);
+                self.commit_text_session(cx);
+                self.run_queued_save(cx);
+            }
+            SavePlan::CommitDraft => {
+                self.save_queued = Some(kind);
+                self.saves_deferred = self.saves_deferred.wrapping_add(1);
+                self.commit_text_draft(cx);
+                self.run_queued_save(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn run_save(&mut self, kind: crate::paragraph_session::SaveKind, cx: &mut Context<Self>) {
+        match kind {
+            crate::paragraph_session::SaveKind::Save => {
+                self.begin_edit(EditOperation::Save(None), cx)
+            }
+            crate::paragraph_session::SaveKind::SaveAs => self.begin_save_as(cx),
+        }
+    }
+
+    /// Chạy lưu đang chờ khi khung đã đóng và không lệnh nào chạy. Không còn gì đang chạy mà khung vẫn mở
+    /// (lệnh ghi bị từ chối) thì bỏ lưu. Trả `true` khi có việc.
+    fn run_queued_save(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(kind) = self.save_queued else {
+            return false;
+        };
+        if crate::paragraph_session::queued_save_ready(&self.text_edit, self.operation_pending) {
+            self.save_queued = None;
+            self.run_save(kind, cx);
+            return true;
+        }
+        let in_flight = self.operation_pending
+            || self.text_draft_committing
+            || self
+                .text_edit
+                .session
+                .as_ref()
+                .is_some_and(|s| s.committing);
+        if !in_flight {
+            self.save_queued = None;
+            return true;
+        }
+        false
     }
 
     /// Lưu thành: hỏi đường dẫn rồi lưu. E2E đặt sẵn đường dẫn qua `CHEF_E2E_SAVE_AS_PATH`, vì
@@ -5009,6 +5079,8 @@ impl Viewer {
                 }
                 // Khung chữ mới cũng vậy: còn mở với chữ của nó.
                 self.text_draft_committing = false;
+                // Không lưu thiếu đoạn vừa ghi hỏng (D116).
+                self.save_queued = None;
                 self.message = Some(message);
             }
         }
@@ -5116,7 +5188,10 @@ impl Viewer {
             |this: &mut Viewer, _, event: &TextInputEvent, cx| match event {
                 TextInputEvent::Changed => cx.notify(),
                 TextInputEvent::Submit => this.apply_bookmark_rename(cx),
-                TextInputEvent::SubmitBack | TextInputEvent::Commit | TextInputEvent::Cancel => {}
+                TextInputEvent::SubmitBack
+                | TextInputEvent::Commit
+                | TextInputEvent::Save
+                | TextInputEvent::Cancel => {}
             },
         );
         let bookmark_close_focus = cx.focus_handle();
@@ -5302,6 +5377,8 @@ impl Viewer {
             text_preview_seq: None,
             format_inputs,
             props_inputs,
+            save_queued: None,
+            saves_deferred: 0,
             object_sel: None,
             object_rehit: None,
             object_drag: None,
@@ -5889,6 +5966,7 @@ impl Viewer {
 
     /// Drop per-document UI state. The GPU images are released on the next render pass.
     fn clear_document_state(&mut self) {
+        self.save_queued = None;
         self.cache_clear_owner();
         self.pending.clear();
         self.thumbnail_pending.clear();
@@ -5978,6 +6056,7 @@ impl Viewer {
                         let texts = viewer.poll_text();
                         let form_widgets = viewer.poll_form_widgets();
                         let operation = viewer.poll_operation(cx);
+                        let operation = viewer.run_queued_save(cx) || operation;
                         let switched = viewer.poll_session_switch(cx);
                         let scanning = viewer.scanning();
                         if images
@@ -7052,6 +7131,7 @@ impl Viewer {
                 }
             }
             SessionKey::Commit => self.commit_text_draft(cx),
+            SessionKey::Save => self.request_save(crate::paragraph_session::SaveKind::Save, cx),
             SessionKey::Cancel => {
                 // Esc: bỏ khung, không ghi gì.
                 if !self.text_draft_committing {
@@ -7101,6 +7181,7 @@ impl Viewer {
                 cx.notify();
             }
             SessionKey::Commit => self.commit_text_session(cx),
+            SessionKey::Save => self.request_save(crate::paragraph_session::SaveKind::Save, cx),
             SessionKey::Cancel => self.cancel_text_session(cx),
             SessionKey::Ignore => {}
         }
@@ -9624,6 +9705,7 @@ impl Viewer {
             }
             TextInputEvent::Submit | TextInputEvent::Commit => self.step_find(1),
             TextInputEvent::SubmitBack => self.step_find(-1),
+            TextInputEvent::Save => {}
             TextInputEvent::Cancel => {
                 self.search.update(cx, |input, cx| input.set_text("", cx));
                 self.find.clear();
@@ -12407,7 +12489,7 @@ impl Render for Viewer {
                         let entity = entity.clone();
                         move |_, _, cx| {
                             entity.update(cx, |this, cx| {
-                                this.begin_edit(EditOperation::Save(None), cx)
+                                this.request_save(crate::paragraph_session::SaveKind::Save, cx)
                             })
                         }
                     }),
@@ -13027,9 +13109,11 @@ impl Render for Viewer {
                     this.begin_edit(EditOperation::Redo, cx)
                 }))
                 .on_action(cx.listener(|this, _: &SaveEdit, _window, cx| {
-                    this.begin_edit(EditOperation::Save(None), cx)
+                    this.request_save(crate::paragraph_session::SaveKind::Save, cx)
                 }))
-                .on_action(cx.listener(|this, _: &SaveEditAs, _window, cx| this.begin_save_as(cx)))
+                .on_action(cx.listener(|this, _: &SaveEditAs, _window, cx| {
+                    this.request_save(crate::paragraph_session::SaveKind::SaveAs, cx)
+                }))
                 .on_action(cx.listener(|this, _: &RetryRevisionReload, _window, cx| {
                     this.retry_revision_reload(cx)
                 }))
@@ -14123,6 +14207,8 @@ impl Render for Viewer {
         text_edit_debug["outlines"] = serde_json::Value::Array(text_outlines_debug);
         text_edit_debug["sessionFrame"] = serde_json::json!(text_frame_debug);
         text_edit_debug["draftFrame"] = serde_json::json!(text_draft_frame_debug);
+        text_edit_debug["savesDeferred"] = serde_json::json!(self.saves_deferred);
+        text_edit_debug["saveQueued"] = serde_json::json!(self.save_queued.is_some());
         text_edit_debug["draftFocused"] = serde_json::json!(
             self.text_draft_input
                 .read(cx)

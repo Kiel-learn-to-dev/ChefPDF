@@ -112,6 +112,7 @@ mod page_image_tools;
 mod page_ops;
 mod page_range;
 mod paragraph_dialog;
+mod paragraph_session;
 mod password;
 mod picker;
 mod preflight_dialogs;

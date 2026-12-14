@@ -20,8 +20,8 @@ use crate::text_area_layout::{
 };
 use crate::text_buffer::TextBuffer;
 use crate::text_input::{
-    Backspace, Cancel, Commit, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll,
-    SelectLeft, SelectRight, TextInputEvent,
+    Backspace, Cancel, Commit, Copy, Cut, Delete, End, Home, Left, Paste, Right, SaveDocument,
+    SelectAll, SelectLeft, SelectRight, TextInputEvent,
 };
 
 actions!(
@@ -61,9 +61,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Newline, c),
         KeyBinding::new("shift-enter", Newline, c),
         KeyBinding::new("ctrl-enter", Commit, c),
-        // Như bản Electron: Ctrl+S trong khung ghi đoạn (lưu file là Ctrl+S sau đó); Ctrl+Z/Y không đi ra
-        // hoàn tác của tài liệu khi khung đang mở.
-        KeyBinding::new("ctrl-s", Commit, c),
+        // Ctrl+S trong khung: ghi khung rồi lưu tài liệu (D116; bản Electron chỉ ghi, phải Ctrl+S lần nữa).
+        // Ctrl+Z/Y không đi ra hoàn tác của tài liệu khi khung đang mở.
+        KeyBinding::new("ctrl-s", SaveDocument, c),
         KeyBinding::new("ctrl-z", KeepInBox, c),
         KeyBinding::new("ctrl-y", KeepInBox, c),
         KeyBinding::new("shift-home", SelectHome, c),
@@ -323,6 +323,10 @@ impl TextArea {
 
     fn commit(&mut self, _: &Commit, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(TextInputEvent::Commit);
+    }
+
+    fn save_document(&mut self, _: &SaveDocument, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(TextInputEvent::Save);
     }
 
     fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
@@ -789,6 +793,7 @@ impl Render for TextArea {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::newline))
             .on_action(cx.listener(Self::commit))
+            .on_action(cx.listener(Self::save_document))
             .on_action(cx.listener(Self::cancel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
