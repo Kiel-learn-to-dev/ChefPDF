@@ -183,6 +183,7 @@ impl Render for InitialsDialog {
         let kind = div()
             .flex()
             .flex_col()
+            .w(px(220.))
             .gap(px(4.))
             .child(label("initials.kind.label"))
             .child(
@@ -195,7 +196,6 @@ impl Render for InitialsDialog {
                     ],
                 )
                 .selected(usize::from(self.image))
-                .width(220.0)
                 .dark(dark)
                 .on_change(move |index, _, cx| {
                     on_kind.update(cx, |me, cx| {
@@ -304,12 +304,12 @@ impl Render for InitialsDialog {
                 div()
                     .flex()
                     .flex_col()
+                    .w(px(220.))
                     .gap(px(4.))
                     .child(label("initials.position"))
                     .child(
                         Select::new(POSITION_SELECT, t("initials.position"), positions)
                             .selected(self.position)
-                            .width(220.0)
                             .dark(dark)
                             .on_change(move |index, _, cx| {
                                 on_position.update(cx, |me, cx| {
@@ -352,12 +352,12 @@ impl Render for InitialsDialog {
                 div()
                     .flex()
                     .flex_col()
+                    .w(px(220.))
                     .gap(px(4.))
                     .child(label("overlay.pages.label"))
                     .child(
                         Select::new(PAGES_SELECT, t("overlay.pages.label"), page_labels)
                             .selected(self.pages)
-                            .width(220.0)
                             .dark(dark)
                             .on_change(move |index, _, cx| {
                                 on_pages.update(cx, |me, cx| {
