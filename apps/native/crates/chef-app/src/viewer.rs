@@ -781,6 +781,8 @@ enum EditOperation {
     HitObject {
         page_index: usize,
         point: [f32; 2],
+        /// Chế độ Sửa chữ: bỏ qua đối tượng chữ (D69).
+        skip_text: bool,
     },
     /// `text.getLines` của một trang cho chế độ Sửa chữ (chỉ đọc, R7.02).
     ReadTextLines {
@@ -2089,7 +2091,11 @@ impl Viewer {
             _ => None,
         };
         let object_hit = match &operation {
-            EditOperation::HitObject { page_index, .. } => Some(*page_index),
+            EditOperation::HitObject {
+                page_index,
+                skip_text,
+                ..
+            } => Some((*page_index, *skip_text)),
             _ => None,
         };
         let text_lines_read = match &operation {
@@ -2272,7 +2278,9 @@ impl Viewer {
                         refresh_required = refresh;
                         msg
                     })?,
-                    EditOperation::HitObject { page_index, point } => run_session_job(
+                    EditOperation::HitObject {
+                        page_index, point, ..
+                    } => run_session_job(
                         sup,
                         "content.hitTest",
                         &session_id,
@@ -2698,7 +2706,12 @@ impl Viewer {
                     });
                     return Ok(());
                 }
-                if let Some(page_index) = object_hit {
+                if let Some((page_index, skip_text)) = object_hit {
+                    let reply = if skip_text {
+                        crate::objects::skip_text_objects(&reply)
+                    } else {
+                        reply
+                    };
                     let selection = crate::objects::selection_from_reply(&reply, page_index)?;
                     let state = reply.get("state").cloned().unwrap_or_else(|| reply.clone());
                     let SessionFlags {
@@ -4801,7 +4814,15 @@ impl Viewer {
                     self.object_sel = None;
                     self.object_drag = None;
                     if let Some((page_index, point)) = self.object_rehit.take() {
-                        self.begin_edit(EditOperation::HitObject { page_index, point }, cx);
+                        let skip_text = self.text_edit.active;
+                        self.begin_edit(
+                            EditOperation::HitObject {
+                                page_index,
+                                point,
+                                skip_text,
+                            },
+                            cx,
+                        );
                     }
                 }
             }
@@ -4978,7 +4999,11 @@ impl Viewer {
         let redo_focus = cx.focus_handle();
         let save_focus = cx.focus_handle();
         let bookmark_title = cx.new(|cx| TextInput::new(cx, i18n::t("bookmarks.titlePlaceholder")));
-        let text_session_input = cx.new(|cx| TextInput::new(cx, ""));
+        let text_session_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx, "");
+            input.set_blink(true);
+            input
+        });
         let text_session_subscription = cx.subscribe(
             &text_session_input,
             |this: &mut Viewer, _, event: &TextInputEvent, cx| {
@@ -6596,6 +6621,31 @@ impl Viewer {
 
     /// Chuột trong chế độ Sửa chữ: bấm ra ngoài khung đang mở thì ghi (D64); nếu không, chọn chữ dưới
     /// điểm theo dòng của lõi (nhấp đúp chọn từ, Shift kéo dài).
+    /// Bấm lên tay nắm của đối tượng đang chọn: bắt đầu kéo hay đổi cỡ. Trả `true` nếu đã bắt đầu.
+    fn start_object_handle_drag(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
+        if let Some(sel) = self.object_sel.clone()
+            && let Some(zoom) = self.layout.as_ref().map(Layout::zoom)
+            && let Some(point) = self.point_on_page(sel.page_index, ev.position)
+            && let Some(handle) = chef_viewer::handles::hit_test_handle(sel.bbox, point, zoom)
+        {
+            self.object_drag = Some(ObjectDrag {
+                generation: self.document_generation,
+                sel,
+                handle,
+                start: point,
+                cur: point,
+                shift: ev.modifiers.shift,
+                moved: false,
+            });
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    /// Chuột trong chế độ Sửa chữ (D66, D69): bấm ra ngoài khung đang mở thì ghi (D64); bấm lên tay nắm
+    /// của đối tượng đang chọn thì kéo; bấm lên dòng chữ thì chọn chữ (nhấp đúp chọn từ, Shift kéo dài) và
+    /// bỏ chọn đối tượng; bấm chỗ không có chữ thì chọn hình hay ảnh ở đó, bỏ qua đối tượng chữ.
     fn text_edit_mouse_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
         self.selection = None;
         self.dragging = false;
@@ -6603,8 +6653,21 @@ impl Viewer {
             self.commit_text_session(cx);
             return;
         }
-        match self.point_to_page(ev.position) {
-            Some((page, [x, y])) => {
+        if self.start_object_handle_drag(ev, cx) {
+            return;
+        }
+        self.object_drag = None;
+        let Some((page, [x, y])) = self.point_to_page(ev.position) else {
+            self.text_edit.set_selection(None);
+            self.object_sel = None;
+            cx.notify();
+            return;
+        };
+        match crate::text_line::press_target(&self.text_edit, page, f64::from(x), f64::from(y)) {
+            crate::text_line::PressTarget::Text => {
+                if !ev.modifiers.shift {
+                    self.object_sel = None;
+                }
                 self.text_edit.select_at(
                     page,
                     f64::from(x),
@@ -6614,7 +6677,10 @@ impl Viewer {
                 );
                 self.text_dragging = self.text_edit.selection.is_some() && ev.click_count < 2;
             }
-            None => self.text_edit.set_selection(None),
+            crate::text_line::PressTarget::Objects => {
+                self.text_edit.set_selection(None);
+                self.begin_object_hit(ev.position, cx);
+            }
         }
         cx.notify();
     }
@@ -6756,7 +6822,15 @@ impl Viewer {
             cx.notify();
             return;
         };
-        self.begin_edit(EditOperation::HitObject { page_index, point }, cx);
+        let skip_text = self.text_edit.active;
+        self.begin_edit(
+            EditOperation::HitObject {
+                page_index,
+                point,
+                skip_text,
+            },
+            cx,
+        );
     }
 
     fn object_delete(&mut self, cx: &mut Context<Self>) {
@@ -7194,21 +7268,7 @@ impl Viewer {
             }
             self.selection = None;
             self.dragging = false;
-            if let Some(sel) = self.object_sel.clone()
-                && let Some(zoom) = self.layout.as_ref().map(Layout::zoom)
-                && let Some(point) = self.point_on_page(sel.page_index, ev.position)
-                && let Some(handle) = chef_viewer::handles::hit_test_handle(sel.bbox, point, zoom)
-            {
-                self.object_drag = Some(ObjectDrag {
-                    generation: self.document_generation,
-                    sel,
-                    handle,
-                    start: point,
-                    cur: point,
-                    shift: ev.modifiers.shift,
-                    moved: false,
-                });
-                cx.notify();
+            if self.start_object_handle_drag(ev, cx) {
                 return;
             }
             self.object_drag = None;
@@ -11982,6 +12042,8 @@ impl Render for Viewer {
         let mut forms_widgets_debug = Vec::new();
         let mut object_debug: Option<serde_json::Value> = None;
         let mut text_lines_debug = Vec::new();
+        let mut text_outlines_debug = Vec::new();
+        let mut text_frame_debug: Option<[f32; 4]> = None;
         let form_overlay_interactive = !self.object_mode
             && !self.text_edit.active
             && self.draw_tool.is_none()
@@ -12059,6 +12121,7 @@ impl Render for Viewer {
                             "id": line.id,
                             "paragraphId": line.paragraph_id,
                             "text": line.text,
+                            "fontName": line.font_name,
                             "bounds": [
                                 cb_x + x + left * zoom,
                                 cb_y + y + top * zoom,
@@ -12066,6 +12129,39 @@ impl Render for Viewer {
                                 (bottom - top) * zoom
                             ],
                         }));
+                    }
+                }
+                if let Some(lines) = self.text_edit.lines.get(&i) {
+                    let open = self
+                        .text_edit
+                        .session
+                        .as_ref()
+                        .filter(|s| s.page_index == i)
+                        .map(|s| s.paragraph_id.as_str());
+                    for outline in crate::text_line::paragraph_outlines(lines, open) {
+                        let [l, t, r, b] = outline.bbox;
+                        let (left, top, right, bottom) =
+                            self.rect_to_view(i, l as f32, t as f32, r as f32, b as f32);
+                        // Viền nới 2 px ra ngoài chữ, như `tedit-para` của bản Electron.
+                        let (ox, oy) = (x + left * zoom - 2.0, y + top * zoom - 2.0);
+                        let (ow, oh) = ((right - left) * zoom + 4.0, (bottom - top) * zoom + 4.0);
+                        text_outlines_debug.push(serde_json::json!({
+                            "pageIndex": i,
+                            "paragraphId": outline.paragraph_id,
+                            "bounds": [cb_x + ox, cb_y + oy, ow, oh],
+                        }));
+                        children.push(
+                            div()
+                                .absolute()
+                                .left(px(ox))
+                                .top(px(oy))
+                                .w(px(ow.max(1.0)))
+                                .h(px(oh.max(1.0)))
+                                .border_1()
+                                .border_dashed()
+                                .border_color(rgb(palette.accent))
+                                .into_any_element(),
+                        );
                     }
                 }
                 if self.text_edit.session.is_none() {
@@ -12101,6 +12197,12 @@ impl Render for Viewer {
                     let (left, top, right, _bottom) =
                         self.rect_to_view(i, l as f32, t as f32, r as f32, b as f32);
                     let font_px = (session.font_size as f32 * zoom).max(8.0);
+                    text_frame_debug = Some([
+                        cb_x + x + left * zoom - 4.0,
+                        cb_y + y + top * zoom - 3.0,
+                        ((right - left) * zoom + 8.0).max(120.0),
+                        font_px * 1.4 + 6.0,
+                    ]);
                     self.text_session_input
                         .update(cx, |input, cx| input.set_font_px(Some(font_px), cx));
                     children.push(
@@ -12327,6 +12429,7 @@ impl Render for Viewer {
                 );
                 object_debug = Some(serde_json::json!({
                     "id": sel.id,
+                    "kind": sel.kind,
                     "pageIndex": sel.page_index,
                     "bbox": sel.bbox,
                     "handles": serde_json::Value::Object(handles_map),
@@ -12547,7 +12650,10 @@ impl Render for Viewer {
             }
         }
         crate::debug::set_links_overlay(serde_json::Value::Array(links_overlay));
-        crate::debug::set_text_edit(self.text_edit_debug(text_lines_debug, cx));
+        let mut text_edit_debug = self.text_edit_debug(text_lines_debug, cx);
+        text_edit_debug["outlines"] = serde_json::Value::Array(text_outlines_debug);
+        text_edit_debug["sessionFrame"] = serde_json::json!(text_frame_debug);
+        crate::debug::set_text_edit(text_edit_debug);
         crate::debug::set_hovered_link(self.hovered_link.as_deref());
         crate::debug::set_object_selection(object_debug);
         crate::debug::set_forms_view(self.forms_view_debug(

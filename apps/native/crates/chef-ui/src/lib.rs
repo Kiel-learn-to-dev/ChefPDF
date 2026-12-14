@@ -2,6 +2,7 @@
 
 pub mod a11y;
 pub mod button;
+pub mod caret_blink;
 pub mod choice;
 pub mod dialog;
 pub mod form;

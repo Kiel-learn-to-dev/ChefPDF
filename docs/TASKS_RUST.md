@@ -2767,10 +2767,11 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Kiểm chứng:** E2E `textedit`, `text-merged` (viền đoạn); ui-audit.
 - **Phụ thuộc:** R7.02
 - **File:** `apps/native/crates/chef-app/src/text_line.rs`
-- **E2E:** `textedit`, `text-merged`
+- **E2E:** `textedit`, `text-merged` → bản native: `scripts/e2e-native-text-line.ps1`
 - **Tính năng:** D8
 - **Ghi chú:** (2026-12-14, D112) Khi làm viền đoạn và hit-test trên trang: gộp chọn đối tượng vào chế độ Sửa chữ theo D66/D69 (hiện `object-select` còn là chế độ riêng, loại trừ với Sửa chữ), hoặc ghi quyết định giữ riêng.
-- **Trạng thái:** ⬜
+  (2026-12-15, D114) `text_line.rs` (4 test): `paragraph_outlines` (một viền mỗi đoạn sửa được, bao mọi dòng của đoạn, bỏ đoạn đang mở, bỏ dòng Artifact và dòng không sửa được), `press_target` (bấm trúng dòng chữ thì chọn chữ, không trúng thì lớp đối tượng). Viewer vẽ viền đứt xanh (`border_dashed`, nới 2 px) cho mọi đoạn trên trang nhìn thấy khi chế độ bật; đoạn đang mở có khung liền của ô sửa. Con trỏ nhấp nháy: `chef_ui::caret_blink` (2 test, 500 ms hiện, 500 ms ẩn, gõ hay di con trỏ thì hiện lại), bật riêng cho ô sửa trên trang bằng `TextInput::set_blink`, chỉ hẹn một lần vẽ lại ở lần đổi kế tiếp và dừng khi ô mất tiêu điểm. Gộp chọn đối tượng (D114): trong chế độ, bấm chỗ không có chữ gọi `content.hitTest` và bỏ đối tượng chữ (`objects::skip_text_objects`, 1 test), tay nắm, nhích, Delete dùng chung đường của chế độ đối tượng; bấm lên chữ bỏ chọn đối tượng (Shift giữ). Kênh debug: `textEdit.outlines`, `textEdit.sessionFrame`, `lines[].fontName`, `objectSelection.kind`. E2E `e2e-native-text-line.ps1` 29/29: contract.pdf có số viền bằng số đoạn (ít hơn số dòng), mỗi viền bao các dòng của đoạn; mở đoạn thì đoạn đó mất viền đứt và có khung đúng chỗ; xóa dấu chấm cuối dòng "Bên A…" rồi ghi: dòng giữ vị trí (sai số 3 px) và font gốc BeVietnamPro-Regular, các đoạn khác không dịch, file lưu đúng; trên shapes.pdf, bấm chỗ không có chữ chọn hình (`path`), bấm chữ bỏ chọn hình và chọn chữ, Delete xóa hình (pikepdf: 0 `re`), chữ còn nguyên, chế độ vẫn bật. E2E liên quan PASS: text-replace, text-mode, objects, handles, keymap, forms-fill, find. Giao diện viền, khung và nhịp nháy để chủ dự án xem cùng MAN-5. Ô sửa hiện là một dòng: đoạn nhiều dòng dài hơn khung thì phần sau khuất (xuống dòng trong khung là R7.04).
+- **Trạng thái:** ✅
 
 ### R7.04 · Gom dòng thành đoạn và tự xuống dòng · M
 - **Mô tả:** gom các dòng thành đoạn, sửa và tự xuống dòng lại theo lề. Dùng `text_paragraph.py` và `text_edit.py` của lõi. Justified cần ba dòng (ghi trong lõi).

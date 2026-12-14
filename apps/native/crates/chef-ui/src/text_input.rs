@@ -87,6 +87,10 @@ pub struct TextInput {
     secure: bool,
     /// Cỡ chữ riêng (px), ví dụ khung sửa chữ phủ lên trang theo cỡ chữ PDF và mức thu phóng.
     font_px: Option<f32>,
+    /// Con trỏ nhấp nháy (chỉ ô bật, xem `caret_blink`), mốc lần gõ hay di con trỏ cuối, và hẹn vẽ lại.
+    blink: bool,
+    last_activity: std::time::Instant,
+    blink_task: Option<gpui::Task<()>>,
 }
 
 impl TextInput {
@@ -100,7 +104,42 @@ impl TextInput {
             is_selecting: false,
             secure: false,
             font_px: None,
+            blink: false,
+            last_activity: std::time::Instant::now(),
+            blink_task: None,
         }
+    }
+
+    /// Bật con trỏ nhấp nháy cho ô này (khung sửa chữ trên trang, R7.03). Chỉ hẹn giờ khi ô có tiêu điểm.
+    pub fn set_blink(&mut self, blink: bool) {
+        self.blink = blink;
+        if !blink {
+            self.blink_task = None;
+        }
+    }
+
+    /// Gõ hay di con trỏ: con trỏ hiện lại ngay, chu kỳ nhấp nháy bắt đầu lại.
+    fn touch(&mut self) {
+        self.last_activity = std::time::Instant::now();
+    }
+
+    /// Con trỏ có hiện ở lần vẽ này không; nếu đang nhấp nháy thì hẹn một lần vẽ lại ở lần đổi kế tiếp.
+    fn caret_visible_and_schedule(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.blink {
+            return true;
+        }
+        let elapsed = self.last_activity.elapsed();
+        if self.blink_task.is_none() {
+            let wait = crate::caret_blink::until_next_flip(elapsed);
+            self.blink_task = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |input, cx| {
+                    input.blink_task = None;
+                    cx.notify();
+                });
+            }));
+        }
+        crate::caret_blink::visible(elapsed)
     }
 
     /// Đặt nội dung và chọn theo chỉ số ký tự (neo, con trỏ). Không phát sự kiện Changed.
@@ -114,6 +153,7 @@ impl TextInput {
         self.buffer.zeroize_content();
         self.buffer = TextBuffer::new(text);
         self.buffer.select_chars(anchor, caret);
+        self.touch();
         cx.notify();
     }
 
@@ -164,11 +204,13 @@ impl TextInput {
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.buffer.move_to(offset);
+        self.touch();
         cx.notify();
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.buffer.select_to(offset);
+        self.touch();
         cx.notify();
     }
 
@@ -213,6 +255,7 @@ impl TextInput {
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
         if self.buffer.backspace() {
+            self.touch();
             cx.emit(TextInputEvent::Changed);
         } else {
             window.play_system_bell();
@@ -222,6 +265,7 @@ impl TextInput {
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
         if self.buffer.delete() {
+            self.touch();
             cx.emit(TextInputEvent::Changed);
         } else {
             window.play_system_bell();
@@ -374,6 +418,7 @@ impl EntityInputHandler for TextInput {
     ) {
         let range = range_utf16.map(|r| self.buffer.range_from_utf16(&r));
         self.buffer.replace_text(range, new_text);
+        self.touch();
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -394,6 +439,7 @@ impl EntityInputHandler for TextInput {
             start..end
         });
         self.buffer.replace_and_mark(range, new_text, new_selected);
+        self.touch();
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -629,6 +675,9 @@ impl Element for TextElement {
         .expect("vẽ dòng chữ thất bại");
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()
+            && self
+                .input
+                .update(cx, |input, cx| input.caret_visible_and_schedule(cx))
         {
             window.paint_quad(cursor);
         }

@@ -27,6 +27,30 @@ pub fn hit_params(page_index: usize, point: [f32; 2]) -> Value {
     json!({ "pageIndex": page_index, "x": point[0], "y": point[1], "unit": "pt", "includeForms": false })
 }
 
+/// Trong chế độ Sửa chữ, lớp đối tượng bỏ qua đối tượng chữ (D69): chữ được chọn và sửa theo đoạn. Đổi
+/// `object` của kết quả `content.hitTest` thành đối tượng trên cùng không phải chữ (hoặc `null`).
+pub fn skip_text_objects(reply: &Value) -> Value {
+    let mut out = reply.clone();
+    let data = if out.get("data").is_some() {
+        out.get_mut("data")
+    } else {
+        Some(&mut out)
+    };
+    if let Some(data) = data {
+        let first = data
+            .get("objects")
+            .and_then(Value::as_array)
+            .and_then(|objs| {
+                objs.iter()
+                    .find(|o| o.get("kind").and_then(Value::as_str) != Some("text"))
+            })
+            .cloned()
+            .unwrap_or(Value::Null);
+        data["object"] = first;
+    }
+    out
+}
+
 fn parse_rect4(value: Option<&Value>) -> Option<[f32; 4]> {
     let rect = value.and_then(Value::as_array).filter(|r| r.len() == 4)?;
     let nums = rect.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()?;
@@ -126,6 +150,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn text_mode_hit_skips_text_objects() {
+        let text = json!({"id": "t1", "kind": "text", "bbox": [0.0, 0.0, 50.0, 10.0]});
+        let path = json!({"id": "p1", "kind": "path", "bbox": [0.0, 0.0, 500.0, 600.0]});
+        let reply = json!({"data": {"object": text, "objects": [text, path]}});
+        let out = skip_text_objects(&reply);
+        assert_eq!(out["data"]["object"]["id"], "p1");
+        let sel = selection_from_reply(&out, 0).unwrap().unwrap();
+        assert_eq!(sel.kind, "path");
+        let only_text = json!({"data": {"object": text, "objects": [text]}});
+        assert!(
+            selection_from_reply(&skip_text_objects(&only_text), 0)
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn parses_topmost_object_and_empty_hit() {

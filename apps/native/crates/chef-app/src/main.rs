@@ -164,6 +164,7 @@ mod template_studio;
 mod template_studio_model;
 mod text_edit_model;
 mod text_edit_state;
+mod text_line;
 mod text_paragraph_model;
 mod text_replace;
 mod theme;
