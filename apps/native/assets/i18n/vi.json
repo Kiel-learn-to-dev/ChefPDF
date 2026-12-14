@@ -833,6 +833,7 @@
     "stampPresetCustom": "Tùy chỉnh",
     "seamStrip": "Trang {{page}}: dải {{strip}}/{{of}}",
     "batesRange": "{{name}}: từ {{first}} đến {{last}}",
+    "batesSkipped": "{{name}}: {{count}} trang đã có số, bỏ qua",
     "untitled": "tai-lieu",
     "compress_pdf": {
       "title": "Nén PDF",

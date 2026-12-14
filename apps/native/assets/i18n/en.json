@@ -840,6 +840,7 @@
     "stampPresetCustom": "Custom",
     "seamStrip": "Page {{page}}: strip {{strip}}/{{of}}",
     "batesRange": "{{name}}: {{first}} to {{last}}",
+    "batesSkipped": "{{name}}: {{count}} page(s) already numbered, skipped",
     "untitled": "document",
     "compress_pdf": {
       "title": "Compress PDF",

@@ -272,6 +272,7 @@ for path, n in font_pages.items():
 
     # 2. Run it again on the numbered files (criterion 3): the pages keep their numbers, no second label is stamped on top.
     Run-Bates "$aOut;$bOut"
+    Expect 'R5.36 (D103) on the rerun the result says how many pages were already numbered, in Vietnamese' (($script:resultItems -match 'a_bates\.pdf: 2 trang đã có số, bỏ qua') -and ($script:resultItems -match 'b_bates\.pdf: 3 trang đã có số, bỏ qua')) "items=$script:resultItems"
     $aOut2 = Join-Path $work 'a_bates_bates.pdf'
     $bOut2 = Join-Path $work 'b_bates_bates.pdf'
     Expect 'R5.36 the second run writes its own outputs' ((Test-Path -LiteralPath $aOut2) -and (Test-Path -LiteralPath $bOut2)) "a=$(Test-Path -LiteralPath $aOut2) b=$(Test-Path -LiteralPath $bOut2)"

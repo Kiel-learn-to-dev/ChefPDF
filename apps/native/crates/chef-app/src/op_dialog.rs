@@ -1136,16 +1136,20 @@ pub(crate) fn friendly_lines(op_id: &str, data: &Value) -> Option<Vec<String>> {
                             "opDialog.batesRange",
                             &[("name", &name), ("first", first), ("last", last)],
                         )),
-                        _ => f
-                            .get("message")
-                            .and_then(Value::as_str)
-                            .or_else(|| {
-                                f.get("warnings")
-                                    .and_then(Value::as_array)
-                                    .and_then(|w| w.first())
-                                    .and_then(Value::as_str)
-                            })
-                            .map(|m| format!("{name}: {m}")),
+                        _ => {
+                            if let Some(count) = f
+                                .get("skippedPages")
+                                .and_then(Value::as_u64)
+                                .filter(|c| *c > 0)
+                            {
+                                return Some(t_with(
+                                    "opDialog.batesSkipped",
+                                    &[("name", &name), ("count", &count.to_string())],
+                                ));
+                            }
+                            let kind = f.get("errorKind").and_then(Value::as_str)?;
+                            Some(format!("{name}: {}", t(&format!("errors.{kind}"))))
+                        }
                     }
                 })
                 .collect();
@@ -1785,7 +1789,8 @@ mod tests {
         );
         let bates = json!({"files": [
             {"path": "C:/x/a.pdf", "firstLabel": "HS-00100", "lastLabel": "HS-00101"},
-            {"path": "C:/x/bad.pdf", "firstLabel": null, "lastLabel": null, "message": "hỏng"}]});
+            {"path": "C:/x/again.pdf", "firstLabel": null, "lastLabel": null, "skippedPages": 3},
+            {"path": "C:/x/bad.pdf", "firstLabel": null, "lastLabel": null, "errorKind": "INTERNAL", "message": "broken"}]});
         let lines = friendly_lines("overlay.bates", &bates).expect("bates lines");
         assert!(
             lines[0].contains("a.pdf")
@@ -1793,7 +1798,11 @@ mod tests {
                 && lines[0].contains("HS-00101"),
             "{lines:?}"
         );
-        assert_eq!(lines[1], "bad.pdf: hỏng");
+        assert!(
+            lines[1].contains("again.pdf") && lines[1].contains('3'),
+            "{lines:?}"
+        );
+        assert_eq!(lines[2], format!("bad.pdf: {}", t("errors.INTERNAL")));
         assert!(friendly_lines("stamp.text", &seam).is_none());
         assert!(friendly_lines("stamp.seam", &json!({})).is_none());
     }
