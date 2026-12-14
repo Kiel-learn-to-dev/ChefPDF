@@ -331,6 +331,13 @@ pub struct Viewer {
     text_revision: u64,
     /// Ô nhập của khung sửa đoạn (R7.02): có IME, chọn sẵn vùng đã bôi đen (D70).
     text_session_input: Entity<chef_ui::text_area::TextArea>,
+    /// Ô gõ của khung chữ mới (Thêm văn bản, R7.07).
+    text_draft_input: Entity<chef_ui::text_area::TextArea>,
+    /// Khung chữ mới đang được ghi (`overlay.addText` đang chạy): bản sửa đó không bị chặn, khung đóng khi xong.
+    text_draft_committing: bool,
+    /// Khung chữ mới vừa mở: lấy bàn phím ngay trong lần bấm (phím gõ liền sau không mất, D66).
+    text_draft_focus_now: bool,
+    text_draft_focus_pending: bool,
     text_session_focus_pending: bool,
     /// Đang kéo chuột chọn chữ trong chế độ Sửa chữ.
     text_dragging: bool,
@@ -1904,7 +1911,8 @@ impl Viewer {
     }
 
     fn begin_edit(&mut self, operation: EditOperation, cx: &mut Context<Self>) {
-        if crate::text_replace::session_blocks_edit(&self.text_edit)
+        if (crate::text_replace::session_blocks_edit(&self.text_edit)
+            || crate::text_add::blocks_edit(&self.text_edit, self.text_draft_committing))
             && !matches!(&operation, EditOperation::ReadTextLines { .. })
         {
             // D64: bản sửa khác sẽ đóng khung và mất chữ đang gõ. Ghi hoặc hủy khung trước.
@@ -4663,6 +4671,10 @@ impl Viewer {
                 }
                 self.text_revision = self.text_revision.wrapping_add(1);
                 self.text_edit.close_session();
+                if std::mem::take(&mut self.text_draft_committing) {
+                    self.text_edit.close_draft();
+                    self.viewer_focus_pending = true;
+                }
                 self.text_edit.set_selection(None);
                 self.text_reading = None;
                 if let Some(notes) = notes {
@@ -4969,6 +4981,8 @@ impl Viewer {
                     // Ghi hỏng: giữ khung và chữ đang gõ (D64), cho ghi lại.
                     session.committing = false;
                 }
+                // Khung chữ mới cũng vậy: còn mở với chữ của nó.
+                self.text_draft_committing = false;
                 self.message = Some(message);
             }
         }
@@ -5032,6 +5046,17 @@ impl Viewer {
             &text_session_input,
             |this: &mut Viewer, _, event: &TextInputEvent, cx| {
                 this.on_text_session_event(*event, cx);
+            },
+        );
+        let text_draft_input = cx.new(|cx| {
+            let mut area = chef_ui::text_area::TextArea::new(cx);
+            area.set_blink(true);
+            area
+        });
+        let text_draft_subscription = cx.subscribe(
+            &text_draft_input,
+            |this: &mut Viewer, _, event: &TextInputEvent, cx| {
+                this.on_text_draft_event(*event, cx);
             },
         );
         let format_inputs = [0, 1, 2, 3].map(|_| cx.new(|cx| TextInput::new(cx, "")));
@@ -5164,6 +5189,7 @@ impl Viewer {
                 password_subscription,
                 bookmark_subscription,
                 text_session_subscription,
+                text_draft_subscription,
                 note_subscription,
                 note_author_subscription,
                 link_subscription,
@@ -5224,6 +5250,10 @@ impl Viewer {
             text_reading: None,
             text_revision: 0,
             text_session_input,
+            text_draft_input,
+            text_draft_committing: false,
+            text_draft_focus_now: false,
+            text_draft_focus_pending: false,
             text_session_focus_pending: false,
             text_dragging: false,
             text_reselect: None,
@@ -5851,6 +5881,9 @@ impl Viewer {
         self.text_reading = None;
         self.text_dragging = false;
         self.text_reselect = None;
+        if std::mem::take(&mut self.text_draft_committing) {
+            self.text_edit.close_draft();
+        }
         self.scroll_y = 0.0;
         self.fit_width = true;
         self.fit_page = false;
@@ -6589,6 +6622,10 @@ impl Viewer {
             // D64: tắt chế độ thì ghi đoạn đang sửa.
             self.commit_text_session(cx);
         }
+        if self.text_edit.active && crate::text_add::has_text(&self.text_edit) {
+            // D64: và khung chữ mới đang gõ (khung còn tới khi ghi xong).
+            self.commit_text_draft(cx);
+        }
         let busy = self.edit_busy();
         let outcome = crate::edit_mode::toggle(&mut self.text_edit, busy);
         if self.apply_text_edit_toggle(outcome) {
@@ -6743,6 +6780,36 @@ impl Viewer {
         self.dragging = false;
         if self.text_edit.session.is_some() {
             self.commit_text_session(cx);
+            return;
+        }
+        // Thêm văn bản (R7.07): bấm ra ngoài khung có chữ thì ghi nó; không thì mở khung tại điểm.
+        if self.text_edit.draft.is_some() || self.text_edit.adding_text {
+            use crate::text_add::DraftPress;
+            let press = match self.point_to_page(ev.position) {
+                Some((page, [x, y])) => Some(crate::text_add::press(
+                    &self.text_edit,
+                    page,
+                    f64::from(x),
+                    f64::from(y),
+                )),
+                // Bấm ngoài trang: ghi khung có chữ, bỏ khung trống.
+                None if crate::text_add::has_text(&self.text_edit) => Some(DraftPress::CommitOpen),
+                None => None,
+            };
+            match press {
+                Some(DraftPress::CommitOpen) => self.commit_text_draft(cx),
+                Some(DraftPress::Open { page_index, x, y }) if self.text_edit.adding_text => {
+                    self.text_edit.set_selection(None);
+                    self.object_sel = None;
+                    self.text_edit
+                        .open_draft(crate::text_replace::DOC_ID, page_index, x, y);
+                    self.text_draft_input
+                        .update(cx, |input, cx| input.set_text_selected("", 0, 0, cx));
+                    self.text_draft_focus_now = true;
+                }
+                _ => self.text_edit.close_draft(),
+            }
+            cx.notify();
             return;
         }
         if self.start_object_handle_drag(ev, cx) {
@@ -6902,6 +6969,58 @@ impl Viewer {
             self.viewer_focus_pending = true;
         }
         cx.notify();
+    }
+
+    /// Ghi khung chữ mới (R7.07): `overlay.addText`, một bản sửa; chữ trống chỉ đóng khung. Lõi từ chối thì
+    /// khung còn nguyên chữ (D64).
+    fn commit_text_draft(&mut self, cx: &mut Context<Self>) {
+        if self.text_draft_committing || self.operation_pending || self.switch_rx.is_some() {
+            return;
+        }
+        match crate::text_add::draft_write(&self.text_edit, self.page_sizes.len()) {
+            crate::text_add::DraftWrite::Nothing => {}
+            crate::text_add::DraftWrite::JustClose => {
+                self.text_edit.close_draft();
+                self.viewer_focus_pending = true;
+            }
+            crate::text_add::DraftWrite::Write(params) => {
+                self.text_draft_committing = true;
+                self.begin_edit(
+                    EditOperation::DrawShape {
+                        op_id: "overlay.addText",
+                        params,
+                    },
+                    cx,
+                );
+                if !self.operation_pending {
+                    self.text_draft_committing = false;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn on_text_draft_event(&mut self, event: TextInputEvent, cx: &mut Context<Self>) {
+        use crate::text_replace::SessionKey;
+        match crate::text_replace::session_key(event) {
+            SessionKey::Changed => {
+                if !self.text_draft_committing {
+                    let text = self.text_draft_input.read(cx).text().to_string();
+                    self.text_edit.patch_draft(&text);
+                    cx.notify();
+                }
+            }
+            SessionKey::Commit => self.commit_text_draft(cx),
+            SessionKey::Cancel => {
+                // Esc: bỏ khung, không ghi gì.
+                if !self.text_draft_committing {
+                    self.text_edit.close_draft();
+                    self.viewer_focus_pending = true;
+                    cx.notify();
+                }
+            }
+            SessionKey::Ignore => {}
+        }
     }
 
     /// Esc trong khung: bỏ chữ đang gõ, không ghi gì.
@@ -7258,7 +7377,15 @@ impl Viewer {
                         move |_, _, cx| {
                             entity.update(cx, |this, cx| {
                                 let on = !this.text_edit.adding_text;
-                                this.text_edit.set_adding_text(on);
+                                if !on && crate::text_add::has_text(&this.text_edit) {
+                                    // D64: tắt công cụ thì ghi khung đang gõ; khung còn tới khi ghi xong.
+                                    this.commit_text_draft(cx);
+                                    this.text_edit.adding_text = false;
+                                } else {
+                                    this.text_edit.set_adding_text(on);
+                                }
+                                // Bàn phím về trang: chữ gõ ngay sau lần bấm đặt khung đi vào khung đó.
+                                this.viewer_focus_pending = true;
                                 cx.notify();
                             })
                         }
@@ -7499,9 +7626,21 @@ impl Viewer {
                 "inputRows": input.rows(),
             })
         });
+        let draft = te.draft.as_ref().map(|d| {
+            let input = self.text_draft_input.read(cx);
+            serde_json::json!({
+                "pageIndex": d.page_index,
+                "x": d.x,
+                "y": d.y,
+                "text": d.text,
+                "inputText": input.text(),
+                "committing": self.text_draft_committing,
+            })
+        });
         serde_json::json!({
             "active": te.active,
             "addingText": te.adding_text,
+            "draft": draft,
             "reading": self.text_reading.as_ref().map(|(_, page)| *page),
             "linesPages": pages,
             "selection": selection,
@@ -7973,11 +8112,20 @@ impl Viewer {
             cx.notify();
             return;
         }
-        if self.text_edit.active || self.text_edit.session.is_some() {
+        if self.text_edit.active
+            || self.text_edit.session.is_some()
+            || self.text_edit.draft.is_some()
+        {
             if self.operation_pending || self.switch_rx.is_some() || self.edit_blocked {
                 return;
             }
             self.text_edit_mouse_down(ev, cx);
+            if std::mem::take(&mut self.text_draft_focus_now) {
+                let focus = self.text_draft_input.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                // Lần bấm còn xử lý tiếp (nhả chuột…) có thể trả tiêu điểm về viewer: đặt lại sau khung vẽ tới.
+                self.text_draft_focus_pending = true;
+            }
             return;
         }
         if self.draw_tool.is_some() {
@@ -9226,6 +9374,105 @@ fn fit_anchor_page(
         .map(|(page, _)| page)
 }
 
+/// Chữ gõ ngay sau lần bấm mở khung chữ mới (R7.07, lỗi đã biết ở D66). Windows giao chữ cho bộ nhận chữ
+/// của khung đã vẽ trước đó; khung mới chưa được vẽ nên chưa có bộ nhận của nó. Khi công cụ Thêm văn bản
+/// bật và viewer có tiêu điểm, viewer đăng ký bộ nhận này: chữ đến trước khung vẽ tới đi thẳng vào khung
+/// nháp vừa mở. Không có khung nháp thì chữ bị bỏ như trước.
+impl gpui::EntityInputHandler for Viewer {
+    fn text_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        actual: &mut Option<std::ops::Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        self.text_edit.draft.as_ref()?;
+        self.text_draft_input.update(cx, |area, cx| {
+            area.text_for_range(range, actual, window, cx)
+        })
+    }
+
+    fn selected_text_range(
+        &mut self,
+        ignore_disabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::UTF16Selection> {
+        self.text_edit.draft.as_ref()?;
+        self.text_draft_input.update(cx, |area, cx| {
+            area.selected_text_range(ignore_disabled, window, cx)
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        self.text_edit.draft.as_ref()?;
+        let area = self.text_draft_input.clone();
+        area.update(cx, |area, cx| area.marked_text_range(window, cx))
+    }
+
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text_edit.draft.is_some() {
+            self.text_draft_input
+                .update(cx, |area, cx| area.unmark_text(window, cx));
+        }
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<std::ops::Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.text_edit.draft.is_some() && !self.text_draft_committing {
+            self.text_draft_input.update(cx, |area, cx| {
+                area.replace_text_in_range(range, text, window, cx)
+            });
+        }
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<std::ops::Range<usize>>,
+        text: &str,
+        selected: Option<std::ops::Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.text_edit.draft.is_some() && !self.text_draft_committing {
+            self.text_draft_input.update(cx, |area, cx| {
+                area.replace_and_mark_text_in_range(range, text, selected, window, cx)
+            });
+        }
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        bounds: gpui::Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Bounds<Pixels>> {
+        self.text_edit.draft.as_ref()?;
+        self.text_draft_input.update(cx, |area, cx| {
+            area.bounds_for_range(range, bounds, window, cx)
+        })
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+}
+
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _render_timer = crate::debug::render_timer();
@@ -9277,9 +9524,14 @@ impl Render for Viewer {
             };
             self.read_text_lines_if_needed(&visible, cx);
         }
-        if self.text_session_focus_pending {
+        if self.text_session_focus_pending || self.text_draft_focus_pending {
+            let target = if std::mem::take(&mut self.text_draft_focus_pending) {
+                &self.text_draft_input
+            } else {
+                &self.text_session_input
+            };
             self.text_session_focus_pending = false;
-            let focus = self.text_session_input.read(cx).focus_handle(cx);
+            let focus = target.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| {
                 window.focus(&focus, cx);
                 window.refresh();
@@ -12041,8 +12293,9 @@ impl Render for Viewer {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &ActivateFormWidget, window, cx| {
-                    if this.text_edit.session.is_some() {
-                        // Khung sửa đang mở: phím cách là chữ gõ vào khung, không phải lệnh của viewer.
+                    if this.text_edit.session.is_some() || this.text_edit.draft.is_some() {
+                        // Khung sửa hay khung chữ mới đang mở: phím cách là chữ gõ vào khung, không phải lệnh
+                        // của viewer.
                         cx.propagate();
                         return;
                     }
@@ -12750,6 +13003,7 @@ impl Render for Viewer {
         let mut text_lines_debug = Vec::new();
         let mut text_outlines_debug = Vec::new();
         let mut text_frame_debug: Option<[f32; 4]> = None;
+        let mut text_draft_frame_debug: Option<[f32; 4]> = None;
         let form_overlay_interactive = !self.object_mode
             && !self.text_edit.active
             && self.draw_tool.is_none()
@@ -12816,7 +13070,10 @@ impl Render for Viewer {
                 }
             }
             // Chế độ Sửa chữ (R7.02): vùng bôi đen theo dòng của lõi và khung sửa đang mở.
-            if self.text_edit.active || self.text_edit.session.is_some() {
+            if self.text_edit.active
+                || self.text_edit.session.is_some()
+                || self.text_edit.draft.is_some()
+            {
                 if let Some(lines) = self.text_edit.lines.get(&i) {
                     for line in lines.iter().filter(|l| l.editable && !l.artifact) {
                         let [l, t, r, b] = line.bbox;
@@ -12930,6 +13187,42 @@ impl Render for Viewer {
                             // Bấm trong khung là gõ, không phải bấm ra ngoài (không ghi).
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(self.text_session_input.clone())
+                            .into_any_element(),
+                    );
+                }
+                // Khung chữ mới (Thêm văn bản, R7.07): góc trên-trái tại điểm đã bấm, chữ 12 pt theo tỉ lệ trang.
+                if let Some(draft) = self.text_edit.draft.as_ref().filter(|d| d.page_index == i) {
+                    let (dx, dy) = (draft.x as f32, draft.y as f32);
+                    let (left, top, _, _) = self.rect_to_view(i, dx, dy, dx, dy);
+                    let font_px = (crate::text_edit_state::NEW_TEXT_SIZE as f32 * zoom).max(8.0);
+                    let frame_w = (crate::text_add::DRAFT_WIDTH_PT * zoom).max(80.0);
+                    self.text_draft_input.update(cx, |area, cx| {
+                        area.set_metrics(font_px, Some(frame_w - 6.0), cx)
+                    });
+                    let rows = self.text_draft_input.read(cx).rows().max(2) as f32;
+                    let frame_h = rows * (font_px * 1.3).max(8.0) + 2.0;
+                    text_draft_frame_debug = Some([
+                        cb_x + x + left * zoom,
+                        cb_y + y + top * zoom,
+                        frame_w,
+                        frame_h,
+                    ]);
+                    children.push(
+                        div()
+                            .id("tedit-draft")
+                            .absolute()
+                            .left(px(x + left * zoom))
+                            .top(px(y + top * zoom))
+                            .w(px(frame_w))
+                            .min_h(px(frame_h))
+                            .px(px(2.0))
+                            .bg(rgba(0xffffff99))
+                            .border_1()
+                            .border_dashed()
+                            .border_color(rgb(0x2563eb))
+                            .text_color(rgb(0x000000))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(self.text_draft_input.clone())
                             .into_any_element(),
                     );
                 }
@@ -13363,6 +13656,14 @@ impl Render for Viewer {
         let mut text_edit_debug = self.text_edit_debug(text_lines_debug, cx);
         text_edit_debug["outlines"] = serde_json::Value::Array(text_outlines_debug);
         text_edit_debug["sessionFrame"] = serde_json::json!(text_frame_debug);
+        text_edit_debug["draftFrame"] = serde_json::json!(text_draft_frame_debug);
+        text_edit_debug["draftFocused"] = serde_json::json!(
+            self.text_draft_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        text_edit_debug["viewerFocused"] = serde_json::json!(self.focus.is_focused(window));
         crate::debug::set_text_edit(text_edit_debug);
         crate::debug::set_hovered_link(self.hovered_link.as_deref());
         crate::debug::set_object_selection(object_debug);
@@ -14164,12 +14465,31 @@ impl Render for Viewer {
             .text_edit
             .active
             .then(|| self.format_row(window, cx, dark));
+        // Bộ nhận chữ của viewer khi công cụ Thêm văn bản bật (xem `EntityInputHandler for Viewer`).
+        let draft_input_bridge = (self.text_edit.adding_text || self.text_edit.draft.is_some())
+            .then(|| {
+                let focus = self.focus.clone();
+                let entity = cx.entity();
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        window.handle_input(
+                            &focus,
+                            gpui::ElementInputHandler::new(bounds, entity.clone()),
+                            cx,
+                        );
+                    },
+                )
+                .absolute()
+                .size(px(1.0))
+            });
         if format_row.is_none() {
             crate::debug::set_format_row(serde_json::Value::Null);
         }
         root.child(toolbar)
             .children(source_banner)
             .children(format_row)
+            .children(draft_input_bridge)
             .child(body)
             .child(footer)
             .children(props_dialog)

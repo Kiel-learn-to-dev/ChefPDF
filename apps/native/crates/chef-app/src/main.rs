@@ -164,6 +164,7 @@ mod tabs;
 mod tabs_host;
 mod template_studio;
 mod template_studio_model;
+mod text_add;
 mod text_edit_model;
 mod text_edit_state;
 mod text_line;
