@@ -64,7 +64,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01 ✅ 2026-12-15; R8.03, R8.05, R8.06, R8.10, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
 
 ## Tổng quan
 
@@ -2922,10 +2922,11 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) hoàn nguyên đưa về ảnh gốc từng byte (kiểm SHA-256 của ảnh gốc trong file); (2) lịch sử có thể lùi nhiều bước; (3) áp cho trang chọn không đổi trang khác.
 - **Kiểm chứng:** E2E `adjust`; test SHA-256.
 - **Phụ thuộc:** R4.02, R3.08
-- **File:** `apps/native/crates/chef-app/src/page_image_editor.rs`
-- **E2E:** `adjust`
+- **File:** `apps/native/crates/chef-app/src/page_adjust_dialog.rs` (hộp thoại), `process.rs` (`spawn_chain`), `page_image_tools.rs` (mô hình)
+- **E2E:** `scripts/e2e-native-adjust.ps1` (5 kiểm tra), `scripts/e2e-native-whiten.ps1` (chuyển sang hộp thoại mới)
 - **Tính năng:** L9
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15, D117) "không phá hủy" là bản sửa của phiên cộng hoàn tác, như T8.01 bản Electron; không giữ ảnh gốc trong PDF qua các lần lưu. Hộp thoại Chỉnh ảnh trang thay hộp thoại schema của `pageimg.enhance` (L3, L4, L12); các công cụ ảnh khác giữ hộp thoại riêng. E2E: đảo màu chỉ trang 2 (trang 1 và 3 giữ SHA-256 luồng ảnh), áp lần hai, hoàn tác một bước về đúng ảnh lần một, hai bước về đúng SHA-256 gốc; xem trước trước/sau không đổi tài liệu. 5 test đơn vị hộp thoại, thêm test sàn DPI 72.
+- **Trạng thái:** ✅ 2026-12-15
 
 ### R8.02 · Chỉnh nghiêng · M
 - **Mô tả:** tự xoay thẳng trang theo dòng chữ, xoay tinh từng 0,1°. Xem trước và áp dụng dùng cùng góc, giữ kích thước ảnh, có thể cắt nội dung ở góc (T8.06 đã làm).

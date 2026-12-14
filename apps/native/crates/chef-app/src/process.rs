@@ -291,6 +291,96 @@ pub fn run_blocking(
     outcome
 }
 
+/// Như [`run_blocking`] nhưng chạy các bước `steps` trong cùng một phiên (phiên tạm chỉ mở một lần) và
+/// gọi `keep` với kết quả từng bước trước khi phiên tạm đóng: tệp lõi ghi trong thư mục phiên (ảnh xem
+/// trước) còn đọc được ở đó, đóng phiên là mất.
+pub fn run_chain_blocking<R>(
+    supervisor: &Arc<Mutex<Supervisor>>,
+    target: &Target,
+    steps: &[(&str, Value)],
+    slot: &JobSlot,
+    mut keep: impl FnMut(usize, &JobOk) -> R,
+) -> Result<Vec<R>, JobFail> {
+    let mut temp_session: Option<String> = None;
+    let outcome = (|| {
+        let session_id = {
+            let sup = lock(supervisor)?;
+            match target {
+                Target::None => None,
+                Target::Session(id) => Some(id.clone()),
+                Target::Source {
+                    path,
+                    guard,
+                    password,
+                } => {
+                    let opened = crate::session::open(&sup, path, guard, password.as_ref())
+                        .map_err(open_error_text)?;
+                    temp_session = Some(opened.session_id.clone());
+                    Some(opened.session_id)
+                }
+            }
+        };
+        let mut kept = Vec::with_capacity(steps.len());
+        for (index, (op_id, params)) in steps.iter().enumerate() {
+            let sup = lock(supervisor)?;
+            let job_id = chef_rpc::ops::start(&sup, op_id, session_id.as_deref(), params)
+                .map_err(|e| JobFail::Failed(error_text(e)))?;
+            if let Ok(mut guard) = slot.lock() {
+                *guard = Some(job_id.clone());
+            }
+            let waiter = sup.waiter();
+            drop(sup);
+            let end = chef_rpc::ops::wait_job_with_waiter(&waiter, &job_id, JOB_TIMEOUT);
+            let ok = interpret_end(end)?;
+            kept.push(keep(index, &ok));
+        }
+        Ok(kept)
+    })();
+    if let Ok(mut guard) = slot.lock() {
+        *guard = None;
+    }
+    if let Some(id) = temp_session {
+        close_session(supervisor, &id);
+    }
+    outcome
+}
+
+/// Chạy [`run_chain_blocking`] trên luồng nền; `done` nhận các giá trị `keep` trả về, trên luồng giao diện.
+pub fn spawn_chain<T: 'static, R: Send + 'static>(
+    me: &mut T,
+    cx: &mut Context<T>,
+    access: fn(&mut T) -> &mut Runner,
+    ctx: &ProcessContext,
+    steps: Vec<(&'static str, Value)>,
+    keep: impl FnMut(usize, &JobOk) -> R + Send + 'static,
+    done: impl FnOnce(&mut T, Result<Vec<R>, JobFail>, &mut Context<T>) + 'static,
+) {
+    let seq = access(me).begin();
+    let slot = access(me).slot.clone();
+    let Some(supervisor) = ctx.supervisor.clone() else {
+        access(me).finish(seq);
+        done(
+            me,
+            Err(JobFail::Failed(i18n::t("editor.coreUnavailable"))),
+            cx,
+        );
+        return;
+    };
+    let target = ctx.target();
+    let task = cx
+        .background_executor()
+        .spawn(async move { run_chain_blocking(&supervisor, &target, &steps, &slot, keep) });
+    cx.spawn(async move |this, cx| {
+        let outcome = task.await;
+        let _ = this.update(cx, |me, cx| {
+            if access(me).finish(seq) {
+                done(me, outcome, cx);
+            }
+        });
+    })
+    .detach();
+}
+
 pub(crate) fn open_error_text(error: crate::session::OpenError) -> JobFail {
     use crate::session::OpenError;
     JobFail::Failed(match error {

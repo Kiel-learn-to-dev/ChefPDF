@@ -109,6 +109,7 @@ mod overlay_manager;
 mod overlay_model;
 mod overlay_prefs;
 mod overlay_variables;
+mod page_adjust_dialog;
 mod page_image_tools;
 mod page_ops;
 mod page_range;

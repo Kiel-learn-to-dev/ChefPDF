@@ -377,7 +377,8 @@ fn dpi_of(s: &AdjustState) -> Option<Option<u32>> {
     if t.is_empty() {
         return Some(None);
     }
-    let n: u32 = t.parse().ok().filter(|n| (50..=1200).contains(n))?;
+    // Lõi nhận `dpi` từ 72 (`ge=72`): dưới đó lõi từ chối, nên form chặn trước.
+    let n: u32 = t.parse().ok().filter(|n| (72..=1200).contains(n))?;
     Some(Some(n))
 }
 
@@ -636,7 +637,7 @@ mod tests {
             ..Default::default()
         };
         assert!(adjust_apply_params(&bad_levels, "", 3).is_none());
-        for dpi in ["49", "1201", "abc", "300.5"] {
+        for dpi in ["49", "50", "71", "1201", "abc", "300.5"] {
             let s = AdjustState {
                 dpi: dpi.into(),
                 ..Default::default()

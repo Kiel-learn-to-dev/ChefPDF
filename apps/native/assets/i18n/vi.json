@@ -1046,7 +1046,7 @@
       "description": "Làm phẳng các trang chụp sách bị cong trong \"{{name}}\"."
     },
     "pageimg_enhance": {
-      "title": "Làm đẹp ảnh trang",
+      "title": "Chỉnh ảnh trang",
       "run": "Áp dụng",
       "description": "Làm trắng nền, khử nhiễu, chỉnh tương phản các trang ảnh của \"{{name}}\"."
     },
@@ -4089,9 +4089,10 @@
       "grayscale": "Thang xám",
       "resolution": "Độ phân giải",
       "dpi": "DPI",
-      "dpiHint": "Để trống để giữ DPI hiện tại. Từ 50 đến 1200.",
+      "dpiHint": "Để trống để giữ DPI hiện tại. Từ 72 đến 1200.",
       "dpiPlaceholder": "Ví dụ: 300",
-      "invalidDpi": "DPI phải từ 50 đến 1200.",
+      "invalidDpi": "DPI phải từ 72 đến 1200.",
+      "invalidNumber": "Ô {{field}} có giá trị không hợp lệ hoặc ngoài khoảng cho phép.",
       "resizePage": "Giữ điểm ảnh, đổi khổ trang theo DPI",
       "apply": "Áp dụng chỉnh ảnh",
       "job": "Chỉnh ảnh trang: {{name}}"

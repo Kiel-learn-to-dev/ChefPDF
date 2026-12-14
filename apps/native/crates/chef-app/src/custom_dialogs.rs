@@ -50,6 +50,8 @@ pub enum Custom {
     DocTools,
     FindReplace,
     EditParagraph,
+    // M8
+    PageAdjust,
     Toc,
     // M5f
     Workflow,
@@ -427,6 +429,25 @@ pub static CUSTOM: &[CustomSpec] = &[
         &["text.findReplace"],
         false,
         crate::find_replace_dialog::open,
+    ),
+    spec(
+        C::PageAdjust,
+        "dlg.pageAdjust",
+        "pageimg.adjust.title",
+        "pages",
+        &[
+            "chinh anh trang",
+            "adjust",
+            "levels",
+            "curves",
+            "dao mau",
+            "dpi",
+            "lam trang",
+        ],
+        DOC_EDIT,
+        &["pageimg.enhance"],
+        false,
+        crate::page_adjust_dialog::open,
     ),
     spec(
         C::EditParagraph,

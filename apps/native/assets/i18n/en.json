@@ -1053,7 +1053,7 @@
       "description": "Flatten curved book pages in \"{{name}}\"."
     },
     "pageimg_enhance": {
-      "title": "Enhance page images",
+      "title": "Adjust page image",
       "run": "Apply",
       "description": "Whiten the background, remove noise and adjust contrast of scanned pages in \"{{name}}\"."
     },
@@ -4110,9 +4110,10 @@
       "grayscale": "Greyscale",
       "resolution": "Resolution",
       "dpi": "DPI",
-      "dpiHint": "Leave empty to keep the current DPI. From 50 to 1200.",
+      "dpiHint": "Leave empty to keep the current DPI. From 72 to 1200.",
       "dpiPlaceholder": "For example: 300",
-      "invalidDpi": "DPI must be from 50 to 1200.",
+      "invalidDpi": "DPI must be from 72 to 1200.",
+      "invalidNumber": "The {{field}} box has an invalid or out-of-range value.",
       "resizePage": "Keep pixels, change the page size to the DPI",
       "apply": "Apply adjustments",
       "job": "Adjust page image: {{name}}"

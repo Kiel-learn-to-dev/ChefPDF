@@ -169,12 +169,13 @@ print(json.dumps({"bg": int(np.median(g[~ink])), "cast": r - b, "ink": int(ink.s
 function Measure-Page([string]$Pdf) { return (Run-Py $measure @($Pdf) | ConvertFrom-Json) }
 function Run-Enhance([string]$Strength) {
     $rev0 = [Math]::Max(0, (Get-CurrentRevisionIndex))
-    Open-Op 'lam dep anh trang' 'pageimg.enhance' 'op-pageimg.enhance'
-    if ([string](Ctrl (State) 'schema-PageimgEnhanceParams-whiten').checked -ne 'true') { ClickControl 'schema-PageimgEnhanceParams-whiten' }
-    WaitFor { [string](Ctrl (State) 'schema-PageimgEnhanceParams-whiten').checked -eq 'true' } 'whiten switch on'
-    if ($Strength) { Type-Field 'schema-PageimgEnhanceParams-whitenStrength' $Strength }
-    ClickControl 'op-pageimg.enhance-run'
-    WaitFor { return ($null -eq (Ctrl (State) 'op-pageimg.enhance') -and (Get-CurrentRevisionIndex) -gt $rev0) } 'pageimg.enhance applied' 120
+    # Hộp thoại Chỉnh ảnh trang (R8.01) thay hộp thoại sinh từ schema; mức làm trắng gõ theo phần trăm.
+    Open-Op 'lam dep anh trang' 'pageimg.enhance' 'adjust-pages'
+    if ([string](Ctrl (State) 'adjust-whiten').checked -ne 'true') { ClickControl 'adjust-whiten' }
+    WaitFor { [string](Ctrl (State) 'adjust-whiten').checked -eq 'true' } 'whiten switch on'
+    if ($Strength) { Type-Field 'adjust-whiten-strength' $Strength }
+    ClickControl 'page-adjust-dialog-run'
+    WaitFor { return ($null -eq (Ctrl (State) 'adjust-pages') -and (Get-CurrentRevisionIndex) -gt $rev0) } 'pageimg.enhance applied' 120
     $copy = Join-Path $work ('rev-' + [guid]::NewGuid().ToString('N') + '.pdf')
     Copy-Item -LiteralPath (Revision-File) -Destination $copy
     return $copy
@@ -236,7 +237,7 @@ img.save(sys.argv[1], "PDF", resolution=150.0)
     Expect 'R8.04 default strength whitens a lot: bright background and at least 60% of the yellow cast gone' ($m1.bg -ge 235 -and $m1.cast -le 0.4 * $before.cast) "bg=$($m1.bg) cast=$($m1.cast) (source bg=$($before.bg) cast=$($before.cast))"
     Expect 'R8.04 the text is not lost at the default strength (ink within 0.8..1.25 of the source)' ($m1.ink -ge 0.8 * $before.ink -and $m1.ink -le 1.25 * $before.ink) "ink=$($m1.ink) source=$($before.ink)"
     Undo-One
-    $full = Run-Enhance '1'
+    $full = Run-Enhance '100'
     $m3 = Measure-Page $full
     Write-Output "INFO strength 1: bg=$($m3.bg) cast=$($m3.cast) ink=$($m3.ink)"
     Expect 'R8.04 full strength turns the yellowed background white (brightness >= 248, cast <= 10)' ($m3.bg -ge 248 -and $m3.cast -le 10) "bg=$($m3.bg) cast=$($m3.cast)"
@@ -244,7 +245,7 @@ img.save(sys.argv[1], "PDF", resolution=150.0)
     Undo-One
 
     # Ngưỡng chỉnh được: mức thấp cho nền kém trắng hơn mức cao
-    $weak = Run-Enhance '0.1'
+    $weak = Run-Enhance '10'
     $m2 = Measure-Page $weak
     Write-Output "INFO strength 0.1: bg=$($m2.bg) ink=$($m2.ink)"
     Expect 'R8.04 a lower strength whitens less than a higher one (the strength is adjustable)' (($m2.bg -lt $m1.bg - 5) -and ($m1.bg -lt $m3.bg)) "bg(0.1)=$($m2.bg) bg(0.8)=$($m1.bg) bg(1)=$($m3.bg)"
