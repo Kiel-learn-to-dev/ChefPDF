@@ -1797,6 +1797,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Mô tả:** E2E `tools5-convert`, `scan`, `scan-save-reopen`, `web2pdf`; đo RAM khi chuyển file 305 MB sang ảnh.
 - **Tiêu chí:** (1) E2E đạt, hoặc khác biệt ghi rõ; (2) RAM ghi cạnh Electron.
 - **Tính năng:** —
+- **Ghi chú:** (2026-12-14) Đã xóa `scripts/e2e-native-scan.ps1`: nó chờ id `op-scan.rasterize` của hộp thoại schema cũ, mà hộp thoại viết tay `scan_dialog.rs` đã thay (R5.26); ba kiểm tra hạt giống R5.24 của nó nay nằm trong `e2e-native-scan-dialog.ps1` (50 PASS). Báo cáo điểm kiểm xem mục "Báo cáo chạy E2E 2026-12-14" trong NOTES.
 - **Trạng thái:** ⬜
 
 ### M5c Đóng dấu, đánh số, watermark
