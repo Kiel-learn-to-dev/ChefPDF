@@ -58,6 +58,10 @@ pub struct ProcessContext {
     pub dark: bool,
     /// Cài đặt của cửa sổ, nơi duy nhất ghi settings.json (preset, danh sách gần đây…).
     pub settings: Option<Entity<crate::settings_dialog::SettingsPanel>>,
+    /// Luồng render và tài liệu đang xem (đúng revision hiện tại), cho hộp thoại cần hiện ảnh trang.
+    pub render: Option<(chef_pdf::render::RenderHandle, chef_pdf::render::DocId)>,
+    /// Mô hình bố cục đã kiểm tra (`modelPath`), để hộp thoại Xuất dùng thay cho phân tích lại.
+    pub model_path: Option<String>,
 }
 
 impl ProcessContext {
@@ -113,6 +117,8 @@ pub enum ProcessEvent {
     OpenFile(PathBuf),
     /// Đóng hộp thoại này rồi mở hộp thoại viết tay khác (ví dụ Preflight dẫn tới Nén).
     OpenCustom(crate::custom_dialogs::Custom),
+    /// Đóng hộp thoại này rồi mở hộp thoại Xuất với mô hình bố cục đã kiểm tra (`modelPath`).
+    OpenExport(String),
 }
 
 /// Kết quả một job đã xong.
@@ -226,7 +232,7 @@ fn lock(
         .map_err(|_| JobFail::Failed(i18n::t("editor.coreUnavailable")))
 }
 
-fn close_session(supervisor: &Arc<Mutex<Supervisor>>, session_id: &str) {
+pub(crate) fn close_session(supervisor: &Arc<Mutex<Supervisor>>, session_id: &str) {
     if let Ok(sup) = supervisor.lock()
         && sup
             .request("session.close", &json!({ "sessionId": session_id }))
@@ -281,7 +287,7 @@ pub fn run_blocking(
     outcome
 }
 
-fn open_error_text(error: crate::session::OpenError) -> JobFail {
+pub(crate) fn open_error_text(error: crate::session::OpenError) -> JobFail {
     use crate::session::OpenError;
     JobFail::Failed(match error {
         OpenError::SourceChanged(_) => i18n::t("sourceGuard.changed"),
@@ -774,6 +780,8 @@ mod tests {
             initial_dir: None,
             dark: false,
             settings: None,
+            render: None,
+            model_path: None,
         };
         assert_eq!(ctx.bookmark_starts(1), Some(vec![1, 5]));
         assert_eq!(ctx.bookmark_starts(2), Some(vec![2, 6]));

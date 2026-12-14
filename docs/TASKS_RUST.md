@@ -2110,7 +2110,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** N3 (bố cục)
 - **Ghi chú:** (2026-11-24, phiên cloud) `layout_review.rs` (port `reviewModel.ts`): đọc mô hình tài liệu, vùng theo % trang, thay đổi theo khối. Còn khung đối chiếu giao diện.
 - **Ghi chú:** (2026-12-14) Khảo sát Electron (D107): lệnh `tools.layoutReview` mở hộp thoại xl, nút Phân tích chạy `layout.analyze {includeModel:true}` → `data.model` và `data.modelPath`; hai cột đều nhau (`review.css`: `grid-template-columns: minmax(0,1fr) minmax(0,1fr)`, cao tối đa 60vh, một cột khi dưới 760px), danh sách khối nằm dưới. Electron không cuộn đồng bộ mà khóa hai khung cùng một trang bằng Trước/Sau; tiêu chí 1 hiểu như vậy. Ở Rust lệnh `C::LayoutReview` đang mở hộp thoại Xuất (`document_export::open`), cần nối lại.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Theo D107: `review_view.rs` (hộp thoại viết tay thay `LayoutReviewDialog.tsx`), lệnh "Kiểm tra bố cục" trong palette và "Rã tài liệu" mở màn hình này. Nút Phân tích chạy `layout.analyze {includeModel}` trong phiên của tab (tab chưa có phiên thì hộp thoại mở phiên riêng, đóng khi hộp thoại đóng); hai khung đều nhau: trang PDF gốc (ảnh dựng bằng pdfium từ revision đang xem) kèm viền khối đang chọn, và kết quả nhận diện; danh sách khối bên dưới. `scripts/e2e-native-layout-review.ps1` PASS 19/19 (đếm bằng công cụ): tiêu chí 1 hiểu như Electron là khóa cả hai khung vào cùng một trang: Trang sau đổi cả ảnh gốc (đếm điểm ảnh tối trên ảnh chụp) lẫn khung kết quả và bỏ viền; tiêu chí 2: "Vị trí khối N" vẽ viền đúng vùng: so tọa độ viền trên màn hình với phần trăm trong mô hình (±2%) và so với hộp chữ do pdfium tìm độc lập (±3%); tiêu chí 3 kiểm bằng tọa độ: hai cột rộng bằng nhau (±3 px), hàng đối chiếu cao tối đa 340 px (60vh của `review.css`), danh sách khối nằm dưới. Chưa làm: tô vàng chữ đáng ngờ (cần OCR, gói Q), ảnh ui-audit, nút Trước/Sau chưa có phím tắt.
+- **Trạng thái:** ✅
 
 ### R5.54 · Màn hình kiểm tra và sửa: sửa và đổi loại vùng · M
 - **Mô tả:** sửa chữ trong đoạn, đổi loại vùng (đoạn, tiêu đề, bảng, hình), bỏ vùng không cần.
@@ -2122,7 +2123,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** N3
 - **Ghi chú:** (2026-11-24, phiên cloud) `layout_review.rs`: `reviewed_block`, `set_change` (sửa chữ, đổi loại). Còn giao diện và undo.
 - **Ghi chú:** (2026-12-14) Khảo sát Electron (D107): sửa chữ và đổi loại đi qua `layout.review {modelPath, changes}` → `modelPath` mới → hộp thoại Xuất dùng `modelPath` đó (`export.document` có tham số `modelPath`). Electron không có undo và không có "bỏ vùng"; Rust thêm ngăn xếp hoàn tác, không làm "bỏ vùng".
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Theo D107, cùng `review_view.rs` và `layout_review.rs`: sửa chữ trong ô văn bản, đổi loại (7 loại chữ) và cấp tiêu đề từng khối; "Tiếp tục xuất" gọi `layout.review {modelPath, changes}` rồi chép mô hình ra `%TEMP%\chef-pdf-review` (file trong thư mục phiên mất khi phiên đóng) và mở hộp thoại Xuất với `modelPath` đó (`ProcessEvent::OpenExport`, `ProcessContext::model_path`, `export_params(..., model_path)`). E2E `layout-review`: tiêu chí 1: đọc file mô hình đã lưu, chữ đã sửa nằm trong khối; tiêu chí 2: đổi một đoạn thành tiêu đề cấp 1, mô hình ghi `heading` cấp 1 và Markdown xuất có dòng `# <chữ đoạn>`, chữ đã sửa có trong bản xuất còn chữ cũ thì mất, PDF gốc không đổi; tiêu chí 3: Hoàn tác (ngăn xếp ảnh chụp danh sách thay đổi, các lần gõ liên tiếp vào một khối gộp một mục) trả đoạn về loại cũ và tự khóa khi hết lịch sử. Vượt Electron: có hoàn tác. Chưa làm: "bỏ vùng" (Electron cũng không có), đổi loại cho bảng và ảnh (lõi từ chối, giống Electron), ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.55 · Xuất định dạng · M
 - **Mô tả:** Markdown (kèm thư mục ảnh), DOCX, HTML, EPUB, ODT, TXT, XLSX (mỗi bảng một trang tính, chữ thường nằm riêng ở trang "Toàn bộ"), JSON. Dùng `export/`.

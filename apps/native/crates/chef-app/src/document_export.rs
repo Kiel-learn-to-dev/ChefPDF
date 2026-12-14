@@ -3,7 +3,8 @@
 //! `export.refresh`, các định dạng khác chạy `export.document`. Chạy trên phiên của tài liệu, không đổi
 //! tài liệu nên không có revision. Logic thuần (tên file, tham số) ở `export_model.rs`.
 //!
-//! Chưa nối: bố cục đã kiểm tra (`modelPath` của `LayoutReview`, R5.54) và nút "Lưu thành bước quy trình".
+//! Bố cục đã kiểm tra (`modelPath` của màn hình kiểm tra, R5.54) đi vào `ProcessContext::model_path`.
+//! Chưa nối: nút "Lưu thành bước quy trình".
 
 use chef_ui::button::{Button, Size};
 use chef_ui::dialog::Width;
@@ -187,7 +188,14 @@ impl ExportDialog {
         } else {
             (
                 "export.document",
-                export_params(format, &output, &pages, self.editable, self.include_images),
+                export_params(
+                    format,
+                    &output,
+                    &pages,
+                    self.editable,
+                    self.include_images,
+                    self.ctx.model_path.as_deref(),
+                ),
             )
         };
         self.runner.result = None;
@@ -314,7 +322,11 @@ impl Render for ExportDialog {
             .child(
                 div()
                     .text_size(px(small))
-                    .child(t("layoutReview.notReviewed")),
+                    .child(t(if self.ctx.model_path.is_some() {
+                        "layoutReview.usingReviewed"
+                    } else {
+                        "layoutReview.notReviewed"
+                    })),
             )
             .child(
                 TextField::new(
@@ -413,6 +425,8 @@ mod tests {
             initial_dir: None,
             dark: false,
             settings: None,
+            render: None,
+            model_path: None,
         };
         assert_eq!(
             ExportDialog::default_output(&ctx, "docx"),
@@ -450,7 +464,7 @@ mod tests {
     fn refresh_runs_export_refresh_and_others_export_document() {
         // Định dạng cuối của FORMATS là "pdf" (làm mới); mọi định dạng khác dùng `export.document`.
         assert_eq!(FORMATS.last().copied(), Some("pdf"));
-        let p = export_params("docx", "/a.docx", &[0], true, true);
+        let p = export_params("docx", "/a.docx", &[0], true, true, None);
         assert_eq!(p["options"]["mode"], "editable");
     }
 }

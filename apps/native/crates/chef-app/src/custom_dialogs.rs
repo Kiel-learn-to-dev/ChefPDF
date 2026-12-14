@@ -398,8 +398,8 @@ pub static CUSTOM: &[CustomSpec] = &[
         &["layout", "bo cuc", "kiem tra bo cuc"],
         DOC_READ,
         &["layout.analyze"],
-        false,
-        crate::document_export::open,
+        true,
+        crate::review_view::open,
     ),
     spec(
         C::DocTools,

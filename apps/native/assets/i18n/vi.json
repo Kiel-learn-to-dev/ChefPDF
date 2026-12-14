@@ -216,6 +216,7 @@
     }
   },
   "layoutReview": {
+    "undo": "Hoàn tác",
     "title": "Kiểm tra bố cục",
     "short": "Kiểm tra bố cục",
     "description": "Đối chiếu trang gốc với nội dung tái dựng, sửa chữ và phân loại khối trước khi xuất.",

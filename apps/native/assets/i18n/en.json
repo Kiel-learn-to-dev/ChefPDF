@@ -216,6 +216,7 @@
     }
   },
   "layoutReview": {
+    "undo": "Undo",
     "title": "Review document layout",
     "short": "Review layout",
     "description": "Compare the original page with reconstructed content, edit text, and classify blocks before export.",

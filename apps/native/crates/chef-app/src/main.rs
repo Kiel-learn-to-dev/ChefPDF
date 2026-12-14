@@ -122,6 +122,7 @@ mod recovery_model;
 mod redact_dialogs;
 mod redact_model;
 mod rename;
+mod review_view;
 mod scan_convert;
 mod scan_dialog;
 mod scan_preview;

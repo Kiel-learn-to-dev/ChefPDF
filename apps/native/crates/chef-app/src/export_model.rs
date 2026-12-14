@@ -31,9 +31,15 @@ pub fn export_params(
     pages: &[usize],
     editable: bool,
     include_images: bool,
+    model_path: Option<&str>,
 ) -> Value {
-    json!({"format": format, "outputPath": output_path, "replaceExisting": true, "pages": pages,
-        "options": {"mode": if editable { "editable" } else { "layout" }, "includeImages": include_images}})
+    let mut params = json!({"format": format, "outputPath": output_path, "replaceExisting": true, "pages": pages,
+        "options": {"mode": if editable { "editable" } else { "layout" }, "includeImages": include_images}});
+    // Bố cục đã kiểm tra: lõi dùng mô hình này thay vì phân tích lại tài liệu.
+    if let Some(path) = model_path {
+        params["modelPath"] = json!(path);
+    }
+    params
 }
 
 pub const TEXT_KINDS: [&str; 7] = [
@@ -174,7 +180,7 @@ mod tests {
         assert_eq!(output_name("Hợp đồng.pdf", "pdf"), "Hợp đồng_lam-moi.pdf");
         assert_eq!(output_name(".pdf", "md"), "document.md");
         assert_eq!(output_name("ghi chu", "txt"), "ghi chu.txt");
-        let v = export_params("docx", "/o.docx", &[0, 2], true, false);
+        let v = export_params("docx", "/o.docx", &[0, 2], true, false, None);
         assert_eq!(
             (
                 v["options"]["mode"].as_str(),
@@ -185,10 +191,18 @@ mod tests {
             (Some("editable"), Some(false), Some(true), &json!([0, 2]))
         );
         assert_eq!(
-            export_params("md", "/o", &[], false, true)["options"]["mode"],
+            export_params("md", "/o", &[], false, true, None)["options"]["mode"],
             "layout"
         );
         assert_eq!((FORMATS.len(), TEXT_KINDS.len()), (9, 7));
+    }
+
+    #[test]
+    fn reviewed_model_path_goes_into_the_params_only_when_given() {
+        let plain = export_params("md", "/o.md", &[0], true, true, None);
+        assert!(plain.get("modelPath").is_none());
+        let reviewed = export_params("md", "/o.md", &[0], true, true, Some("/tmp/m.json"));
+        assert_eq!(reviewed["modelPath"], "/tmp/m.json");
     }
 
     fn model() -> Vec<Page> {

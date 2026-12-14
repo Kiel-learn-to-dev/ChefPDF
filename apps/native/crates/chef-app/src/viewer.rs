@@ -338,6 +338,8 @@ pub struct Viewer {
     source_path: Option<PathBuf>,
     source_fingerprint: Option<Fingerprint>,
     source_password: Option<zeroize::Zeroizing<String>>,
+    /// `modelPath` của bố cục đã kiểm tra, chỉ có trong lúc mở hộp thoại Xuất từ màn hình kiểm tra.
+    export_model: Option<String>,
     session_id: Option<String>,
     operation_rx: Option<Receiver<OperationResult>>,
     switch_rx: Option<Receiver<Result<PathBuf, String>>>,
@@ -1565,6 +1567,8 @@ impl Viewer {
             initial_dir: self.settings.read(cx).save_dir().map(PathBuf::from),
             dark: theme::is_dark(self.settings.read(cx).mode()),
             settings: Some(self.settings.clone()),
+            render: self.doc.map(|doc| (self.handle.clone(), doc)),
+            model_path: self.export_model.clone(),
         }
     }
 
@@ -1760,6 +1764,17 @@ impl Viewer {
                     .position(|spec| spec.kind == *kind)
                 {
                     self.open_process(ProcessKind::Custom(index), window, cx);
+                }
+            }
+            ProcessEvent::OpenExport(model_path) => {
+                self.close_process(window, cx);
+                if let Some(index) = crate::custom_dialogs::CUSTOM
+                    .iter()
+                    .position(|spec| spec.kind == crate::custom_dialogs::Custom::DocumentExport)
+                {
+                    self.export_model = Some(model_path.clone());
+                    self.open_process(ProcessKind::Custom(index), window, cx);
+                    self.export_model = None;
                 }
             }
             ProcessEvent::ApplyRevision { op_id, params } => {
@@ -5010,6 +5025,7 @@ impl Viewer {
             source_path: None,
             source_fingerprint: None,
             source_password: None,
+            export_model: None,
             session_id: None,
             operation_rx: None,
             switch_rx: None,
