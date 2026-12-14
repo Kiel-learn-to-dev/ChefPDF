@@ -2883,7 +2883,28 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Mô tả:** E2E `text-merged`, `textedit`, `paragraph-session`, `format-row`, `demo-v07`, `demo-v11`; MAN-1 đã làm (R7.08, R7.09); đo RAM khi sửa đoạn trong file 300 trang.
 - **Tiêu chí:** (1) E2E đạt; (2) MAN-1 có kết quả; (3) RAM ghi cạnh Electron.
 - **Tính năng:** —
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15, lượt /build auto) **Tiêu chí 1 đạt.** Các E2E của bản Electron được thay bằng bản native tương ứng, tất cả đạt trên bản build hôm nay:
+
+  | E2E native | Số bước |
+  |---|---|
+  | `text-mode` | 24 |
+  | `text-replace` | 37 |
+  | `text-line` | 29 |
+  | `text-paragraph` (thay `textedit`) | 26 |
+  | `text-format` (thay `format-row`) | 51 |
+  | `font-fallback` | 32 |
+  | `text-add` (thay `text-merged`) | 42 |
+  | `find-replace` (thay `demo-v07`, phần tìm thay) | 34 |
+  | `object-panel` | 10 |
+  | `paragraph-session` (20 lần lặp) | 167 |
+  | `objects`, `keymap`, `op-dialogs` | đạt |
+
+  `demo-v11` của bản Electron chưa có bản native riêng; các bước sửa chữ của nó nằm trong những E2E trên.
+
+  **Tiêu chí 3: đã có số native, chưa có số Electron.** Kịch bản `e2e-native-ram-text300.ps1` chạy dưới `measure-native-ram.ps1`, build debug: file 300 trang chữ, bật Sửa chữ, sửa và ghi một đoạn ở trang 1, đi tới trang 300 (đọc dòng của trang đó), lưu. Đỉnh RAM đo hai lần là 285 MB và 286 MB (chef-app 122–123 MB, lõi và tiến trình con 163–164 MB). Theo D113 chỉ ghi số native; số Electron cho cùng kịch bản do chủ dự án đo.
+
+  **Chờ chủ dự án kiểm:** tiêu chí 2 (MAN-1 của R7.09, gõ tiếng Việt bằng UniKey trong khung nháp; bỏ qua theo D113), số RAM Electron, MAN-5 của R7.01. Các task M7 khác đều ✅ (R7.08 ❌ đã gộp vào R7.09).
+- **Trạng thái:** 🔄 (chỉ còn việc của chủ dự án)
 
 ---
 
