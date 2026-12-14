@@ -312,6 +312,7 @@ mod tests {
                 button_label_key(false),
                 "textEdit.cmd",
                 "overlay.cmd.addText",
+                crate::text_replace::CLOSE_BEFORE_EDIT_KEY,
             ] {
                 let value = key
                     .split('.')

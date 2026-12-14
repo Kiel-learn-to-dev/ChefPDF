@@ -1892,6 +1892,12 @@ impl Viewer {
     }
 
     fn begin_edit(&mut self, operation: EditOperation, cx: &mut Context<Self>) {
+        if crate::text_replace::session_blocks_edit(&self.text_edit) {
+            // D64: bản sửa khác sẽ đóng khung và mất chữ đang gõ. Ghi hoặc hủy khung trước.
+            self.message = Some(i18n::t(crate::text_replace::CLOSE_BEFORE_EDIT_KEY));
+            cx.notify();
+            return;
+        }
         self.draw_gesture = None;
         if self.bookmark_draft.is_some()
             && !matches!(&operation, EditOperation::SetBookmarks { .. })
@@ -6561,10 +6567,16 @@ impl Viewer {
         {
             self.text_reading = None;
         }
+        // Panel đang mở sẽ từ chối lệnh đọc: chờ panel đóng rồi đọc, không đánh dấu trang rỗng.
         let busy = self.operation_pending
             || self.switch_rx.is_some()
             || self.edit_blocked
-            || self.doc.is_none();
+            || self.doc.is_none()
+            || self.bookmark_draft.is_some()
+            || self.notes_open
+            || self.links_open
+            || self.layers_open
+            || self.forms_open;
         let Some(page) = crate::text_replace::next_page_to_read(
             &self.text_edit,
             visible,
@@ -11364,6 +11376,15 @@ impl Render for Viewer {
                     } else if this.object_drag.is_some() || this.object_sel.is_some() {
                         this.object_drag = None;
                         this.object_sel = None;
+                        cx.notify();
+                    } else if this.text_edit.session.is_some() {
+                        // Esc khi tiêu điểm đã rời ô nhập (ví dụ sau khi bấm thanh công cụ): vẫn hủy khung.
+                        this.cancel_text_session(cx);
+                    } else if this.text_edit.active
+                        && (this.text_edit.selection.is_some() || this.text_edit.adding_text)
+                    {
+                        this.text_edit.set_selection(None);
+                        this.text_edit.adding_text = false;
                         cx.notify();
                     } else if this.page_mode == PageMode::Slideshow {
                         this.exit_slideshow(window, cx);

@@ -120,6 +120,28 @@ try {
     WaitFor { (TE).active -and (@((TE).linesPages) -contains 0) } 'page 1 lines are read when the mode turns on'
     WaitFor { $null -ne (Line-With 'trong vòng 30 ngày') } 'the payment line is hit-testable'
 
+    # Kéo chuột chọn một khoảng (cử chỉ chính của R7.02); Enter mở khung với đúng khoảng đó; Esc bỏ.
+    $line = Line-With 'trong vòng 30 ngày'
+    $scale = [double](State).controls.scale
+    $yMid = [int](($line.bounds[1] + $line.bounds[3] / 2) * $scale)
+    $xFrom = [int](($line.bounds[0] + $line.bounds[2] * (11.5 / 30.0)) * $scale)
+    $xTo = [int](($line.bounds[0] + $line.bounds[2] * (15.5 / 30.0)) * $scale)
+    Send "pointer down $xFrom $yMid" | Out-Null
+    Send "pointer drag $([int](($xFrom + $xTo) / 2)) $yMid" | Out-Null
+    Send "pointer drag $xTo $yMid" | Out-Null
+    Send "pointer up $xTo $yMid" | Out-Null
+    WaitFor { $sel = (TE).selection; $null -ne $sel -and [Math]::Abs($sel.caret - $sel.anchor) -ge 2 } 'dragging selects a range of characters'
+    $sel = (TE).selection
+    if ($sel.anchor -ge $sel.caret) { throw "a left-to-right drag keeps the anchor first: $($sel.anchor)..$($sel.caret)" }
+    Send 'keystroke enter' | Out-Null
+    WaitFor { $null -ne (TE).session } 'Enter opens the box on the dragged range'
+    if ((TE).session.inputAnchor -ne $sel.anchor -or (TE).session.inputCaret -ne $sel.caret) {
+        throw "box range $((TE).session.inputAnchor)..$((TE).session.inputCaret) differs from the drag $($sel.anchor)..$($sel.caret)"
+    }
+    $checks++; Write-Host "OK  the box selects the dragged range ($($sel.text))"
+    Send 'keystroke escape' | Out-Null
+    WaitFor { $null -eq (TE).session } 'Esc closes the box from the drag'
+
     # (1)(2) Nhấp đúp "vòng" (ký tự 17..21 trong 30), Enter mở khung với đúng "vòng" được chọn.
     $line = Line-With 'trong vòng 30 ngày'
     Click-Line $line (19.0 / 30.0) 'double'
@@ -158,6 +180,12 @@ try {
     WaitFor { $null -ne (TE).session } 'Enter opens the edit box again'
     Send 'char ZZZ' | Out-Null
     WaitFor { (TE).session.inputText -match 'ZZZ' } 'typed into the box'
+    # D64: Hoàn tác trên thanh công cụ không được đóng khung và làm mất chữ đang gõ.
+    Click-Control 'viewer-undo'
+    WaitFor { (State).message -like '*khung sửa chữ*' } 'Undo while the box is open is refused with a hint'
+    if ((TE).session.inputText -notmatch 'ZZZ') { throw 'the typed text was lost' }
+    if ((Job-Count 'text.editParagraph') -ne 1) { throw 'Undo must not run while the box is open' }
+    $checks++; Write-Host 'OK  the typed text survives a toolbar Undo'
     Send 'keystroke escape' | Out-Null
     WaitFor { $null -eq (TE).session } 'Esc closes the box'
     Start-Sleep -Milliseconds 800

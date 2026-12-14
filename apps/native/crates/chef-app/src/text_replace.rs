@@ -78,6 +78,15 @@ pub fn commit_params(plan: &CommitPlan) -> Option<Value> {
     }
 }
 
+/// Lời nhắc khi một thao tác khác đến lúc khung sửa đang mở.
+pub const CLOSE_BEFORE_EDIT_KEY: &str = "textEdit.mode.closeBeforeEdit";
+
+/// Khung sửa đang mở và chưa ghi: mọi bản sửa khác bị từ chối, vì bản sửa mới đóng khung và chữ đang gõ
+/// sẽ mất (D64). Lệnh ghi của chính khung đi qua vì `plan_commit` đã đặt `committing`.
+pub fn session_blocks_edit(state: &TextEditState) -> bool {
+    state.session.as_ref().is_some_and(|s| !s.committing)
+}
+
 /// Việc của một phím trong khung sửa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionKey {
@@ -309,6 +318,23 @@ mod tests {
             SessionKey::Ignore,
             "Enter does not write (D62)"
         );
+    }
+
+    #[test]
+    fn an_open_box_blocks_other_edits_but_not_its_own_write() {
+        let mut s = state();
+        assert!(!session_blocks_edit(&s));
+        s.select_at(0, x_of(18), 147.0, false, true);
+        let open = s.session_for_selection(DOC_ID).unwrap();
+        s.open_session(open);
+        assert!(
+            session_blocks_edit(&s),
+            "Undo or a page op would drop the typed text"
+        );
+        s.change_session_text("Thanh toán trong X 30 ngày.", 18, 18);
+        let plan = plan_commit(&mut s);
+        assert!(matches!(plan, CommitPlan::Write { .. }));
+        assert!(!session_blocks_edit(&s), "the box's own write goes through");
     }
 
     #[test]

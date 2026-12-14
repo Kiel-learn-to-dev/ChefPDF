@@ -4862,7 +4862,8 @@
     "mode": {
       "on": "Edit text: On",
       "off": "Edit text: Off",
-      "locked": "View mode. Turn on Edit text in the toolbar (or Ctrl+K) to edit text."
+      "locked": "View mode. Turn on Edit text in the toolbar (or Ctrl+K) to edit text.",
+      "closeBeforeEdit": "A text box is open. Write it (Ctrl+Enter) or cancel it (Esc) before doing something else."
     },
     "hint": "Press Enter or double-click to edit this paragraph.",
     "hintLine": "Press Enter or double-click to edit this line.",
