@@ -2070,6 +2070,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Mô tả:** E2E `redact`, `tools5`; kiểm không còn nội dung sau khi che bằng hai cách đọc khác nhau.
 - **Tiêu chí:** (1) E2E đạt; (2) hai cách đọc đều không thấy nội dung đã che.
 - **Tính năng:** —
+- **Ghi chú:** (2026-12-14) Hai cách đọc đã có trong `e2e-native-redact-dialog.ps1`: pdfium (trích chữ) và pikepdf (luồng giải mã và byte thô). Vẫn là điểm kiểm cần chủ dự án duyệt nên giữ ⬜.
 - **Trạng thái:** ⬜
 
 ### M5e Rã tài liệu và xuất
@@ -2108,6 +2109,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `layout-review`
 - **Tính năng:** N3 (bố cục)
 - **Ghi chú:** (2026-11-24, phiên cloud) `layout_review.rs` (port `reviewModel.ts`): đọc mô hình tài liệu, vùng theo % trang, thay đổi theo khối. Còn khung đối chiếu giao diện.
+- **Ghi chú:** (2026-12-14) Khảo sát Electron (D107): lệnh `tools.layoutReview` mở hộp thoại xl, nút Phân tích chạy `layout.analyze {includeModel:true}` → `data.model` và `data.modelPath`; hai cột đều nhau (`review.css`: `grid-template-columns: minmax(0,1fr) minmax(0,1fr)`, cao tối đa 60vh, một cột khi dưới 760px), danh sách khối nằm dưới. Electron không cuộn đồng bộ mà khóa hai khung cùng một trang bằng Trước/Sau; tiêu chí 1 hiểu như vậy. Ở Rust lệnh `C::LayoutReview` đang mở hộp thoại Xuất (`document_export::open`), cần nối lại.
 - **Trạng thái:** 🔄
 
 ### R5.54 · Màn hình kiểm tra và sửa: sửa và đổi loại vùng · M
@@ -2119,6 +2121,7 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **E2E:** `layout-review`
 - **Tính năng:** N3
 - **Ghi chú:** (2026-11-24, phiên cloud) `layout_review.rs`: `reviewed_block`, `set_change` (sửa chữ, đổi loại). Còn giao diện và undo.
+- **Ghi chú:** (2026-12-14) Khảo sát Electron (D107): sửa chữ và đổi loại đi qua `layout.review {modelPath, changes}` → `modelPath` mới → hộp thoại Xuất dùng `modelPath` đó (`export.document` có tham số `modelPath`). Electron không có undo và không có "bỏ vùng"; Rust thêm ngăn xếp hoàn tác, không làm "bỏ vùng".
 - **Trạng thái:** 🔄
 
 ### R5.55 · Xuất định dạng · M
