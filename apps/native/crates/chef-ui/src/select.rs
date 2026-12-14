@@ -63,6 +63,7 @@ pub struct Select {
     options: Vec<SharedString>,
     selected: usize,
     width: Option<f32>,
+    max_height: Option<f32>,
     dark: bool,
     on_change: Option<IndexFn>,
 }
@@ -80,6 +81,7 @@ impl Select {
             options,
             selected: 0,
             width: None,
+            max_height: None,
             dark: false,
             on_change: None,
         }
@@ -92,6 +94,12 @@ impl Select {
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// Chiều cao tối đa của danh sách (pixel logic); quá thì cuộn.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height);
         self
     }
 
@@ -282,6 +290,7 @@ impl RenderOnce for Select {
             .at(0.0, shared::CONTROL_H + 4.0)
             .width(self.width.or(trigger_width).unwrap_or(240.0))
             .dark(is_dark)
+            .when_some(self.max_height, |menu, h| menu.max_height(h))
             .dismiss_on_outside(false)
             .on_select({
                 let listener = select_listener.clone();

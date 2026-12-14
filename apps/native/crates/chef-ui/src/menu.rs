@@ -291,6 +291,8 @@ pub struct Menu {
     width: f32,
     dark: bool,
     dismiss_on_outside: bool,
+    /// Chiều cao tối đa (pixel logic); quá thì danh sách cuộn. `None`: cao theo số mục.
+    max_height: Option<f32>,
     on_select: Option<IndexFn>,
     on_select_id: Option<IdFn>,
     on_dismiss: Option<DismissFn>,
@@ -312,6 +314,7 @@ impl Menu {
             width: 200.0,
             dark: false,
             dismiss_on_outside: true,
+            max_height: None,
             on_select: None,
             on_select_id: None,
             on_dismiss: None,
@@ -336,6 +339,12 @@ impl Menu {
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Danh sách dài (ví dụ font của máy) cuộn trong chiều cao này thay vì tràn khỏi cửa sổ.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height);
         self
     }
 
@@ -469,6 +478,9 @@ impl RenderOnce for Menu {
             .border_color(rgba(c.border))
             .rounded(px(shared::RADIUS_LG))
             .shadow(shadow_md(self.dark))
+            .when_some(self.max_height, |panel, h| {
+                panel.max_h(px(h)).overflow_y_scroll()
+            })
             .occlude()
             .on_action({
                 let nav = nav.clone();

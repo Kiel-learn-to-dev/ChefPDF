@@ -1172,6 +1172,21 @@ static LINKS_OVERLAY: std::sync::Mutex<String> = std::sync::Mutex::new(String::n
 static TYPE_FILTER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static OBJECT_SELECTION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static TEXT_EDIT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static FORMAT_ROW: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Hàng định dạng chữ (R7.05): khóa, định dạng đoạn đang chọn, số font, gợi ý.
+pub fn set_format_row(value: serde_json::Value) {
+    if let Ok(mut current) = FORMAT_ROW.lock() {
+        *current = value.to_string();
+    }
+}
+
+fn format_row_json() -> String {
+    match FORMAT_ROW.lock() {
+        Ok(current) if !current.is_empty() => current.clone(),
+        _ => "null".into(),
+    }
+}
 
 /// Chế độ Sửa chữ: dòng đã đọc, vùng chọn, khung sửa (R7.01–R7.07). Viewer ghi mỗi lần vẽ.
 pub fn set_text_edit(value: serde_json::Value) {
@@ -1328,7 +1343,7 @@ fn state(hwnd: isize) -> String {
     let dpi = unsafe { GetDpiForWindow(hwnd) };
     let scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
     format!(
-        "{{\"hwnd\":{hwnd},\"visible\":{visible},\"foreground\":{foreground},\"scale\":{scale},\"cursor\":{},\"themeDark\":{},\"rect\":{{\"left\":{},\"top\":{},\"right\":{},\"bottom\":{}}},\"rectOk\":{ok},\"renders\":{},\"renderTiming\":{},\"cached\":{},\"cachedBytes\":{},\"cachedPageImages\":{},\"cacheInvalidation\":{},\"sourceWarning\":{},\"pending\":{},\"sidebarThumbnails\":{},\"sidebarThumbnailPending\":{},\"sidebarOutline\":{},\"sidebarGrid\":{},\"sidebarDragTarget\":{},\"sidebarScrollY\":{},\"sidebarBookmarks\":{},\"startRecentFiles\":{},\"input\":{},\"find\":{},\"view\":{},\"tabs\":{},\"tabMessage\":{},\"fileDialog\":{},\"palette\":{},\"closePrompt\":{},\"pageSelection\":{},\"recovery\":{},\"jobs\":{},\"controls\":{},\"reducedMotion\":{},\"settings\":{},\"message\":{},\"properties\":{},\"password\":{},\"scrollProgress\":{},\"hoveredLink\":{},\"openedUrl\":{},\"linksOverlay\":{},\"typeFilter\":{},\"objectSelection\":{},\"textEdit\":{},\"logLines\":{},\"split\":{},\"forms\":{}}}",
+        "{{\"hwnd\":{hwnd},\"visible\":{visible},\"foreground\":{foreground},\"scale\":{scale},\"cursor\":{},\"themeDark\":{},\"rect\":{{\"left\":{},\"top\":{},\"right\":{},\"bottom\":{}}},\"rectOk\":{ok},\"renders\":{},\"renderTiming\":{},\"cached\":{},\"cachedBytes\":{},\"cachedPageImages\":{},\"cacheInvalidation\":{},\"sourceWarning\":{},\"pending\":{},\"sidebarThumbnails\":{},\"sidebarThumbnailPending\":{},\"sidebarOutline\":{},\"sidebarGrid\":{},\"sidebarDragTarget\":{},\"sidebarScrollY\":{},\"sidebarBookmarks\":{},\"startRecentFiles\":{},\"input\":{},\"find\":{},\"view\":{},\"tabs\":{},\"tabMessage\":{},\"fileDialog\":{},\"palette\":{},\"closePrompt\":{},\"pageSelection\":{},\"recovery\":{},\"jobs\":{},\"controls\":{},\"reducedMotion\":{},\"settings\":{},\"message\":{},\"properties\":{},\"password\":{},\"scrollProgress\":{},\"hoveredLink\":{},\"openedUrl\":{},\"linksOverlay\":{},\"typeFilter\":{},\"objectSelection\":{},\"textEdit\":{},\"formatRow\":{},\"logLines\":{},\"split\":{},\"forms\":{}}}",
         cursor_json(),
         THEME_DARK.load(std::sync::atomic::Ordering::Relaxed),
         rect.left,
@@ -1408,6 +1423,7 @@ fn state(hwnd: isize) -> String {
         type_filter_json(),
         object_selection_json(),
         text_edit_json(),
+        format_row_json(),
         crate::logging::recent().len(),
         split_json(),
         forms_json()

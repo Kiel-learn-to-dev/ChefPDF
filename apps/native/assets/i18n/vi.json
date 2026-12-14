@@ -4865,7 +4865,8 @@
       "addTextHint": "Bấm vào trang để đặt một chữ mới (Ctrl+Enter ghi, Esc hủy)",
       "addingHint": "Bấm vào trang để đặt chữ mới.",
       "options": "Tùy chọn…",
-      "optionsHint": "Cỡ, màu, nhiều trang, độ mờ và xoay của chữ mới"
+      "optionsHint": "Cỡ, màu, nhiều trang, độ mờ và xoay của chữ mới",
+      "machine": "máy"
     },
     "para": {
       "title": "Sửa đoạn",

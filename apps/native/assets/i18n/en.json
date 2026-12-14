@@ -4886,7 +4886,8 @@
       "addTextHint": "Click the page to place a new text (Ctrl+Enter writes, Esc cancels)",
       "addingHint": "Click the page to place new text.",
       "options": "Options…",
-      "optionsHint": "Size, colour, several pages, opacity and rotation of the new text"
+      "optionsHint": "Size, colour, several pages, opacity and rotation of the new text",
+      "machine": "this computer"
     },
     "para": {
       "title": "Edit paragraph",

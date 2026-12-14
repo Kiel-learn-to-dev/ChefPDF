@@ -334,6 +334,12 @@ pub struct Viewer {
     text_session_focus_pending: bool,
     /// Đang kéo chuột chọn chữ trong chế độ Sửa chữ.
     text_dragging: bool,
+    /// Đoạn cần chọn lại khi trang đọc lại sau một bản sửa (hàng định dạng, hoàn tác; R7.05).
+    text_reselect: Option<crate::format_bar::Reselect>,
+    /// Đang đọc danh sách font (`text.listFonts`) cho ô chọn font.
+    text_fonts_reading: bool,
+    /// Ô nhập của hàng định dạng: cỡ chữ, thụt lề, khoảng dòng, mã màu.
+    format_inputs: [Entity<TextInput>; 4],
     object_sel: Option<crate::objects::ObjectSel>,
     object_rehit: Option<(usize, [f32; 2])>,
     object_drag: Option<ObjectDrag>,
@@ -1894,7 +1900,9 @@ impl Viewer {
     }
 
     fn begin_edit(&mut self, operation: EditOperation, cx: &mut Context<Self>) {
-        if crate::text_replace::session_blocks_edit(&self.text_edit) {
+        if crate::text_replace::session_blocks_edit(&self.text_edit)
+            && !matches!(&operation, EditOperation::ReadTextLines { .. })
+        {
             // D64: bản sửa khác sẽ đóng khung và mất chữ đang gõ. Ghi hoặc hủy khung trước.
             self.message = Some(i18n::t(crate::text_replace::CLOSE_BEFORE_EDIT_KEY));
             cx.notify();
@@ -4444,6 +4452,12 @@ impl Viewer {
                         None,
                         Some(crate::paragraph_dialog::read_paragraphs(&data)),
                     );
+                    // Bản sửa mới (định dạng, hoàn tác): chọn lại đoạn ở cùng chỗ, hàng định dạng giữ đoạn.
+                    if let Some(re) = self.text_reselect.clone()
+                        && crate::format_bar::apply_reselect(&mut self.text_edit, &re, page)
+                    {
+                        self.text_reselect = None;
+                    }
                 }
             }
             OperationResult::NotesLoaded {
@@ -4636,7 +4650,11 @@ impl Viewer {
                 self.can_undo = can_undo;
                 self.can_redo = can_redo;
                 self.dirty = dirty;
-                // Sửa chữ: bản sửa mới có mã đoạn mới. Đọc lại dòng; khung vừa ghi đóng, vùng chọn bỏ.
+                // Sửa chữ: bản sửa mới có mã đoạn mới. Đọc lại dòng; khung vừa ghi đóng; vùng chọn được chọn
+                // lại ở cùng chỗ khi trang đọc xong (hàng định dạng giữ đoạn, R7.05).
+                if let Some(re) = crate::format_bar::remember_selection(&self.text_edit) {
+                    self.text_reselect = Some(re);
+                }
                 self.text_revision = self.text_revision.wrapping_add(1);
                 self.text_edit.close_session();
                 self.text_edit.set_selection(None);
@@ -5010,6 +5028,19 @@ impl Viewer {
                 this.on_text_session_event(*event, cx);
             },
         );
+        let format_inputs = [0, 1, 2, 3].map(|_| cx.new(|cx| TextInput::new(cx, "")));
+        let format_subscriptions: Vec<Subscription> = format_inputs
+            .iter()
+            .enumerate()
+            .map(|(slot, input)| {
+                cx.subscribe(
+                    input,
+                    move |this: &mut Viewer, _, event: &TextInputEvent, cx| {
+                        this.on_format_input(slot, *event, cx);
+                    },
+                )
+            })
+            .collect();
         let bookmark_subscription = cx.subscribe(
             &bookmark_title,
             |this: &mut Viewer, _, event: &TextInputEvent, cx| match event {
@@ -5136,7 +5167,10 @@ impl Viewer {
                 forms_create_label_sub,
                 forms_create_options_sub,
                 forms_create_maxlen_sub,
-            ],
+            ]
+            .into_iter()
+            .chain(format_subscriptions)
+            .collect(),
             appearance_observer_installed: false,
             settings,
             find: Find::default(),
@@ -5186,6 +5220,9 @@ impl Viewer {
             text_session_input,
             text_session_focus_pending: false,
             text_dragging: false,
+            text_reselect: None,
+            text_fonts_reading: false,
+            format_inputs,
             object_sel: None,
             object_rehit: None,
             object_drag: None,
@@ -5805,6 +5842,7 @@ impl Viewer {
         self.text_edit.set_selection(None);
         self.text_reading = None;
         self.text_dragging = false;
+        self.text_reselect = None;
         self.scroll_y = 0.0;
         self.fit_width = true;
         self.fit_page = false;
@@ -6608,6 +6646,7 @@ impl Viewer {
             self.text_reading.is_some(),
             busy,
         ) else {
+            self.read_fonts_if_needed(cx);
             return;
         };
         self.text_reading = Some((key.clone(), page));
@@ -6619,8 +6658,53 @@ impl Viewer {
         }
     }
 
-    /// Chuột trong chế độ Sửa chữ: bấm ra ngoài khung đang mở thì ghi (D64); nếu không, chọn chữ dưới
-    /// điểm theo dòng của lõi (nhấp đúp chọn từ, Shift kéo dài).
+    /// Danh sách font cho ô chọn font (R7.05): `text.listFonts` một lần khi chế độ bật, ở luồng nền, không qua
+    /// hàng đợi sửa của viewer (quét font của máy có thể mất vài giây; viewer vẫn nhận chuột trong lúc đó).
+    /// Danh sách không thuộc tài liệu nên giữ qua các tài liệu.
+    fn read_fonts_if_needed(&mut self, cx: &mut Context<Self>) {
+        if !self.text_edit.active || self.text_edit.fonts.is_some() || self.text_fonts_reading {
+            return;
+        }
+        // Lõi cần một phiên cho lệnh này (không đọc hay đổi tài liệu): dùng phiên của tài liệu khi đã có.
+        let (Some(supervisor), Some(session_id)) =
+            (self.supervisor.clone(), self.session_id.clone())
+        else {
+            return;
+        };
+        self.text_fonts_reading = true;
+        let job = cx.background_executor().spawn(async move {
+            let (id, waiter) = {
+                let Ok(sup) = supervisor.lock() else {
+                    return Vec::new();
+                };
+                match chef_rpc::ops::start(
+                    &sup,
+                    "text.listFonts",
+                    Some(&session_id),
+                    &serde_json::json!({}),
+                ) {
+                    Ok(id) => (id, sup.waiter()),
+                    Err(_) => return Vec::new(),
+                }
+            };
+            match chef_rpc::ops::wait_job_with_waiter(&waiter, &id, Duration::from_secs(120)) {
+                chef_rpc::ops::JobEnd::Finished(v) => {
+                    crate::format_bar::parse_fonts(v.get("data").unwrap_or(&v))
+                }
+                _ => Vec::new(),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let fonts = job.await;
+            let _ = this.update(cx, |viewer, cx| {
+                viewer.text_fonts_reading = false;
+                viewer.text_edit.fonts = Some(fonts);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Bấm lên tay nắm của đối tượng đang chọn: bắt đầu kéo hay đổi cỡ. Trả `true` nếu đã bắt đầu.
     fn start_object_handle_drag(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
         if let Some(sel) = self.object_sel.clone()
@@ -6772,6 +6856,460 @@ impl Viewer {
             SessionKey::Cancel => self.cancel_text_session(cx),
             SessionKey::Ignore => {}
         }
+    }
+
+    /// Một thay đổi của hàng định dạng trên đoạn đang chọn: mỗi thay đổi một bản sửa (R7.05).
+    fn apply_format(&mut self, action: crate::format_bar::FormatAction, cx: &mut Context<Self>) {
+        let format = crate::format_bar::selected_format(&self.text_edit);
+        let busy = self.operation_pending || self.switch_rx.is_some() || self.edit_blocked;
+        if crate::format_bar::locked(format.as_ref(), busy, self.document_signed) {
+            return;
+        }
+        let Some(plan) = crate::format_bar::plan(&mut self.text_edit, &action) else {
+            cx.notify();
+            return;
+        };
+        let op_id = plan.op_id();
+        self.begin_edit(
+            EditOperation::DrawShape {
+                op_id,
+                params: plan.params(),
+            },
+            cx,
+        );
+        if !self.operation_pending
+            && let Some(session) = self.text_edit.session.as_mut()
+        {
+            session.committing = false;
+        }
+        cx.notify();
+    }
+
+    /// Enter trong ô của hàng định dạng áp giá trị; Esc trả về giá trị đang có.
+    fn on_format_input(&mut self, slot: usize, event: TextInputEvent, cx: &mut Context<Self>) {
+        use crate::format_bar::{FormatAction, parse_hex, parse_number};
+        match event {
+            TextInputEvent::Submit | TextInputEvent::Commit => {
+                let text = self.format_inputs[slot].read(cx).text().to_string();
+                let action = match slot {
+                    0 => parse_number(&text).map(FormatAction::Size),
+                    1 => parse_number(&text).map(FormatAction::Indent),
+                    2 => parse_number(&text).map(FormatAction::LineSpacing),
+                    _ => parse_hex(&text).map(FormatAction::Color),
+                };
+                if slot == 2 {
+                    // Khoảng dòng không đọc lại được (getLines không có bước dòng): ô trống là giữ nguyên.
+                    self.format_inputs[2].update(cx, |input, cx| input.set_text("", cx));
+                }
+                self.viewer_focus_pending = true;
+                match action {
+                    Some(action) => self.apply_format(action, cx),
+                    None => cx.notify(),
+                }
+            }
+            TextInputEvent::Cancel => {
+                if slot == 2 {
+                    self.format_inputs[2].update(cx, |input, cx| input.set_text("", cx));
+                }
+                self.viewer_focus_pending = true;
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// Hàng định dạng chữ dưới thanh công cụ khi chế độ Sửa chữ bật (R7.05, D14, D66). Không có đoạn đang
+    /// chọn thì hàng giữ chỗ với điều khiển tắt, để trang không nhảy.
+    fn format_row(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        dark: bool,
+    ) -> gpui::AnyElement {
+        use crate::format_bar::{
+            ALIGNS, FormatAction, ROW_H, SWATCHES, align_index, font_label, locked, selected_format,
+        };
+        let palette = theme::palette(dark);
+        let entity = cx.entity();
+        let format = selected_format(&self.text_edit);
+        let busy = self.operation_pending || self.switch_rx.is_some() || self.edit_blocked;
+        let off = locked(format.as_ref(), busy, self.document_signed);
+        let signed = self.document_signed;
+        let number = |n: f64| {
+            if n.fract().abs() < 1e-9 {
+                format!("{n:.0}")
+            } else {
+                format!("{n}")
+            }
+        };
+        // Ô không có tiêu điểm hiện giá trị của đoạn đang chọn (ô khoảng dòng luôn trống: giữ nguyên).
+        let shown = [
+            format
+                .as_ref()
+                .map(|f| number(f.font_size))
+                .unwrap_or_default(),
+            format
+                .as_ref()
+                .map(|f| number(f.indent))
+                .unwrap_or_default(),
+            String::new(),
+            format
+                .as_ref()
+                .map(|f| f.colour.clone().unwrap_or_else(|| "#000000".into()))
+                .unwrap_or_default(),
+        ];
+        for (slot, value) in shown.iter().enumerate() {
+            let input = &self.format_inputs[slot];
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
+            if !focused && input.read(cx).text() != value.as_str() {
+                input.update(cx, |input, cx| input.set_text(value, cx));
+            }
+        }
+        let act = |action: FormatAction| {
+            let entity = entity.clone();
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                let action = action.clone();
+                entity.update(cx, |this, cx| this.apply_format(action, cx));
+            }
+        };
+        let icon_button = |id: &'static str, icon: &'static str, label: String, on: bool| {
+            Button::new(id, cx.focus_handle())
+                .icon(icon)
+                .aria_label(label)
+                .size(ButtonSize::Sm)
+                .variant(if on { Variant::Primary } else { Variant::Ghost })
+                .dark(dark)
+                .disabled(off)
+        };
+        let field = |id: &'static str, name: String, input: Entity<TextInput>, width: f32| {
+            let bounds_key = id.to_string();
+            a11y::register(Registered {
+                id: id.to_string(),
+                role: "textbox",
+                name,
+                disabled: off,
+                focused: false,
+                hovered: false,
+                checked: None,
+                value: Some(input.read(cx).text().to_string()),
+                bounds: None,
+            });
+            div()
+                .w(px(width))
+                .h(px(chef_theme::shared::CONTROL_H_SM))
+                .flex()
+                .items_center()
+                .rounded(px(chef_theme::shared::RADIUS_MD))
+                .border_1()
+                .border_color(rgb(palette.border))
+                .bg(rgb(palette.surface))
+                .when(off, |d| d.opacity(0.5))
+                .child(input)
+                .on_children_prepainted(move |bounds, _, _| {
+                    if let Some(b) = bounds.first() {
+                        a11y::set_bounds(&bounds_key, *b);
+                    }
+                })
+        };
+        let fonts = self.text_edit.fonts.clone().unwrap_or_default();
+        let machine = i18n::t("textEdit.fmt.machine");
+        let mut font_options: Vec<gpui::SharedString> = vec![i18n::t("textEdit.fmt.font").into()];
+        font_options.extend(
+            fonts
+                .iter()
+                .map(|f| gpui::SharedString::from(font_label(f, &machine))),
+        );
+        let font_ids: Vec<String> = fonts.iter().map(|f| f.id.clone()).collect();
+        let align_options: Vec<gpui::SharedString> = [
+            "textEdit.fmt.alignNone",
+            "textEdit.para.alignLeft",
+            "textEdit.para.alignCenter",
+            "textEdit.para.alignRight",
+            "textEdit.para.alignJustify",
+        ]
+        .iter()
+        .map(|k| gpui::SharedString::from(i18n::t(k)))
+        .collect();
+        let swatches = SWATCHES.iter().enumerate().map(|(i, colour)| {
+            let id = format!("fmt-colour-{i}");
+            let current = format
+                .as_ref()
+                .and_then(|f| f.colour.as_deref())
+                .unwrap_or("#000000")
+                .eq_ignore_ascii_case(colour);
+            a11y::register(Registered {
+                id: id.clone(),
+                role: "button",
+                name: format!("{} {colour}", i18n::t("textEdit.para.colour")),
+                disabled: off,
+                focused: false,
+                hovered: false,
+                checked: Some(if current { "true" } else { "false" }),
+                value: None,
+                bounds: None,
+            });
+            let rgb_value = u32::from_str_radix(&colour[1..], 16).unwrap_or(0);
+            let bounds_key = id.clone();
+            let on_click = act(FormatAction::Color((*colour).to_string()));
+            div()
+                .child(
+                    div()
+                        .id(gpui::SharedString::from(id))
+                        .size(px(18.0))
+                        .rounded(px(3.0))
+                        .bg(rgb(rgb_value))
+                        .border_2()
+                        .border_color(rgb(if current {
+                            palette.accent
+                        } else {
+                            palette.border
+                        }))
+                        .when(off, |d| d.opacity(0.4))
+                        .when(!off, |d| {
+                            d.cursor_pointer()
+                                .on_click(move |ev, window, cx| on_click(ev, window, cx))
+                        }),
+                )
+                .on_children_prepainted(move |bounds, _, _| {
+                    if let Some(b) = bounds.first() {
+                        a11y::set_bounds(&bounds_key, *b);
+                    }
+                })
+        });
+        let hint = if let Some(session) = self.text_edit.session.as_ref() {
+            if session.committing {
+                format!(
+                    "{} · {}",
+                    i18n::t("textEdit.session.saving"),
+                    i18n::t("textEdit.session.hint")
+                )
+            } else {
+                i18n::t("textEdit.session.hint")
+            }
+        } else if self.text_edit.adding_text {
+            i18n::t("textEdit.fmt.addingHint")
+        } else if self.text_edit.selection.is_none() {
+            i18n::t("textEdit.fmt.pick")
+        } else {
+            String::new()
+        };
+        crate::debug::set_format_row(serde_json::json!({
+            "locked": off,
+            "format": format.as_ref().map(|f| serde_json::json!({
+                "fontSize": f.font_size,
+                "bold": f.bold,
+                "italic": f.italic,
+                "align": f.align,
+                "indent": f.indent,
+                "colour": f.colour,
+            })),
+            "fonts": font_ids.len(),
+            "hint": hint,
+        }));
+        let sep = || {
+            div()
+                .w(px(1.0))
+                .h(px(20.0))
+                .mx(px(4.0))
+                .bg(rgb(palette.border))
+        };
+        let (bold_on, italic_on) = format
+            .as_ref()
+            .map_or((false, false), |f| (f.bold, f.italic));
+        a11y::register(Registered {
+            id: "format-row".into(),
+            role: "toolbar",
+            name: i18n::t("textEdit.fmt.label"),
+            disabled: off,
+            focused: false,
+            hovered: false,
+            checked: None,
+            value: None,
+            bounds: None,
+        });
+        // Như `.tedit-fmt` của bản Electron: hàng xuống dòng khi cửa sổ hẹp, vùng trang lùi xuống theo.
+        let row = div()
+            .id("format-row")
+            .w_full()
+            .min_h(px(ROW_H))
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .bg(rgb(palette.surface))
+            .border_b_1()
+            .border_color(rgb(palette.border))
+            .child(
+                Button::new("fmt-add-text", cx.focus_handle())
+                    .label(i18n::t("textEdit.fmt.addText"))
+                    .size(ButtonSize::Sm)
+                    .variant(if self.text_edit.adding_text {
+                        Variant::Primary
+                    } else {
+                        Variant::Ghost
+                    })
+                    .dark(dark)
+                    .disabled(signed)
+                    .on_click({
+                        let entity = entity.clone();
+                        move |_, _, cx| {
+                            entity.update(cx, |this, cx| {
+                                let on = !this.text_edit.adding_text;
+                                this.text_edit.set_adding_text(on);
+                                cx.notify();
+                            })
+                        }
+                    }),
+            )
+            .child(
+                Button::new("fmt-edit", cx.focus_handle())
+                    .label(i18n::t("textEdit.fmt.edit"))
+                    .size(ButtonSize::Sm)
+                    .variant(Variant::Primary)
+                    .dark(dark)
+                    .disabled(self.text_edit.selection.is_none() || busy || signed)
+                    .on_click({
+                        let entity = entity.clone();
+                        move |_, _, cx| {
+                            entity.update(cx, |this, cx| {
+                                this.open_text_session(cx);
+                            })
+                        }
+                    }),
+            )
+            .child(sep())
+            .child(
+                div().when(off, |d| d.opacity(0.5)).child(
+                    Select::new("fmt-font", i18n::t("textEdit.fmt.font"), font_options)
+                        .selected(0)
+                        .width(170.0)
+                        .max_height(360.0)
+                        .dark(dark)
+                        .on_change({
+                            let entity = entity.clone();
+                            move |index, _, cx| {
+                                if index == 0 {
+                                    return;
+                                }
+                                if let Some(id) = font_ids.get(index - 1).cloned() {
+                                    entity.update(cx, |this, cx| {
+                                        this.apply_format(FormatAction::Font(id), cx)
+                                    });
+                                }
+                            }
+                        }),
+                ),
+            )
+            .child(
+                icon_button(
+                    "fmt-smaller",
+                    "icons/minus.svg",
+                    i18n::t("textEdit.fmt.smaller"),
+                    false,
+                )
+                .on_click(act(FormatAction::Smaller)),
+            )
+            .child(field(
+                "fmt-size",
+                i18n::t("textEdit.para.size"),
+                self.format_inputs[0].clone(),
+                52.0,
+            ))
+            .child(
+                icon_button(
+                    "fmt-bigger",
+                    "icons/plus.svg",
+                    i18n::t("textEdit.fmt.bigger"),
+                    false,
+                )
+                .on_click(act(FormatAction::Bigger)),
+            )
+            .child(
+                icon_button(
+                    "fmt-bold",
+                    "icons/bold.svg",
+                    i18n::t("textEdit.para.bold"),
+                    bold_on,
+                )
+                .on_click(act(FormatAction::Bold)),
+            )
+            .child(
+                icon_button(
+                    "fmt-italic",
+                    "icons/italic.svg",
+                    i18n::t("textEdit.para.italic"),
+                    italic_on,
+                )
+                .on_click(act(FormatAction::Italic)),
+            )
+            .child(sep())
+            .child(
+                div().when(off, |d| d.opacity(0.5)).child(
+                    Select::new("fmt-align", i18n::t("textEdit.para.align"), align_options)
+                        .selected(align_index(format.as_ref()))
+                        .width(130.0)
+                        .dark(dark)
+                        .on_change({
+                            let entity = entity.clone();
+                            move |index, _, cx| {
+                                if index == 0 || index > ALIGNS.len() {
+                                    return;
+                                }
+                                entity.update(cx, |this, cx| {
+                                    this.apply_format(FormatAction::Align(index - 1), cx)
+                                });
+                            }
+                        }),
+                ),
+            )
+            .child(field(
+                "fmt-indent",
+                i18n::t("textEdit.fmt.indent"),
+                self.format_inputs[1].clone(),
+                52.0,
+            ))
+            .child(field(
+                "fmt-line-spacing",
+                i18n::t("textEdit.fmt.lineSpacing"),
+                self.format_inputs[2].clone(),
+                60.0,
+            ))
+            .child(sep())
+            .children(swatches)
+            .child(field(
+                "fmt-colour",
+                i18n::t("textEdit.para.colour"),
+                self.format_inputs[3].clone(),
+                80.0,
+            ))
+            .child(
+                // Gợi ý co lại và bị cắt, không làm hàng xuống dòng: hàng giữ chiều cao khi gợi ý đổi
+                // (mở khung, bỏ chọn), trang không nhảy.
+                div()
+                    .id("fmt-hint")
+                    .flex_grow()
+                    .flex_basis(px(0.0))
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .text_size(px(chef_theme::shared::TEXT_XS))
+                    .text_color(rgb(palette.text_2))
+                    .child(hint),
+            );
+        div()
+            .w_full()
+            .flex_none()
+            .child(row)
+            .on_children_prepainted(|bounds, _, _| {
+                if let Some(b) = bounds.first() {
+                    a11y::set_bounds("format-row", *b);
+                }
+            })
+            .into_any_element()
     }
 
     /// Trạng thái chế độ Sửa chữ cho kênh debug và E2E.
@@ -13460,8 +13998,16 @@ impl Render for Viewer {
                             )
                     }),
             );
+        let format_row = self
+            .text_edit
+            .active
+            .then(|| self.format_row(window, cx, dark));
+        if format_row.is_none() {
+            crate::debug::set_format_row(serde_json::Value::Null);
+        }
         root.child(toolbar)
             .children(source_banner)
+            .children(format_row)
             .child(body)
             .child(footer)
             .children(props_dialog)

@@ -26,7 +26,9 @@ use crate::text_input::{
 
 actions!(
     text_area,
-    [Up, Down, SelectUp, SelectDown, Newline, DocStart, DocEnd]
+    [
+        Up, Down, SelectUp, SelectDown, Newline, DocStart, DocEnd, SelectHome, SelectEnd, KeepInBox
+    ]
 );
 
 const CONTEXT: &str = "TextArea";
@@ -59,6 +61,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Newline, c),
         KeyBinding::new("shift-enter", Newline, c),
         KeyBinding::new("ctrl-enter", Commit, c),
+        // Như bản Electron: Ctrl+S trong khung ghi đoạn (lưu file là Ctrl+S sau đó); Ctrl+Z/Y không đi ra
+        // hoàn tác của tài liệu khi khung đang mở.
+        KeyBinding::new("ctrl-s", Commit, c),
+        KeyBinding::new("ctrl-z", KeepInBox, c),
+        KeyBinding::new("ctrl-y", KeepInBox, c),
+        KeyBinding::new("shift-home", SelectHome, c),
+        KeyBinding::new("shift-end", SelectEnd, c),
         KeyBinding::new("escape", Cancel, c),
     ]);
 }
@@ -269,6 +278,18 @@ impl TextArea {
         let (_, end) = hard_line_range(self.buffer.content(), self.buffer.cursor());
         self.move_to(end, cx);
     }
+
+    fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
+        let (start, _) = hard_line_range(self.buffer.content(), self.buffer.cursor());
+        self.select_to(start, cx);
+    }
+
+    fn select_end(&mut self, _: &SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
+        let (_, end) = hard_line_range(self.buffer.content(), self.buffer.cursor());
+        self.select_to(end, cx);
+    }
+
+    fn keep_in_box(&mut self, _: &KeepInBox, _: &mut Window, _: &mut Context<Self>) {}
 
     fn doc_start(&mut self, _: &DocStart, _: &mut Window, cx: &mut Context<Self>) {
         self.move_to(0, cx);
@@ -758,6 +779,9 @@ impl Render for TextArea {
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
+            .on_action(cx.listener(Self::select_home))
+            .on_action(cx.listener(Self::select_end))
+            .on_action(cx.listener(Self::keep_in_box))
             .on_action(cx.listener(Self::doc_start))
             .on_action(cx.listener(Self::doc_end))
             .on_action(cx.listener(Self::paste))
