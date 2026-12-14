@@ -234,6 +234,8 @@ function Run-Bates([string]$Pdfs, [string]$ExpectResultFiles) {
     WaitFor { $null -ne (Ctrl (State) 'op-overlay.bates-result') } 'bates finished' 90
     $res = Ctrl (State) 'op-overlay.bates-result'
     Write-Host "INFO result: $($res.value)"
+    $script:resultItems = [string](Ctrl (State) 'op-overlay.bates-result-items').value
+    Write-Host "INFO result items: $script:resultItems"
     Stop-App
 }
 
@@ -260,6 +262,7 @@ for path, n in font_pages.items():
 
     # 1. Two files, one running sequence (criteria 1 and 2): HS-00100 and HS-00101 on a.pdf, HS-00102 to HS-00104 on b.pdf.
     Run-Bates "$fileA;$fileB"
+    Expect 'R5.36 (D103) the result lists the first and last number of every file' (($script:resultItems -match 'a\.pdf: từ HS-00100 đến HS-00101') -and ($script:resultItems -match 'b\.pdf: từ HS-00102 đến HS-00104')) "items=$script:resultItems"
     Expect 'R5.36 one output per input is written next to it (name + _bates)' ((Test-Path -LiteralPath $aOut) -and (Test-Path -LiteralPath $bOut)) "a=$(Test-Path -LiteralPath $aOut) b=$(Test-Path -LiteralPath $bOut)"
     $la = Labels $aOut; $lb = Labels $bOut
     Write-Host "INFO a: $(Flat $la)   b: $(Flat $lb)"

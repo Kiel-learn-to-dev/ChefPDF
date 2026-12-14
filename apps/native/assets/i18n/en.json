@@ -838,6 +838,8 @@
     "clearList": "Clear list",
     "stampPreset": "Preset",
     "stampPresetCustom": "Custom",
+    "seamStrip": "Page {{page}}: strip {{strip}}/{{of}}",
+    "batesRange": "{{name}}: {{first}} to {{last}}",
     "untitled": "document",
     "compress_pdf": {
       "title": "Compress PDF",

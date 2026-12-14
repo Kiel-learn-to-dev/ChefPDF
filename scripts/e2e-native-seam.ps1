@@ -304,6 +304,9 @@ print(json.dumps(out))
     $rev0 = Run-Seam ([ordered]@{ pages = '1-4' })
     $s = Strips
     Write-Output "INFO strips: $($s | ForEach-Object { 'w=' + $_.width + ' r=' + $_.right + ' c=' + ($_.color -join ',') })"
+    $seamMsg = [string](State).message
+    Write-Output "INFO viewer message: $seamMsg"
+    Expect 'R5.31 (D103) after the run the viewer lists the strip of every page' (($seamMsg -match 'Trang 1: dải 1/4') -and ($seamMsg -match 'Trang 4: dải 4/4')) "message='$seamMsg'"
     Expect 'R5.31 every page carries a strip' (@($s | Where-Object { $_.found }).Count -eq 4) "found $(@($s | Where-Object { $_.found }).Count)"
     Expect 'R5.31 (1) strips sit flush against the right edge of every page' (@($s | Where-Object { -not $_.found -or $_.right -gt 1.5 }).Count -eq 0) "rights: $(@($s | ForEach-Object { $_.right }) -join ',')"
     Expect 'R5.31 (1)(2) four equal strips of a quarter of the seal (30 pt each)' (@($s | Where-Object { -not $_.found -or -not (Near $_.width ($sealW / 4)) }).Count -eq 0) "widths: $(@($s | ForEach-Object { $_.width }) -join ',') expected $($sealW / 4)"

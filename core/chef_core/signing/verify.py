@@ -673,8 +673,8 @@ def _signature_item(
     # A failed revocation lookup explains why pyHanko could not call the path trusted, but only when the
     # chain does end in a root the user trusts; a chain without any trusted root is untrusted regardless.
     anchored = any(fingerprint_of(cert) in {fingerprint_of(a) for a in c.anchors} for cert in chain)
-    if intact and not revoked:
-        if not anchored or (not status.trusted and not untrusted_explained & set(reasons)):
+    if intact and not revoked and not status.trusted:
+        if not anchored or not untrusted_explained & set(reasons):
             add("CERT_UNTRUSTED")
     if intact and not ts_ok and claimed_dt is not None and signer.not_valid_after_utc <= c.now:
         add("CERT_EXPIRED_NOW")

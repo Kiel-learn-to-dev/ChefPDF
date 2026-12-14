@@ -562,6 +562,8 @@ enum OperationResult {
         can_undo: bool,
         can_redo: bool,
         dirty: bool,
+        /// Dòng báo sau khi áp (ví dụ danh sách dải của dấu giáp lai), nếu thao tác có.
+        note: Option<String>,
     },
     Extracted {
         generation: u64,
@@ -1332,6 +1334,7 @@ impl Viewer {
                     can_undo,
                     can_redo,
                     dirty,
+                    note: None,
                 };
                 if let Err(std::sync::mpsc::SendError(OperationResult::Applied { doc, .. })) =
                     tx.send(applied)
@@ -2925,6 +2928,10 @@ impl Viewer {
                     can_undo,
                     can_redo,
                     dirty,
+                    note: reply
+                        .get("data")
+                        .and_then(|data| crate::op_dialog::friendly_lines("stamp.seam", data))
+                        .map(|lines| crate::op_dialog::joined_note(&lines)),
                 };
                 if let Err(std::sync::mpsc::SendError(OperationResult::Applied { doc, .. })) =
                     tx.send(applied)
@@ -4467,6 +4474,7 @@ impl Viewer {
                 can_undo,
                 can_redo,
                 dirty,
+                note,
             } => {
                 if generation != self.document_generation {
                     self.close_render_doc(doc);
@@ -4624,7 +4632,7 @@ impl Viewer {
                     if !query.is_empty() {
                         self.find.set_query(&query);
                     }
-                    self.message = None;
+                    self.message = note.clone();
                     self.insert_image = None;
                     self.insert_image_drag = None;
                     self.image_adjust_open = false;

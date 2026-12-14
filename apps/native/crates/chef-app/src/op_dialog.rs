@@ -1098,6 +1098,72 @@ pub fn data_lines(data: &Value) -> Vec<String> {
     out
 }
 
+/// Dòng kết quả dễ đọc cho vài thao tác (D103): dấu giáp lai liệt kê dải của từng trang, Bates cho số đầu
+/// và số cuối của từng file. Thao tác khác (hoặc dữ liệu lạ) trả `None` để dùng danh sách phẳng.
+pub(crate) fn friendly_lines(op_id: &str, data: &Value) -> Option<Vec<String>> {
+    match op_id {
+        "stamp.seam" => {
+            let strips = data.get("strips")?.as_array()?;
+            let lines: Vec<String> = strips
+                .iter()
+                .filter_map(|s| {
+                    let page = s.get("page")?.as_u64()? + 1;
+                    let strip = s.get("strip")?.as_u64()?;
+                    let of = s.get("of")?.as_u64()?;
+                    Some(t_with(
+                        "opDialog.seamStrip",
+                        &[
+                            ("page", &page.to_string()),
+                            ("strip", &strip.to_string()),
+                            ("of", &of.to_string()),
+                        ],
+                    ))
+                })
+                .collect();
+            (!lines.is_empty()).then_some(lines)
+        }
+        "overlay.bates" => {
+            let files = data.get("files")?.as_array()?;
+            let lines: Vec<String> = files
+                .iter()
+                .filter_map(|f| {
+                    let name = display_basename(f.get("path")?.as_str()?).to_string();
+                    match (
+                        f.get("firstLabel").and_then(Value::as_str),
+                        f.get("lastLabel").and_then(Value::as_str),
+                    ) {
+                        (Some(first), Some(last)) => Some(t_with(
+                            "opDialog.batesRange",
+                            &[("name", &name), ("first", first), ("last", last)],
+                        )),
+                        _ => f
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .or_else(|| {
+                                f.get("warnings")
+                                    .and_then(Value::as_array)
+                                    .and_then(|w| w.first())
+                                    .and_then(Value::as_str)
+                            })
+                            .map(|m| format!("{name}: {m}")),
+                    }
+                })
+                .collect();
+            (!lines.is_empty()).then_some(lines)
+        }
+        _ => None,
+    }
+}
+
+/// Gộp các dòng thành một thông báo ngắn (tối đa 8 dòng, thêm \"…\" khi còn nữa).
+pub(crate) fn joined_note(lines: &[String]) -> String {
+    let mut text = lines.iter().take(8).cloned().collect::<Vec<_>>().join("; ");
+    if lines.len() > 8 {
+        text.push_str("; …");
+    }
+    text
+}
+
 fn scalar_text(value: &Value) -> Option<String> {
     match value {
         Value::Null | Value::Array(_) | Value::Object(_) => None,
@@ -1461,7 +1527,10 @@ impl OpDialog {
                                         .take(12)
                                         .map(|o| display_basename(o).to_string()),
                                 )
-                                .chain(data_lines(&ok.data)),
+                                .chain(
+                                    friendly_lines(spec.op_id, &ok.data)
+                                        .unwrap_or_else(|| data_lines(&ok.data)),
+                                ),
                         )
                     }
                     Err(JobFail::Cancelled) => TaskResult::cancelled(t("jobs.status.cancelled")),
@@ -1698,6 +1767,35 @@ mod tests {
                 assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
             }
         }
+    }
+
+    #[test]
+    fn seam_and_bates_results_read_as_sentences() {
+        let seam = json!({"strips": [
+            {"page": 0, "strip": 1, "of": 2}, {"page": 1, "strip": 2, "of": 2}]});
+        let lines = friendly_lines("stamp.seam", &seam).expect("seam lines");
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].contains('1') && lines[0].contains("1/2"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1].contains('2') && lines[1].contains("2/2"),
+            "{lines:?}"
+        );
+        let bates = json!({"files": [
+            {"path": "C:/x/a.pdf", "firstLabel": "HS-00100", "lastLabel": "HS-00101"},
+            {"path": "C:/x/bad.pdf", "firstLabel": null, "lastLabel": null, "message": "hỏng"}]});
+        let lines = friendly_lines("overlay.bates", &bates).expect("bates lines");
+        assert!(
+            lines[0].contains("a.pdf")
+                && lines[0].contains("HS-00100")
+                && lines[0].contains("HS-00101"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], "bad.pdf: hỏng");
+        assert!(friendly_lines("stamp.text", &seam).is_none());
+        assert!(friendly_lines("stamp.seam", &json!({})).is_none());
     }
 
     #[test]

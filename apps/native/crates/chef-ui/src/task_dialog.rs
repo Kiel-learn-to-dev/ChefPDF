@@ -1408,6 +1408,7 @@ fn render_warnings(id: &str, warnings: &[SharedString], c: &TaskColors) -> gpui:
 }
 
 fn render_result(id: &str, res: TaskResult, c: &TaskColors) -> gpui::Div {
+    let title_text = res.title.to_string();
     let key = format!("{id}-result");
     a11y::register(Registered {
         id: key.clone(),
@@ -1463,6 +1464,23 @@ fn render_result(id: &str, res: TaskResult, c: &TaskColors) -> gpui::Div {
         );
     }
     if !res.items.is_empty() {
+        a11y::register(Registered {
+            id: format!("{id}-result-items"),
+            role: "list",
+            name: title_text.clone(),
+            disabled: false,
+            focused: false,
+            hovered: false,
+            checked: None,
+            value: Some(
+                res.items
+                    .iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+            ),
+            bounds: None,
+        });
         let item_rows = res.items.into_iter().map(|item| {
             div()
                 .text_size(px(shared::TEXT_XS))

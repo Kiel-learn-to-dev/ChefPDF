@@ -831,6 +831,8 @@
     "clearList": "Xóa danh sách",
     "stampPreset": "Mẫu có sẵn",
     "stampPresetCustom": "Tùy chỉnh",
+    "seamStrip": "Trang {{page}}: dải {{strip}}/{{of}}",
+    "batesRange": "{{name}}: từ {{first}} đến {{last}}",
     "untitled": "tai-lieu",
     "compress_pdf": {
       "title": "Nén PDF",
