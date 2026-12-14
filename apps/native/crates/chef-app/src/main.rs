@@ -120,6 +120,7 @@ mod page_range;
 mod paragraph_dialog;
 mod paragraph_session;
 mod password;
+mod perspective_dialog;
 mod picker;
 mod preflight_dialogs;
 mod preflight_model;

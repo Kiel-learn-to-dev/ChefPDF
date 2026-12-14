@@ -3990,6 +3990,23 @@
       "autoHint": "Mỗi trang tự dò khi áp dụng; trang không đủ tin cậy được giữ nguyên.",
       "job": "Làm phẳng trang cong — {{name}}"
     },
+    "perspective": {
+      "title": "Nắn phối cảnh",
+      "description": "Trang chụp xiên thành hình chữ nhật: dò bốn góc tờ giấy, kéo lại góc nào lệch, xem trước rồi áp dụng.",
+      "detect": "Dò góc",
+      "fullPage": "Cả trang",
+      "preview": "Xem trước",
+      "apply": "Nắn trang",
+      "keepSize": "Giữ khổ trang hiện tại",
+      "empty": "Bấm Dò góc để hiện trang và bốn góc tờ giấy.",
+      "dragHint": "Kéo từng góc tròn vào đúng góc tờ giấy. Đường xanh: bốn góc hợp lệ; đỏ: tứ giác lõm hoặc chéo nhau.",
+      "surface": "Ảnh trang và bốn góc",
+      "invalidQuad": "Bốn góc phải tạo thành tứ giác lồi, không chéo nhau và không quá nhỏ.",
+      "noSheet": "Trang này không phải ảnh quét nên không dò được góc.",
+      "review": "Dò được bốn góc nhưng độ tin cậy chỉ {{value}}%: kiểm tra và kéo lại các góc.",
+      "found": "Đã dò bốn góc, độ tin cậy {{value}}%.",
+      "foundPaper": "Đã dò bốn góc, độ tin cậy {{value}}%, khổ {{paper}}."
+    },
     "spine": {
       "cmd": "Chỉnh khe gáy (tách trang đôi)…",
       "short": "Chỉnh khe gáy",

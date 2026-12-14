@@ -4011,6 +4011,23 @@
       "autoHint": "Each page is detected when applied; pages without enough confidence are kept.",
       "job": "Flatten curved pages — {{name}}"
     },
+    "perspective": {
+      "title": "Straighten perspective",
+      "description": "Turn a page photographed at an angle into a rectangle: detect the four corners of the sheet, drag any that are off, preview, then apply.",
+      "detect": "Detect corners",
+      "fullPage": "Whole page",
+      "preview": "Preview",
+      "apply": "Straighten page",
+      "keepSize": "Keep the current page size",
+      "empty": "Press Detect corners to show the page and the four corners of the sheet.",
+      "dragHint": "Drag each round handle onto a corner of the sheet. Green: the four corners are valid; red: the shape is concave or crossed.",
+      "surface": "Page image and four corners",
+      "invalidQuad": "The four corners must make a convex shape that does not cross itself and is not too small.",
+      "noSheet": "This page is not a scanned image, so no corners can be detected.",
+      "review": "Four corners found but confidence is only {{value}}%: check them and drag them into place.",
+      "found": "Four corners found, confidence {{value}}%.",
+      "foundPaper": "Four corners found, confidence {{value}}%, {{paper}} paper."
+    },
     "spine": {
       "cmd": "Adjust spine (split spreads)…",
       "short": "Adjust spine",

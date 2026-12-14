@@ -64,7 +64,7 @@ Bản chạy thử: `ChefPDF-1.4.0-portable.zip` do `scripts/package-native.ps1`
 
 **Kết quả `e2e-native-all` trên máy "Admin" (2026-12-08):** 80 script, 683 kiểm tra, 59 lỗi ở 14 script. Đã build commit trước phiên (`ea5e4ea`) ở thư mục riêng và chạy lại: `find` (13), `input` (19), `view` (7), `select` (4), `properties` (4), `dialogs` (2), `scan`, `recovery`, `forms-create` lỗi **giống hệt** nên không do thay đổi hôm nay; nghi môi trường của máy này (nhập phím/tiêu điểm qua kênh debug, trạng thái ô nhập trả rỗng). `forms-flatten` do shim `uv` thiếu `PYTHONIOENCODING` (đã sửa shim); `kind` và `perf-large` thiếu file mẫu `%TEMP%\chef-perf`; `visual-selftest` cần ảnh tham chiếu ở `D:`. Chủ dự án chạy lại `e2e-native-all` trên máy chính để xác nhận.
 
-**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.05, R8.06, R8.10, R8.11, R8.13 ✅ 2026-12-15; R8.03, R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
+**Chưa làm (cần code, không phải việc người kiểm):** R5 các hộp thoại viết tay còn 🔄/⬜; R6.03 ✅ 2026-12-13 (R6.12–R6.16 ✅ 2026-12-09/10, R6.20 và R6.23 ✅ 2026-12-10; R6.06 có hộp thoại năm bước 2026-12-10, chờ MAN-2); R7.03–R7.06 (sửa chữ mức dòng và đoạn, hàng định dạng, font); R8 trình sửa ảnh (R8.01, R8.02, R8.03, R8.05, R8.06, R8.10, R8.11, R8.13 ✅ 2026-12-15; R8.12, R8.14, R8.16); R9.01 cài đặt đầy đủ, R9.03 in, R9.08 kiểm tra bản mới, phiên bản lõi trong Giới thiệu. Độ phủ theo `scripts/check_coverage_rust.py`: 164 mã, 59 đạt, 98 một phần, 7 chưa làm (2026-12-10).
 
 ## Tổng quan
 
@@ -2945,10 +2945,11 @@ Các mục dưới là thứ tự cũ, giữ để tra lịch sử.
 - **Tiêu chí:** (1) bốn góc đúng ra hình chữ nhật; (2) kết quả không cắt chữ; (3) xem trước đúng.
 - **Kiểm chứng:** E2E `crop-review`, `demo-v08`.
 - **Phụ thuộc:** R8.02
-- **File:** `apps/native/crates/chef-app/src/perspective.rs`
-- **E2E:** `crop-review`, `demo-v08`
+- **File:** `apps/native/crates/chef-app/src/perspective_dialog.rs`
+- **E2E:** `perspective` (`scripts/e2e-native-perspective.ps1`; `crop-review` và `demo-v08` để cho R8.16–R8.19)
 - **Tính năng:** L2
-- **Trạng thái:** ⬜
+- **Ghi chú:** (2026-12-15, ✅) Hộp thoại viết tay `perspective_dialog.rs` (lệnh `dlg.perspective`, "Nắn phối cảnh"; lõi có sẵn `pageimg.detectQuad`, `cropPreview`, `crop`): ô trang, Dò góc (ảnh trang với tứ giác bốn góc và nắm tròn, lời báo độ tin cậy và khổ giấy, độ tin cậy thấp tô đỏ), kéo từng góc bằng chuột, Cả trang, Xem trước (ảnh kết quả cạnh ảnh gốc), Giữ khổ trang; tứ giác lõm hay chéo thì viền đỏ, có lời báo, không áp dụng được. Xem trước và áp dụng gửi đúng bốn góc đang hiện. Xoay tinh sau khi nắn để cho hộp thoại Chỉnh nghiêng (R8.02). E2E `perspective` (8 kiểm, đo độc lập bằng khung kẻ của tờ giấy): ảnh chụp xiên 1200x1600 dò góc lệch 0,0025 so với góc thật; kéo góc trên trái sang phía đối diện thì tắt áp dụng, kéo về góc thật (0,1506; 0,0944 so với 0,15; 0,09375); kết quả bốn cạnh thẳng (độ dốc 0,00283), tỉ lệ khung 0,6915 so với 0,6848 (tiêu chí 1); khung còn cách mép 3,4 %, đủ bốn ô vuông góc (tiêu chí 2); xem trước 230,7 so với kết quả 230,72 (tiêu chí 3); trang 2 giữ SHA-256; hoàn tác về ảnh gốc.
+- **Trạng thái:** ✅
 
 ### R8.04 · Làm trắng nền · M
 - **Mô tả:** nền ngả vàng hoặc xám thành trắng, chữ rõ hơn. Bỏ bóng đổ khi chụp (L3).
