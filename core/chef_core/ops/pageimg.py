@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import io
 import itertools
 import logging
@@ -282,14 +283,62 @@ def _selected(pages: list[int] | None, count: int) -> list[int]:
 
 
 def _best_quad(rgb: np.ndarray) -> pi.PageQuad:
-    """Use the better confidence from the classical detector and bundled offline model."""
+    """Use the better confidence from the classical detector and bundled offline model.
+
+    A finger (skin touching the image border) on a side of the winner caps its confidence at
+    0.85 and sets ``finger``: the corners may be right, but part of that side was hidden (R8.16,
+    D120)."""
     classical = pi.detect_page_quad(rgb)
     try:
         learned = da.detect_page_quad(rgb)
     except Exception:  # the model only refines the classical result; never fail the page for it
         log.warning("DocAligner unavailable, using the classical detector", exc_info=True)
         learned = None
-    return da.prefer_confident_quad(classical, learned)
+    best = da.prefer_confident_quad(classical, learned)
+    if best.confidence > 0 and _finger_on_a_side(rgb, best.corners):
+        best = dataclasses.replace(
+            best, confidence=round(min(best.confidence * 0.85, 0.85), 3), finger=True
+        )
+    return best
+
+
+def _finger_on_a_side(rgb: np.ndarray, corners: np.ndarray) -> bool:
+    """True when skin that touches the image border lies within 2 % of the short side of any
+    side of the quad (on at least 2 % of that side's length). Skin regions larger than 12 % of
+    the image are a skin-coloured desk, not a finger, and are ignored (a finger merged with a
+    wooden desk is then missed). Works on at most 1000 px."""
+    cv2 = pi._cv2()
+    if rgb.ndim != 3:
+        return False
+    h, w = rgb.shape[:2]
+    scale = min(1.0, 1000 / max(h, w))
+    small = (
+        cv2.resize(rgb, (max(1, round(w * scale)), max(1, round(h * scale))), cv2.INTER_AREA)
+        if scale < 1.0
+        else rgb
+    )
+    skin = pi.find_skin_regions(small)
+    if not skin.any():
+        return False
+    sh, sw = skin.shape[:2]
+    # A finger is a small region. A skin-coloured desk (wood) is one large region: not a finger.
+    count, labels, stats, _ = cv2.connectedComponentsWithStats((skin > 0).astype(np.uint8), 8)
+    small_parts = [i for i in range(1, count) if stats[i][4] <= 0.12 * sh * sw]
+    skin = (np.isin(labels, small_parts) * 255).astype(np.uint8)
+    if not skin.any():
+        return False
+    r = max(2, round(0.02 * min(sh, sw)))
+    near = cv2.dilate(skin, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    q = np.asarray(corners, np.float64) * scale
+    t = np.linspace(0.0, 1.0, 200)[:, None]
+    for i in range(4):
+        a, b = q[i], q[(i + 1) % 4]
+        pts = a[None, :] + (b - a)[None, :] * t
+        xs = np.clip(np.round(pts[:, 0]).astype(int), 0, sw - 1)
+        ys = np.clip(np.round(pts[:, 1]).astype(int), 0, sh - 1)
+        if float((near[ys, xs] > 0).mean()) >= 0.02:
+            return True
+    return False
 
 
 # -- pageimg.detectQuad (read-only) ---------------------------------------------------------
@@ -332,6 +381,7 @@ def detect_quad(ctx: OpContext, p: DetectQuadParams) -> OpOutput:
                     ],
                     "confidence": quad.confidence,
                     "method": quad.method,
+                    "fingerOnEdge": quad.finger,
                     "paperSize": paper,
                     "imageSize": [w, h],
                     "needsReview": quad.confidence < 0.6,
@@ -387,6 +437,7 @@ def quad_preview(ctx: OpContext, p: QuadPreviewParams) -> OpOutput:
                     ],
                     "confidence": quad.confidence,
                     "method": quad.method,
+                    "fingerOnEdge": quad.finger,
                 }
             )
     return OpOutput(changed_pages=[], data={"pages": rows})
@@ -1112,6 +1163,7 @@ def auto_crop(ctx: OpContext, p: AutoCropParams) -> OpOutput:
                         "reason": "LOW_CONFIDENCE",
                         "confidence": quad.confidence,
                         "method": quad.method,
+                        "fingerOnEdge": quad.finger,
                     }
                 )
                 continue
@@ -1131,6 +1183,7 @@ def auto_crop(ctx: OpContext, p: AutoCropParams) -> OpOutput:
                     "status": "done",
                     "confidence": quad.confidence,
                     "method": quad.method,
+                    "fingerOnEdge": quad.finger,
                     "pixelSize": [out.shape[1], out.shape[0]],
                     "imageSize": [w, h],
                 }

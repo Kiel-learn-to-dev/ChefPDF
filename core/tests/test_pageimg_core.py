@@ -505,30 +505,61 @@ def _page_mask(quad: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     return page > 0
 
 
-def test_the_page_detector_scores_fingers_and_white_desks_as_r8_16_asks() -> None:
-    """R8.16 through the detector the operations use (classical plus the bundled L20 model):
-    a finger straddling the bottom edge still gives the true corners, with a score that is
-    not full trust; a sheet on a desk of nearly its own colour scores low."""
+def _finger_over_the_left_edge(quad: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """A finger from the frame's left border across the sheet's left edge."""
+    scene = photo_scene(size=size, quad=quad, background="plain", noise=0.0)
+    img = scene.rgb.copy()
+    cv2.ellipse(img, (150, 560), (220, 60), 0, 0, 360, _SKIN, -1)
+    return img
+
+
+@pytest.mark.parametrize("finger", [_finger_over_the_bottom_edge, _finger_over_the_left_edge])
+def test_a_finger_on_a_side_keeps_the_corners_but_not_full_trust(finger) -> None:
+    """R8.16 (3) through the detector the operations use (classical plus the L20 model): the
+    corners stay true, the score stays usable (autoCrop crops at 0.6) but is capped at 0.85."""
     from chef_core.ops import pageimg as pageimg_ops
 
     size = (1600, 1200)
-    covered = pageimg_ops._best_quad(_finger_over_the_bottom_edge(_SHEET, size))
-    assert quad_error(covered.corners, _SHEET, size) < PHOTO_TOL
-    assert 0.6 <= covered.confidence < 0.95
+    covered = pageimg_ops._best_quad(finger(_SHEET, size))
+    assert covered.finger
+    assert quad_error(covered.corners, _SHEET, size) < 0.03
+    assert 0.6 <= covered.confidence <= 0.85
+
+
+def test_a_finger_on_the_desk_or_no_finger_is_not_penalised() -> None:
+    from chef_core.ops import pageimg as pageimg_ops
+
+    size = (1600, 1200)
     clean = pageimg_ops._best_quad(
         photo_scene(size=size, quad=_SHEET, background="plain", noise=0.0).rgb
     )
-    assert clean.confidence > covered.confidence
+    assert not clean.finger and clean.confidence == 1.0
+    for seed in range(4):  # the blob sits on the desk 67 px below the sheet
+        scene = photo_scene(size=size, skin_blob=True, seed=seed)
+        found = pageimg_ops._best_quad(scene.rgb)
+        assert not found.finger, seed
+        assert quad_error(found.corners, scene.quad, size) < PHOTO_TOL
+
+
+@pytest.mark.parametrize(
+    ("desk", "paper"),
+    [((192, 190, 182), (199, 197, 189)), ((240, 240, 238), (246, 246, 244))],
+    ids=["grey-desk", "white-desk"],
+)
+def test_a_sheet_on_a_desk_of_its_own_colour_scores_low(desk, paper) -> None:
+    """R8.16 (2) through the operations' detector."""
+    from chef_core.ops import pageimg as pageimg_ops
+
     for seed in (0, 1, 2):
-        desk = photo_scene(
-            size=size,
+        scene = photo_scene(
+            size=(1600, 1200),
             background="plain",
-            bg_colour=(192, 190, 182),
-            paper_colour=(199, 197, 189),
+            bg_colour=desk,
+            paper_colour=paper,
             noise=1.0,
             seed=seed,
         )
-        assert pageimg_ops._best_quad(desk.rgb).confidence < 0.5, seed
+        assert pageimg_ops._best_quad(scene.rgb).confidence < 0.5, seed
 
 
 def test_finger_fill_stays_on_the_sheet_and_leaves_the_desk_alone() -> None:

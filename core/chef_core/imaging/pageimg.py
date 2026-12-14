@@ -555,6 +555,9 @@ class PageQuad:
     confidence: float  # 0..1; below about 0.6 the page should be reviewed by hand
     method: str  # "scanner-threshold", "scanner-lines", "photo-threshold" or "photo-lines"
     score: float  # raw score of the chosen quadrilateral
+    # skin touching the image border lies on a side: the corners may be right, but that side was
+    # partly hidden, so the score is capped below full trust (D120)
+    finger: bool = False
 
 
 def order_corners(points: np.ndarray) -> np.ndarray:
