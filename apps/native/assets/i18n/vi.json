@@ -834,6 +834,10 @@
     "seamStrip": "Trang {{page}}: dải {{strip}}/{{of}}",
     "batesRange": "{{name}}: từ {{first}} đến {{last}}",
     "batesSkipped": "{{name}}: {{count}} trang đã có số, bỏ qua",
+    "renameArrow": "{{from}} → {{to}}",
+    "renameSame": "{{name}}: giữ nguyên tên",
+    "renameUndo": "Hoàn tác đổi tên",
+    "renameUndone": "Đã hoàn tác",
     "untitled": "tai-lieu",
     "compress_pdf": {
       "title": "Nén PDF",

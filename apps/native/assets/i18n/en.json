@@ -841,6 +841,10 @@
     "seamStrip": "Page {{page}}: strip {{strip}}/{{of}}",
     "batesRange": "{{name}}: {{first}} to {{last}}",
     "batesSkipped": "{{name}}: {{count}} page(s) already numbered, skipped",
+    "renameArrow": "{{from}} → {{to}}",
+    "renameSame": "{{name}}: name unchanged",
+    "renameUndo": "Undo rename",
+    "renameUndone": "Undone",
     "untitled": "document",
     "compress_pdf": {
       "title": "Compress PDF",

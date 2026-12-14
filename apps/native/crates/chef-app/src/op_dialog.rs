@@ -1122,6 +1122,7 @@ pub(crate) fn friendly_lines(op_id: &str, data: &Value) -> Option<Vec<String>> {
                 .collect();
             (!lines.is_empty()).then_some(lines)
         }
+        "naming.preview" | "naming.apply" | "files.renameBatch" => rename_lines(data),
         "overlay.bates" => {
             let files = data.get("files")?.as_array()?;
             let lines: Vec<String> = files
@@ -1157,6 +1158,46 @@ pub(crate) fn friendly_lines(op_id: &str, data: &Value) -> Option<Vec<String>> {
         }
         _ => None,
     }
+}
+
+/// Tham số `files.renameBatch` để hoàn tác lần `naming.apply` vừa chạy: lấy `data.undo.mapping` của kết quả
+/// (chỉ giữ trong bộ nhớ như bản Electron). Không có gì để hoàn tác thì `None`.
+pub(crate) fn rename_undo_params(data: &Value) -> Option<Value> {
+    let mapping = data.get("undo")?.get("mapping")?.as_array()?;
+    (!mapping.is_empty()).then(|| serde_json::json!({ "mapping": mapping, "dryRun": false }))
+}
+
+/// Một dòng cho mỗi file của `naming.preview`/`naming.apply`/`files.renameBatch`: "cũ → mới" khi đổi được,
+/// "cũ: lý do" khi bị bỏ qua hoặc lỗi.
+fn rename_lines(data: &Value) -> Option<Vec<String>> {
+    let items = data.get("items")?.as_array()?;
+    let lines: Vec<String> = items
+        .iter()
+        .filter_map(|item| {
+            let from = display_basename(item.get("from")?.as_str()?).to_string();
+            let status = item.get("status").and_then(Value::as_str).unwrap_or("");
+            let to = item
+                .get("to")
+                .and_then(Value::as_str)
+                .map(|p| display_basename(p).to_string());
+            match (status, to) {
+                ("ready" | "done", Some(to)) => Some(t_with(
+                    "opDialog.renameArrow",
+                    &[("from", &from), ("to", &to)],
+                )),
+                ("unchanged", _) => Some(t_with("opDialog.renameSame", &[("name", &from)])),
+                _ => {
+                    let why = item
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                        .unwrap_or_else(|| status.to_string());
+                    Some(format!("{from}: {why}"))
+                }
+            }
+        })
+        .collect();
+    (!lines.is_empty()).then_some(lines)
 }
 
 /// Gộp các dòng thành một thông báo ngắn (tối đa 8 dòng, thêm \"…\" khi còn nữa).
@@ -1244,6 +1285,9 @@ pub struct OpDialog {
     /// Mẫu con dấu dựng sẵn (chỉ `stamp.text`) và mẫu đang chọn (0 = tùy chỉnh) (R5.30).
     stamp_presets: Vec<crate::stamp_model::StampPreset>,
     preset_choice: usize,
+    /// Tham số hoàn tác lần đổi tên vừa chạy (chỉ `naming.apply`, giữ trong bộ nhớ) và ô lấy tiêu điểm của nút.
+    undo_params: Option<Value>,
+    undo_focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -1343,6 +1387,8 @@ impl OpDialog {
                 Vec::new()
             },
             preset_choice: 0,
+            undo_params: None,
+            undo_focus: cx.focus_handle(),
             _subs: subs,
         }
     }
@@ -1476,6 +1522,42 @@ impl OpDialog {
         !self.runner.running && form.read(cx).peek(cx).is_ok()
     }
 
+    /// "Hoàn tác đổi tên": gửi mapping đảo ngược cho `files.renameBatch` (R5.66 tiêu chí 2).
+    fn undo_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(params) = self.undo_params.take() else {
+            return;
+        };
+        if self.runner.running {
+            return;
+        }
+        let ctx = self.ctx.clone();
+        spawn_jobs(
+            self,
+            cx,
+            |me| &mut me.runner,
+            &ctx,
+            "files.renameBatch",
+            vec![(Target::None, params)],
+            move |me, outcome, cx| {
+                me.runner.result = Some(match outcome {
+                    Ok(mut all) => {
+                        let ok = all
+                            .pop()
+                            .unwrap_or_else(|| JobOk::from_result(&Value::Null));
+                        TaskResult::success(t("opDialog.renameUndone"))
+                            .items(rename_lines(&ok.data).unwrap_or_default())
+                    }
+                    Err(JobFail::Cancelled) => TaskResult::cancelled(t("jobs.status.cancelled")),
+                    Err(JobFail::Failed(message)) => {
+                        TaskResult::error(t("opDialog.renameUndo")).detail(message)
+                    }
+                });
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
     fn run(&mut self, cx: &mut Context<Self>) {
         if self.runner.running {
             return;
@@ -1500,6 +1582,7 @@ impl OpDialog {
             Target::None
         };
         self.outputs.clear();
+        self.undo_params = None;
         let ctx = self.ctx.clone();
         spawn_jobs(
             self,
@@ -1515,6 +1598,9 @@ impl OpDialog {
                             .pop()
                             .unwrap_or_else(|| JobOk::from_result(&Value::Null));
                         me.outputs = ok.outputs.clone();
+                        me.undo_params = (spec.op_id == "naming.apply")
+                            .then(|| rename_undo_params(&ok.data))
+                            .flatten();
                         let mut result = TaskResult::success(t("opDialog.done"));
                         if !ok.outputs.is_empty() {
                             result = result.detail(t_with(
@@ -1631,6 +1717,17 @@ impl Render for OpDialog {
         // Nút chọn file nằm trên cùng để luôn thấy được khi form dài; ô nhập tùy chọn ở dưới.
         if let Some(el) = form_el {
             main = main.child(el);
+        }
+        if self.undo_params.is_some() && !running {
+            let undo_e = entity.clone();
+            main = main.child(
+                Button::new("op-rename-undo", self.undo_focus.clone())
+                    .label(t("opDialog.renameUndo"))
+                    .dark(dark)
+                    .on_click(move |_, _, cx| {
+                        undo_e.update(cx, |me, cx| me.undo_rename(cx));
+                    }),
+            );
         }
         if let Some(first) = self.outputs.first().cloned() {
             main = main.child(
@@ -1771,6 +1868,29 @@ mod tests {
                 assert!(catalog.contains_key(key), "{lang:?}: thiếu {key}");
             }
         }
+    }
+
+    #[test]
+    fn rename_results_read_as_arrows_and_undo_comes_from_the_result() {
+        let data = json!({
+            "dryRun": false,
+            "items": [
+                {"from": "C:/d/a.pdf", "to": "C:/d/HS-1.pdf", "status": "done", "message": null},
+                {"from": "C:/d/b.pdf", "to": "C:/d/HS-2.pdf", "status": "skipped", "message": "Tệp đích đã tồn tại"}],
+            "undo": {"mapping": [{"source": "C:/d/HS-1.pdf", "target": "C:/d/a.pdf"}]}
+        });
+        let lines = friendly_lines("naming.apply", &data).expect("rename lines");
+        assert!(
+            lines[0].contains("a.pdf") && lines[0].contains("HS-1.pdf") && lines[0].contains('→'),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], "b.pdf: Tệp đích đã tồn tại");
+        let undo = rename_undo_params(&data).expect("undo params");
+        assert_eq!(undo["dryRun"], json!(false));
+        assert_eq!(undo["mapping"][0]["target"], json!("C:/d/a.pdf"));
+        // Xem trước (không có `undo`) hay kết quả không đổi gì thì không có gì để hoàn tác.
+        assert!(rename_undo_params(&json!({"items": []})).is_none());
+        assert!(rename_undo_params(&json!({"undo": {"mapping": []}})).is_none());
     }
 
     #[test]
