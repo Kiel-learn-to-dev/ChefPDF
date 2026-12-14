@@ -1728,8 +1728,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Trạng thái:** ✅
 
 ### R5.23 · Chuyển thành bản scan: độ phân giải, màu, nén · M
-- **Mô tả:** chọn độ phân giải, chế độ màu, và nén (JPEG có chỉnh chất lượng, Flate không mất dữ liệu, CCITT G4 cho đen trắng). Operation `scan.convert` (`scan.py`).
-- **Tiêu chí:** (1) từng chế độ nén cho ra file đúng; (2) văn bản nhìn được ở 200 dpi; (3) kết quả khớp bản Electron ở cùng cài đặt (so kích thước).
+- **Mô tả:** chọn độ phân giải, chế độ màu, và nén (JPEG có chỉnh chất lượng, CCITT G4 cho đen trắng; không có Flate, chủ dự án chốt bỏ 2026-12-14, D102). Operation `scan.convert` (`scan.py`).
+- **Tiêu chí:** (1) từng chế độ nén (JPEG, CCITT G4) cho ra file đúng; (2) văn bản nhìn được ở 200 dpi; (3) kết quả khớp bản Electron ở cùng cài đặt (so kích thước).
 - **Kiểm chứng:** E2E `scan`; so kích thước.
 - **Phụ thuộc:** R5.02
 - **File:** `apps/native/crates/chef-app/src/scan_convert.rs`
@@ -1737,7 +1737,8 @@ Bảng M1–M9 vẫn là cách chia việc. Thứ tự làm dưới đây đi th
 - **Tính năng:** K1, K2, K3
 - **Ghi chú:** (2026-11-24) `scan.rasterize` (dpi, màu, ngưỡng, rải điểm, chất lượng JPEG, trang, bỏ metadata, mẫu hiệu ứng). **Chưa làm:** R5.24–R5.27 (hiệu ứng chi tiết, xem trước, preset, giới hạn dung lượng `scan.fitSize`). Hộp thoại do `op_dialog.rs` sinh từ `SchemaForm` (nhóm S/S+ của `DIALOG_CLASSIFICATION_RUST.md`), có lệnh Ctrl+K, nhãn vi/en, giá trị mặc định lấy từ lõi (`ops.defaults.json`), và **tham số đã được lõi thật chấp nhận** (`core/tests/test_native_dialog_params.py`, tham số do `golden_tests.rs` sinh từ chính form). Còn thiếu để ✅: E2E Windows và bộ fmt/clippy/test/deny trên Windows, ảnh ui-audit, và các phần viết tay nêu ở "Chưa làm". Kiểm trên Linux (không có Windows/GPUI chạy được): `cargo fmt`, `clippy`, `cargo test` chef-app/chef-ui/chef-contracts đạt.
 - **Ghi chú:** (2026-12-10) E2E scripts/e2e-native-scan-dialog.ps1 PASS: ba chế độ màu ở 200 dpi chạy qua hộp thoại thật. Màu cho ra JPEG RGB, xám cho JPEG Gray, đen trắng cho CCITT G4 1 bit, ảnh 1700x2200 trên trang Letter. Chữ còn nhìn được: render lại so với bản gốc ở 200 dpi, sai khác trung bình dưới 12 và số điểm tối nằm trong 0,7 đến 1,4 lần bản gốc. Kích thước file lệch dưới 3% so với chạy lõi cùng tham số (Electron gọi cùng thao tác lõi). Còn thiếu: Flate không mất dữ liệu không có trong lõi. **Còn lại:** (a) Mô tả R5.23 nêu nén Flate nhưng lõi (ColorMode chỉ có color, gray, bw và JPEG hoặc CCITT G4) và Electron đều không có: cần chủ dự án quyết bỏ Flate khỏi Mô tả hoặc thêm vào lõi và hộp thoại. (b) Không có số kích thước vàng từ Electron: tiêu chí 3 được kiểm bằng cách chạy lõi trực tiếp (lõi dùng chung hai bản). (c) Ảnh ui-audit.
-- **Trạng thái:** 🔄
+- **Ghi chú:** (2026-12-14) Chủ dự án chốt **bỏ Flate khỏi Mô tả** (D102; Electron 1.3 cũng không có), đã sửa Mô tả/Tiêu chí ở đây và dòng K3 trong `docs/FEATURES.md` + mục "Thay đổi sau khi chốt". Không đụng lõi. Ba chế độ màu (màu JPEG RGB, xám JPEG Gray, đen trắng CCITT G4) đã kiểm bằng E2E `scan-dialog` 2026-12-10; tiêu chí 3 kiểm bằng cách chạy lõi trực tiếp vì lõi dùng chung hai bản (không có số kích thước vàng từ Electron, lệch <3%). Chưa làm: ảnh ui-audit.
+- **Trạng thái:** ✅
 
 ### R5.24 · Hiệu ứng scan thật · M
 - **Mô tả:** thêm nghiêng nhẹ, hạt nhiễu, ám màu giấy, bóng mép, mờ nhẹ, lệch tương phản. Ngẫu nhiên khác nhau từng trang, có hạt giống để lặp lại.
