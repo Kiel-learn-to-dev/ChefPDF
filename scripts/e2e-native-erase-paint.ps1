@@ -270,7 +270,8 @@ try {
     $m1 = Probe 'measure'
     if (-not (Near $m1.block1 $m1.paper 8)) { throw "the fill $($m1.block1 -join ',') does not match the paper $($m1.paper -join ',')" }
     Ok "the detected paper colour matches the background (fill $($m1.block1 -join ', ') vs paper $($m1.paper -join ', '))"
-    if ($m1.block1Std -lt 1.5 -or $m1.block1Std -lt 0.4 * $m1.paperStd -or $m1.block1Std -gt 2.5 * $m1.paperStd) { throw "the fill is flat or noisy: std $($m1.block1Std), paper $($m1.paperStd)" }
+    # A flat fill measures 0.0 here after JPEG q80 (negative control); the core grain follows the paper. 
+    if ($m1.block1Std -lt 0.7 * $m1.paperStd -or $m1.block1Std -gt 1.4 * $m1.paperStd) { throw "the fill is flat or noisy: std $($m1.block1Std), paper $($m1.paperStd)" }
     Ok "the fill has paper grain, not a flat block (std $($m1.block1Std), paper $($m1.paperStd))"
 
     # ---- R8.10: cọ tự do qua vết bẩn ----

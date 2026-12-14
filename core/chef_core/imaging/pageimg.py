@@ -1034,13 +1034,21 @@ def _ring_colour(img: np.ndarray, mask: np.ndarray) -> tuple[int, int, int]:
 
 
 def _grain_sigma(img: np.ndarray, mask: np.ndarray) -> float:
+    """The paper grain around the mask: a robust sigma (1.4826 MAD) of the light pixels of a ring.
+
+    Ink is left out by a wide threshold (30 levels under the 60th percentile), not by keeping only
+    the top 40%: a cut sample like that has about half the sigma, and the fill looked smoother
+    than the paper around it."""
     ring = _ring(mask, max(4, int(0.02 * min(img.shape[:2]))))
     gray = to_gray(img).astype(np.float32)
-    idx = _paper_pixels(img, ring)
-    if idx.size < 16:
+    vals = gray[ring]
+    if vals.size < 16:
         return 0.0
-    vals = gray.ravel()[idx]
-    return float(min(6.0, np.std(vals)))
+    paper = vals[vals >= np.percentile(vals, 60) - 30]
+    if paper.size < 16:
+        return 0.0
+    mad = float(np.median(np.abs(paper - np.median(paper))))
+    return float(min(6.0, 1.4826 * mad))
 
 
 def _fill_mask(img: np.ndarray, mask: np.ndarray, fill: FillSpec, seed: int = 0) -> np.ndarray:
@@ -1179,17 +1187,19 @@ def remove_color_stains(
     hue_range: tuple[float, float],
     min_saturation: float = 0.4,
     fill: FillSpec = "paper",
-    min_value: float = 0.3,
+    min_value: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Erase pixels of one ink colour (ballpoint blue, highlighter yellow, a red stamp).
 
     ``hue_range`` in degrees (0..360); a range with start > end wraps around red. Only saturated
     pixels (saturation >= ``min_saturation``, 0..1) count, so black and grey text is kept. Pixels
-    darker than ``min_value`` (HSV value 0..1) are never ink: black text under a highlighter is
-    dark yellow, saturated in HSV, and must stay. The mask is grown by one pixel to take the
-    anti-aliased edge, then the dark pixels are taken out again. Returns (image, mask).
-    Failure modes: a coloured picture in the page, paper with a strong tint (a yellowed scan with
-    a yellow highlighter), very dark coloured ink (navy ballpoint below ``min_value``) is kept."""
+    darker than ``min_value`` (HSV value 0..1) are never ink. Black text under a highlighter is
+    dark yellow, saturated in HSV: pass about 0.3 for a highlighter so the text stays. Keep 0 for
+    pens and stamps, whose dark shades (navy ballpoint, V about 0.28) are ink. The mask is grown
+    by one pixel to take the anti-aliased edge, then the dark pixels are taken out again.
+    Returns (image, mask). Failure modes: a coloured picture in the page, paper with a strong tint
+    (a yellowed scan with a yellow highlighter), with ``min_value`` 0 a highlighter over black
+    text takes the text with it."""
     if img.ndim == 2:  # a grey page has no ink colour
         return img.copy(), np.zeros(img.shape, np.uint8)
     cv2 = _cv2()

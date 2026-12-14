@@ -156,9 +156,30 @@ pub fn erase_apply_params(
     Some(v)
 }
 
+/// Ngưỡng tối `minValue` (D118): bút dạ quang 0,3 để chữ đen dưới nó còn; màu hút từ trang nửa độ sáng
+/// của màu đó; bút xanh và dấu đỏ 0 vì nét đậm của chúng (xanh than, V khoảng 0,28) vẫn là mực.
+pub fn stain_min_value(preset: StainPreset, picked: Option<[u8; 3]>) -> f64 {
+    match (preset.id, picked) {
+        ("highlighter", _) => 0.3,
+        ("picked", Some(rgb)) => {
+            let value = f64::from(rgb.into_iter().max().unwrap_or(0)) / 255.0;
+            (value / 2.0 * 100.0).round() / 100.0
+        }
+        _ => 0.0,
+    }
+}
+
 /// Tham số `pageimg.removeStains`: trang trống là mọi trang.
-pub fn stain_apply_params(pages: &str, page_count: usize, preset: StainPreset) -> Option<Value> {
+pub fn stain_apply_params(
+    pages: &str,
+    page_count: usize,
+    preset: StainPreset,
+    min_value: f64,
+) -> Option<Value> {
     let mut v = json!({ "hueMin": preset.hue_min, "hueMax": preset.hue_max });
+    if min_value > 0.0 {
+        v["minValue"] = json!(min_value);
+    }
     match parse_choice(pages, page_count) {
         PageChoice::Invalid => return None,
         PageChoice::Pages(p) => v["pages"] = json!(p),
@@ -481,6 +502,10 @@ impl EraseDialog {
         }
     }
 
+    fn min_value(&self, preset: StainPreset) -> f64 {
+        stain_min_value(preset, self.picked.map(|(rgb, _)| rgb))
+    }
+
     fn can_run(&self, cx: &Context<Self>) -> bool {
         if self.runner.running || self.ctx.signed {
             return false;
@@ -496,6 +521,7 @@ impl EraseDialog {
                     self.stain_pages.read(cx).text(),
                     self.ctx.page_count,
                     preset,
+                    self.min_value(preset),
                 )
                 .is_some()
             }),
@@ -515,6 +541,7 @@ impl EraseDialog {
                         self.stain_pages.read(cx).text(),
                         self.ctx.page_count,
                         preset,
+                        self.min_value(preset),
                     )
                 })
                 .map(|p| ("pageimg.removeStains", p))
@@ -1122,13 +1149,24 @@ mod tests {
         assert_eq!(parse_brush("121"), None);
         let preset = STAIN_PRESETS[1];
         assert_eq!(
-            stain_apply_params("", 3, preset),
-            Some(json!({ "hueMin": 45, "hueMax": 70 }))
+            stain_apply_params("", 3, preset, 0.3),
+            Some(json!({ "hueMin": 45, "hueMax": 70, "minValue": 0.3 }))
         );
         assert_eq!(
-            stain_apply_params("1-2", 3, preset).unwrap()["pages"],
-            json!([0, 1])
+            stain_apply_params("1-2", 3, STAIN_PRESETS[0], 0.0),
+            Some(json!({ "hueMin": 200, "hueMax": 250, "pages": [0, 1] }))
         );
-        assert_eq!(stain_apply_params("7", 3, preset), None);
+        assert_eq!(stain_apply_params("7", 3, preset, 0.3), None);
+    }
+
+    #[test]
+    fn the_dark_floor_depends_on_the_ink() {
+        assert_eq!(stain_min_value(STAIN_PRESETS[1], None), 0.3);
+        assert_eq!(stain_min_value(STAIN_PRESETS[0], None), 0.0);
+        assert_eq!(stain_min_value(STAIN_PRESETS[2], None), 0.0);
+        let picked = picked_preset([231, 205, 33]).unwrap();
+        assert_eq!(stain_min_value(picked, Some([231, 205, 33])), 0.45);
+        let navy = picked_preset([20, 28, 72]).unwrap();
+        assert_eq!(stain_min_value(navy, Some([20, 28, 72])), 0.14);
     }
 }

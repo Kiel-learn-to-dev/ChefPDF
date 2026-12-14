@@ -3078,8 +3078,8 @@ export interface PageimgRemoveStainsParams {
   /** @default 0.4 */
   minSaturation?: number;
   /**
-   * Darker pixels (HSV value 0..1) are kept: black text under a highlighter.
-   * @default 0.3
+   * Darker pixels (HSV value 0..1) are kept. About 0.3 for a highlighter keeps the black text under it; 0 for pens and stamps, whose dark shades are ink.
+   * @default 0.0
    */
   minValue?: number;
   /** @default "paper" */

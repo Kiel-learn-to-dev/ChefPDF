@@ -1456,10 +1456,11 @@ class RemoveStainsParams(WireModel):
     )
     min_saturation: float = Field(default=0.4, ge=0, le=1)
     min_value: float = Field(
-        default=0.3,
+        default=0.0,
         ge=0,
         le=1,
-        description="Darker pixels (HSV value 0..1) are kept: black text under a highlighter.",
+        description="Darker pixels (HSV value 0..1) are kept. About 0.3 for a highlighter keeps "
+        "the black text under it; 0 for pens and stamps, whose dark shades are ink.",
     )
     fill: FillPattern = "paper"
     jpeg_quality: Quality = 80

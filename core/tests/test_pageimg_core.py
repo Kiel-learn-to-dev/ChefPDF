@@ -383,13 +383,33 @@ def test_remove_color_stains_keeps_black_text_under_a_highlighter() -> None:
     band = img.astype(np.float64)
     band[40:100, :] *= np.array([250, 230, 40]) / 255.0  # highlighter multiplies the page
     marked = np.clip(band, 0, 255).astype(np.uint8)
-    out, mask = pi.remove_color_stains(marked, hue_range=(40, 70), fill="paper")
+    out, mask = pi.remove_color_stains(marked, hue_range=(40, 70), fill="paper", min_value=0.3)
     hsv = cv2.cvtColor(out, cv2.COLOR_RGB2HSV)
     yellow = (hsv[40:100, :, 1] > 100) & (hsv[40:100, :, 2] > 120)
     assert int(yellow.sum()) == 0  # the highlighter is gone
     still = out.mean(axis=2) < 110
     assert int((still & text).sum()) >= 0.9 * int(text.sum())  # the black text is kept
     assert int((mask[text] > 0).sum()) <= 0.1 * int(text.sum())  # only anti-aliased edges
+
+
+def test_the_paper_fill_has_the_grain_of_the_paper_around_it() -> None:
+    rng = np.random.default_rng(3)
+    base = np.array((236, 228, 210), np.float64)[None, None, :] + rng.normal(0, 5, (600, 600, 1))
+    img = np.clip(base, 0, 255).astype(np.uint8)
+    img[200:400, 150:450] = 20
+    cv2.putText(img, "text", (60, 120), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (15, 15, 15), 3)
+    out = pi.erase_region(img, (150, 200, 450, 400), fill="paper")
+    fill = out[220:380, 170:430].astype(np.float64).mean(axis=2)
+    paper = img[450:580, 50:550].astype(np.float64).mean(axis=2)
+    assert 0.75 < fill.std() / paper.std() < 1.3  # not a smoother patch than the paper
+
+
+@pytest.mark.parametrize("shade", [(40, 55, 140), (30, 40, 100), (20, 28, 72)])
+def test_remove_color_stains_takes_dark_ballpoint_by_default(shade: tuple[int, int, int]) -> None:
+    img = np.full((100, 300, 3), (236, 228, 210), np.uint8)
+    cv2.line(img, (20, 50), (280, 52), shade, 5)
+    out, _ = pi.remove_color_stains(img, hue_range=(200, 260))
+    assert float(out[51, 150].mean()) > 180  # navy ballpoint is ink: paper again
 
 
 # -- time budgets on A4 at 300 dpi -----------------------------------------------------------
