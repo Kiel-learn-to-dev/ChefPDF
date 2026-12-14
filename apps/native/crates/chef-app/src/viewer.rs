@@ -359,6 +359,8 @@ pub struct Viewer {
     save_queued: Option<crate::paragraph_session::SaveKind>,
     /// Số lần Lưu đã phải chờ (kênh debug: E2E biết lần lặp có rơi vào lúc đang ghi).
     saves_deferred: u32,
+    /// Lưu đang chờ đã thử ghi khung còn mở một lần (không lặp vô hạn khi khung bị từ chối).
+    save_box_commit_tried: bool,
     object_sel: Option<crate::objects::ObjectSel>,
     object_rehit: Option<(usize, [f32; 2])>,
     object_drag: Option<ObjectDrag>,
@@ -1442,6 +1444,7 @@ impl Viewer {
     /// thì lưu chờ xong (trước đây lưu bị bỏ không một lời).
     fn request_save(&mut self, kind: crate::paragraph_session::SaveKind, cx: &mut Context<Self>) {
         use crate::paragraph_session::{SavePlan, save_plan};
+        self.save_box_commit_tried = false;
         match save_plan(
             &self.text_edit,
             self.text_draft_committing,
@@ -1455,12 +1458,14 @@ impl Viewer {
             SavePlan::CommitParagraph => {
                 self.save_queued = Some(kind);
                 self.saves_deferred = self.saves_deferred.wrapping_add(1);
+                self.save_box_commit_tried = true;
                 self.commit_text_session(cx);
                 self.run_queued_save(cx);
             }
             SavePlan::CommitDraft => {
                 self.save_queued = Some(kind);
                 self.saves_deferred = self.saves_deferred.wrapping_add(1);
+                self.save_box_commit_tried = true;
                 self.commit_text_draft(cx);
                 self.run_queued_save(cx);
             }
@@ -1480,26 +1485,37 @@ impl Viewer {
     /// Chạy lưu đang chờ khi khung đã đóng và không lệnh nào chạy. Không còn gì đang chạy mà khung vẫn mở
     /// (lệnh ghi bị từ chối) thì bỏ lưu. Trả `true` khi có việc.
     fn run_queued_save(&mut self, cx: &mut Context<Self>) -> bool {
+        use crate::paragraph_session::{QueuedStep, queued_step};
         let Some(kind) = self.save_queued else {
             return false;
         };
-        if crate::paragraph_session::queued_save_ready(&self.text_edit, self.operation_pending) {
-            self.save_queued = None;
-            self.run_save(kind, cx);
-            return true;
+        match queued_step(
+            &self.text_edit,
+            self.text_draft_committing,
+            self.operation_pending,
+            self.save_box_commit_tried,
+        ) {
+            QueuedStep::Run => {
+                self.save_queued = None;
+                self.run_save(kind, cx);
+                true
+            }
+            QueuedStep::Wait => false,
+            QueuedStep::CommitBox => {
+                // Lưu được xin lúc lõi bận việc khác (đọc dòng) khi khung còn mở: ghi khung một lần.
+                self.save_box_commit_tried = true;
+                if self.text_edit.session.is_some() {
+                    self.commit_text_session(cx);
+                } else {
+                    self.commit_text_draft(cx);
+                }
+                true
+            }
+            QueuedStep::Drop => {
+                self.save_queued = None;
+                true
+            }
         }
-        let in_flight = self.operation_pending
-            || self.text_draft_committing
-            || self
-                .text_edit
-                .session
-                .as_ref()
-                .is_some_and(|s| s.committing);
-        if !in_flight {
-            self.save_queued = None;
-            return true;
-        }
-        false
     }
 
     /// Lưu thành: hỏi đường dẫn rồi lưu. E2E đặt sẵn đường dẫn qua `CHEF_E2E_SAVE_AS_PATH`, vì
@@ -5388,6 +5404,7 @@ impl Viewer {
             props_inputs,
             save_queued: None,
             saves_deferred: 0,
+            save_box_commit_tried: false,
             object_sel: None,
             object_rehit: None,
             object_drag: None,

@@ -52,6 +52,40 @@ pub fn queued_save_ready(state: &TextEditState, op_pending: bool) -> bool {
     !op_pending && state.session.is_none() && state.draft.is_none()
 }
 
+/// Bước tiếp của một lần lưu đang chờ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueuedStep {
+    /// Khung đã đóng, không lệnh nào chạy: lưu.
+    Run,
+    /// Còn lệnh đang chạy hay khung đang ghi: chờ.
+    Wait,
+    /// Khung còn mở và rảnh (ví dụ lưu được xin lúc lõi đang đọc dòng của trang, chưa ghi khung): ghi khung
+    /// một lần rồi lưu.
+    CommitBox,
+    /// Đã thử ghi khung mà khung vẫn mở, không gì chạy (lõi hay bảng khác từ chối): bỏ lưu.
+    Drop,
+}
+
+pub fn queued_step(
+    state: &TextEditState,
+    draft_committing: bool,
+    op_pending: bool,
+    box_commit_tried: bool,
+) -> QueuedStep {
+    if queued_save_ready(state, op_pending) {
+        return QueuedStep::Run;
+    }
+    let committing = draft_committing || state.session.as_ref().is_some_and(|s| s.committing);
+    if op_pending || committing {
+        return QueuedStep::Wait;
+    }
+    if box_commit_tried {
+        QueuedStep::Drop
+    } else {
+        QueuedStep::CommitBox
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +150,25 @@ mod tests {
         assert!(!queued_save_ready(&s, false));
         s.close_draft();
         assert!(queued_save_ready(&s, false));
+    }
+
+    #[test]
+    fn a_save_asked_while_lines_are_read_writes_the_idle_box_once() {
+        let mut s = with_session("Thanh toán ngay");
+        // Lõi đang đọc dòng (D64 cho qua) lúc khung mở: lưu chờ.
+        assert_eq!(save_plan(&s, false, true), SavePlan::Wait);
+        assert_eq!(queued_step(&s, false, true, false), QueuedStep::Wait);
+        // Đọc xong, khung còn mở và rảnh: ghi khung, không bỏ lưu.
+        assert_eq!(queued_step(&s, false, false, false), QueuedStep::CommitBox);
+        let _ = plan_commit(&mut s);
+        assert_eq!(queued_step(&s, false, true, true), QueuedStep::Wait);
+        s.close_session();
+        assert_eq!(queued_step(&s, false, false, true), QueuedStep::Run);
+    }
+
+    #[test]
+    fn a_box_that_stays_open_after_one_try_drops_the_save() {
+        let s = with_session("Thanh toán ngay");
+        assert_eq!(queued_step(&s, false, false, true), QueuedStep::Drop);
     }
 }
